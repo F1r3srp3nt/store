@@ -484,7 +484,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     const open = anonymousFreeFile(artifactId);
     if (open) {
       if (!anonymousAllowed(req)) return errorJson(res, 429, "rate_limited", "Too many downloads from your address. Try again in a minute.", { "retry-after": "60" });
-      return streamArtifact(res, open.storageKey, open.fileName, open.contentType);
+      return streamArtifact(res, open.storageKey, open.fileName, open.contentType, { range: req.headers.range });
     }
     // Order matters: never reveal anything about a file to someone who may not have it.
     const fresh = await freshSession(req);
@@ -500,24 +500,45 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (!mayDownload(access, artifact.id)) {
       return errorJson(res, 403, "not_released", "This file is not approved for delivery.");
     }
-    return streamArtifact(res, artifact.storageKey, artifact.fileName, artifact.contentType);
+    return streamArtifact(res, artifact.storageKey, artifact.fileName, artifact.contentType, { range: req.headers.range });
   }
 
-  function streamArtifact(res: ServerResponse, storageKey: string, fileName: string, contentType: string) {
+  /**
+   * Streams a private file, after every access check has passed. A single byte range (RFC 9110 `bytes=a-b`, `a-`,
+   * `-n`) answers 206 (or 416), so an interrupted package-manager download resumes; anything else is the whole file.
+   * `onComplete(true)` is called once a whole-file response has been sent to the end (never for ranges or aborts).
+   */
+  function streamArtifact(res: ServerResponse, storageKey: string, fileName: string, contentType: string, opts: { range?: string; onComplete?: (wholeFile: boolean) => void } = {}) {
     const root = resolve(cfg.artifactStorageDir);
     const file = resolve(root, storageKey);
     if (!file.startsWith(root + sep) || !existsSync(file)) return errorJson(res, 404, "not_found", "File not found in private storage.");
     const size = statSync(file).size;
-    res.writeHead(200, {
+    const common = {
       "content-type": contentType,
-      "content-length": String(size),
       // ASCII fallback plus the exact name (RFC 6266/5987), e.g. "HCG Mail.app.zip".
       "content-disposition": `attachment; filename="${fileName.replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
       "cache-control": "private, no-store, max-age=0",
+      "accept-ranges": "bytes",
       vary: "Cookie, Authorization",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
-    });
+    };
+    const r = opts.range ? /^bytes=(\d*)-(\d*)$/.exec(opts.range.trim()) : null;
+    if (opts.range && r && (r[1] || r[2])) {
+      let start = r[1] ? Number(r[1]) : Math.max(0, size - Number(r[2]));
+      let end = r[1] && r[2] ? Number(r[2]) : size - 1;
+      if (end >= size) end = size - 1;
+      if (!Number.isSafeInteger(start) || start > end || start >= size) {
+        res.writeHead(416, { "content-range": `bytes */${size}`, "cache-control": "private, no-store, max-age=0" });
+        return res.end();
+      }
+      if (start < 0) start = 0;
+      res.writeHead(206, { ...common, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${size}` });
+      createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, { ...common, "content-length": String(size) });
+    if (opts.onComplete) res.on("finish", () => opts.onComplete!(true));
     createReadStream(file).pipe(res);
   }
 
@@ -751,6 +772,40 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       return json(res, 200, await library(fresh.session));
     }
     if ((match = /^\/api\/v1\/downloads\/([a-z0-9-]+)$/.exec(p)) && m === "GET") return download(req, res, match[1]!);
+    if (p === "/api/v1/repo/profile" && (m === "GET" || m === "OPTIONS")) {
+      // HCG Repo Profile (HCG Repo docs/PROFILE.md; proposed in its Store patch 0001): the signed-in account's HCG Repo
+      // view, read-only, from the same library() as the Store's own account page. Credentialed CORS only for
+      // HCG_STORE_REPO_ORIGINS. It grants nothing: every download is decided when it is requested.
+      const cors = repoCors(req);
+      if (m === "OPTIONS") return send(res, 204, "", cors);
+      const fresh = await freshSession(req);
+      const signIn = { sign_in_url: `${cfg.publicOrigin}/auth/login?return_to=${encodeURIComponent("/library")}`, store_url: cfg.publicOrigin };
+      const ended: Record<string, string> = fresh.ended ? { "set-cookie": sessions.clearCookie() } : {};
+      if (fresh.unavailable) return json(res, 503, { signedIn: null, unavailable: true, message: "Your HCG account could not be checked right now.", ...signIn }, cors);
+      if (!fresh.session) return json(res, 200, { signedIn: false, ...signIn }, { ...cors, ...ended });
+      const lib = await library(fresh.session);
+      // Package identifiers: the distribution channel first, then the catalogue's declared identifier.
+      const packages: Record<string, string> = {};
+      for (const product of registry.catalogue.products) {
+        for (const e of product.editions) {
+          const pkg = e.identifiers.find((i) => i.kind === "debian-package")?.value;
+          if (pkg) packages[`${product.id}:${e.id}`] = pkg;
+        }
+      }
+      for (const c of commerce.channels()) packages[`${c.productId}:${c.editionId}`] = c.packageId;
+      return json(res, 200, {
+        signedIn: true,
+        user: { name: fresh.session.name ?? null, email: fresh.session.email ?? null },
+        library: lib.owned.filter((o) => o.hcgRepoKey || packages[`${o.productId}:${o.editionId}`]).map((o) => ({ ...o, package: packages[`${o.productId}:${o.editionId}`] ?? null })),
+        purchases: lib.purchases,
+        packageUpdates: lib.packageUpdates,
+        connectedPackageManagers: lib.packageManagers.filter((d) => d.status === "active").map(({ ref: _ref, ...d }) => d),
+        devicesNote: lib.devicesNote,
+        ownershipUnavailable: lib.ownershipUnavailable,
+        downloadsMessage: lib.downloadsMessage,
+        ...signIn,
+      }, cors);
+    }
     if ((match = /^\/api\/v1\/repo\/products\/([a-z0-9-]+)\/access$/.exec(p)) && (m === "GET" || m === "OPTIONS")) {
       const cors = repoCors(req);
       if (m === "OPTIONS") return send(res, 204, "", cors);

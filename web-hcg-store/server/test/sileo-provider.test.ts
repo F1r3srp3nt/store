@@ -269,7 +269,7 @@ describe("qualification", () => {
     expect(h.app.ledger.purchasesFor(BOB.sub)[0]).toMatchObject({ channel: "package-manager", amount: 999, currency: "EUR", status: "paid", version_at_purchase: "1.0.0" });
     // 4. Purchased identifiers.
     expect((await s.post("user_info")).json.items).toEqual([PKG]);
-    expect((await s.packageInfo()).parsed).toEqual({ price: "Purchased", purchased: true, available: true });
+    expect((await s.packageInfo()).parsed).toEqual({ price: "Owned", purchased: true, available: true });
     // A second purchase attempt is an immediate success, never a second charge.
     expect((await s.purchase()).statusCode).toBe(0);
     // 8. Authorised download of the exact .deb.
@@ -589,5 +589,112 @@ describe("Payment Provider Studio, developers and the HCG Repo contract", () => 
     expect(nova).toMatchObject({ currency: "EUR", test: true, purchases: 2, gross: 999 + 299, net: 999 + 299, commission: 200 + 60, developerShare: 799 + 239, byChannel: { "package-manager": 1, web: 1 } });
     expect(nova.payout.eligible).toBe(false);
     expect(nova.payout.reasons.join(" ")).toMatch(/not activated/);
+  });
+});
+
+// ---------------------------------------------------------------- retries, interrupted downloads, expiry (HCG Repo patch 0001)
+
+describe("package-manager retries, interrupted downloads and expired grants", () => {
+  const DEB_BYTES = FILES["quasar/unleashed-1.0.0-arm64.deb"];
+
+  it("an interrupted download resumes with byte ranges on the same grant; a complete download spends it", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    // The first attempt stops after 10 bytes (airplane mode); the client resumes from byte 10.
+    const first = await fetch(url, { headers: { range: "bytes=0-9" } });
+    expect(first.status).toBe(206);
+    expect(first.headers.get("content-range")).toBe(`bytes 0-9/${DEB_BYTES.length}`);
+    const part1 = Buffer.from(await first.arrayBuffer());
+    const rest = await fetch(url, { headers: { range: "bytes=10-" } });
+    expect(rest.status).toBe(206);
+    const whole = Buffer.concat([part1, Buffer.from(await rest.arrayBuffer())]);
+    expect(sha(whole)).toBe(sha(DEB_BYTES));
+    // A range past the end is 416, still after every check.
+    expect((await fetch(url, { headers: { range: `bytes=${DEB_BYTES.length + 5}-` } })).status).toBe(416);
+    // A retry from the start (no Range) completes, and then the grant is spent.
+    const full = await fetch(url);
+    expect(full.status).toBe(200);
+    expect(full.headers.get("accept-ranges")).toBe("bytes");
+    expect(sha(Buffer.from(await full.arrayBuffer()))).toBe(sha(DEB_BYTES));
+    const again = await fetch(url);
+    expect(again.status).toBe(403);
+    expect(await again.json()).toMatchObject({ success: false, code: "link_used" });
+    // A range never bypasses authorisation: a forged grant is refused.
+    expect((await fetch(url.replace(/.$/, (c) => (c === "A" ? "B" : "A")), { headers: { range: "bytes=0-9" } })).status).toBe(403);
+  });
+
+  it("a grant answers a bounded number of requests; an expired grant says link_expired and re-authorising works", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    for (let i = 0; i < 10; i++) expect((await fetch(url, { headers: { range: "bytes=0-0" } })).status).toBe(206);
+    const over = await fetch(url, { headers: { range: "bytes=0-0" } });
+    expect(over.status).toBe(403);
+    expect(await over.json()).toMatchObject({ code: "link_exhausted" });
+    const url2 = (await s.authorize()).json.url as string;
+    h.clock.advance(h.cfg.downloadUrlTtlSeconds + 1);
+    const expired = await fetch(url2);
+    expect(expired.status).toBe(403);
+    expect(await expired.json()).toMatchObject({ success: false, code: "link_expired" });
+    // The package manager simply asks again (Sileo and Zebra call authorize_download for every download).
+    const url3 = (await s.authorize()).json.url as string;
+    expect(sha(Buffer.from(await (await fetch(url3)).arrayBuffer()))).toBe(sha(DEB_BYTES));
+  });
+
+  it("a refund during an interrupted download stops the resume", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    expect((await fetch(url, { headers: { range: "bytes=0-9" } })).status).toBe(206);
+    await providerEvent("payment.refunded", checkoutIdOf(BOB.sub)!);
+    const resumed = await fetch(url, { headers: { range: "bytes=10-" } });
+    expect(resumed.status).toBe(403);
+    expect(await resumed.json()).toMatchObject({ code: "not_entitled" });
+  });
+
+  it("both provider paths (/api/sileo/v1/ advertised by HCG Repo, /repo-api/v1/sileo/ alias) are one implementation", async () => {
+    enableSileoProvider(h);
+    const a = await (await fetch(`${h.origin}/api/sileo/v1/info`)).json();
+    const b = await (await fetch(`${h.origin}/repo-api/v1/sileo/info`)).json();
+    expect(a).toEqual(b);
+    const s = new SileoClient();
+    await s.signIn(ALICE);
+    for (const base of ["/api/sileo/v1/", "/repo-api/v1/sileo/"]) {
+      const r = await fetch(`${h.origin}${base}user_info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: s.token, udid: s.udid, device: s.device }) });
+      expect(r.status).toBe(200);
+      const anon = await fetch(`${h.origin}${base}package/${PKG}/authorize_download`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ architecture: "iphoneos-arm64" }) });
+      expect(((await anon.json()) as { success: boolean }).success).toBe(false);
+    }
+    expect((await fetch(`${h.origin}/api/sileo/v2/info`)).status).toBe(404);
+  });
+
+  it("HCG Repo profile: CORS only for HCG Repo origins, the account's packages, no token, device ID or URL", async () => {
+    enableSileoProvider(h);
+    const repoOrigin = "http://127.0.0.1:9";
+    const anon = await fetch(`${h.origin}/api/v1/repo/profile`, { headers: { origin: repoOrigin } });
+    expect(await anon.json()).toMatchObject({ signedIn: false });
+    expect(anon.headers.get("access-control-allow-origin")).toBe(repoOrigin);
+    expect((await fetch(`${h.origin}/api/v1/repo/profile`, { headers: { origin: "https://evil.example" } })).headers.get("access-control-allow-origin")).toBeNull();
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const web = await h.signIn(BOB);
+    const r = await web.get("/api/v1/repo/profile", { headers: { origin: repoOrigin } });
+    const body = (await r.json()) as Record<string, any>;
+    expect(body.signedIn).toBe(true);
+    expect(body.library).toEqual([expect.objectContaining({ productId: "fixture-quasar-shell", editionId: "unleashed", package: PKG })]);
+    expect(body.connectedPackageManagers).toEqual([expect.objectContaining({ client: "Sileo", deviceModel: "iPhone14,2" })]);
+    const text = JSON.stringify(body);
+    expect(text).not.toContain(s.token!);
+    expect(text).not.toContain(s.udid);
+    expect(text).not.toContain("pms_");
+    expect(text).not.toMatch(/\/download\//);
   });
 });

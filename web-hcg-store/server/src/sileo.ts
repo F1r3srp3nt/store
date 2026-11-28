@@ -69,7 +69,7 @@ export interface SileoCtx {
   now: () => number;
   paymentsReady: boolean;
   startLogin: (res: ServerResponse, returnTo: string, purpose: "web" | "sileo", purposeData: string | null) => void;
-  streamArtifact: (res: ServerResponse, storageKey: string, fileName: string, contentType: string) => void;
+  streamArtifact: (res: ServerResponse, storageKey: string, fileName: string, contentType: string, opts?: { range?: string; onComplete?: (wholeFile: boolean) => void }) => void;
   /** The TEST provider: signs and delivers its webhook event (the only thing that changes the checkout). */
   simulateTestPayment: (chk: CheckoutSession, outcome: "pay" | "fail" | "pending" | "cancel") => Promise<void>;
   hasConnect: boolean;
@@ -77,10 +77,16 @@ export interface SileoCtx {
 
 // ---------------------------------------------------------------- small helpers
 
-/** Sileo and Zebra treat `success: false` / `error` as failure and forget their token when `invalidate` is true. */
-function fail(res: ServerResponse, status: number, error: string, opts: { invalidate?: boolean; recoveryUrl?: string } = {}) {
-  json(res, status, { success: false, error, ...(opts.invalidate ? { invalidate: true } : {}), ...(opts.recoveryUrl ? { recovery_url: opts.recoveryUrl } : {}) });
+/**
+ * Sileo and Zebra treat `success: false` / `error` as failure and forget their token when `invalidate` is true.
+ * `code` is a stable machine-readable reason for other clients and tools (Sileo and Zebra ignore it).
+ */
+function fail(res: ServerResponse, status: number, error: string, opts: { invalidate?: boolean; recoveryUrl?: string; code?: string } = {}) {
+  json(res, status, { success: false, error, ...(opts.code ? { code: opts.code } : {}), ...(opts.invalidate ? { invalidate: true } : {}), ...(opts.recoveryUrl ? { recovery_url: opts.recoveryUrl } : {}) });
 }
+
+/** Requests one download grant may answer (an interrupted transfer resumed with byte ranges, a client retry). */
+export const GRANT_MAX_FETCHES = 10;
 
 export function priceText(unitAmount: number, currency: string): string {
   try {
@@ -113,7 +119,13 @@ function limiter(perMinute: number) {
     return ++x.n <= perMinute;
   };
 }
-const limits = { auth: limiter(20), purchase: limiter(10), download: limiter(30), info: limiter(240) };
+/** Rate limits belong to one Store app (one server), never shared between instances in the same process. */
+const LIMITS = new WeakMap<object, { auth: ReturnType<typeof limiter>; purchase: ReturnType<typeof limiter>; download: ReturnType<typeof limiter>; info: ReturnType<typeof limiter> }>();
+function limitsOf(ctx: object) {
+  let l = LIMITS.get(ctx);
+  if (!l) LIMITS.set(ctx, (l = { auth: limiter(60), purchase: limiter(10), download: limiter(30), info: limiter(240) }));
+  return l;
+}
 
 function clientIp(req: IncomingMessage): string {
   const h = req.headers["fly-client-ip"];
@@ -331,14 +343,14 @@ export async function sileoRoute(ctx: SileoCtx, req: IncomingMessage, res: Serve
 
   if (p === "authenticate" && m === "GET") {
     if (!ctx.hasConnect) return fail(res, 503, "HCG Connect sign-in is not configured.");
-    if (!limits.auth(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many sign-in attempts. Try again in a minute.");
+    if (!limitsOf(ctx).auth(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many sign-in attempts. Try again in a minute.");
     const data = JSON.stringify({ d: deviceHash(ctx.cfg, url.searchParams.get("udid")), m: modelName(url.searchParams.get("model")), c: clientName(req) === "Package manager" ? null : clientName(req) });
     return ctx.startLogin(res, "/", "sileo", data);
   }
 
   if ((match = /^package\/([^/]{2,128})\/info$/.exec(p)) && m === "GET") {
     // Zebra asks without a body when signed out (and falls back to POST otherwise).
-    if (!limits.info(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many requests. Try again in a minute.");
+    if (!limitsOf(ctx).info(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many requests. Try again in a minute.");
     return packageInfo(ctx, res, decodeURIComponent(match[1]!), null);
   }
 
@@ -351,7 +363,7 @@ export async function sileoRoute(ctx: SileoCtx, req: IncomingMessage, res: Serve
   }
 
   if ((match = /^package\/([^/]{2,128})\/info$/.exec(p))) {
-    if (!limits.info(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many requests. Try again in a minute.");
+    if (!limitsOf(ctx).info(`ip:${clientIp(req)}`, t)) return fail(res, 429, "Too many requests. Try again in a minute.");
     if (body.token === undefined || body.token === null || body.token === "none") return packageInfo(ctx, res, decodeURIComponent(match[1]!), null);
   }
 
@@ -384,7 +396,7 @@ export async function sileoRoute(ctx: SileoCtx, req: IncomingMessage, res: Serve
   if (!mapped) return fail(res, 404, "This package is not distributed through HCG Store.");
 
   if (action === "purchase") {
-    if (!limits.purchase(`tok:${row.token_hash}`, t)) return json(res, 200, { status: -1, error: "Too many purchase attempts. Try again in a minute." });
+    if (!limitsOf(ctx).purchase(`tok:${row.token_hash}`, t)) return json(res, 200, { status: -1, error: "Too many purchase attempts. Try again in a minute." });
     // The payment secret is held in the device's Keychain behind the passcode; a wrong one ends the credential.
     if (typeof body.payment_secret === "string" && !safeEqual(sha256Hex(body.payment_secret), row.secret_hash)) {
       revokePackageManager(ctx, { tokenHash: row.token_hash }, "payment-secret-mismatch", "package-manager");
@@ -407,7 +419,7 @@ export async function sileoRoute(ctx: SileoCtx, req: IncomingMessage, res: Serve
   }
 
   // authorize_download
-  if (!limits.download(`tok:${row.token_hash}`, t)) return fail(res, 429, "Too many download requests. Try again in a minute.");
+  if (!limitsOf(ctx).download(`tok:${row.token_hash}`, t)) return fail(res, 429, "Too many download requests. Try again in a minute.");
   if (mapped.channel.access === "free") return fail(res, 400, "This package is free: install it from HCG Repo directly.");
   const repo = typeof body.repo === "string" ? normalizeRepo(body.repo) : null;
   if (!repo || !eff.repositories.includes(repo) || normalizeRepo(mapped.channel.repository) !== repo) {
@@ -446,43 +458,51 @@ async function packageInfo(ctx: SileoCtx, res: ServerResponse, packageId: string
   }
   const sellable = !!offer && a.checkoutReady && purchasesAllowed(ctx).ok;
   return json(res, 200, {
-    price: has ? (a.owned ? "Purchased" : "Free") : offer ? priceText(offer.unitAmount, offer.currency) : "Not for sale",
+    price: has ? (a.owned ? "Owned" : "Free") : offer ? priceText(offer.unitAmount, offer.currency) : "Not for sale",
     purchased: has ? 1 : 0,
     available: has ? (a.downloadsAvailable ? 1 : 0) : sellable ? 1 : 0,
   });
 }
 
 /**
- * The URL handed to Sileo. Single use: the first request consumes it, whatever happens next. Re-checked when used:
- * the credential, its session, the entitlement, the release and the file's SHA-256 must all still be good.
+ * The URL handed to Sileo or Zebra. Valid for HCG_STORE_DOWNLOAD_URL_TTL_SECONDS (120 s by default) and for at most
+ * GRANT_MAX_FETCHES requests, so an interrupted download can resume with byte ranges or be retried. One complete
+ * whole-file download spends it. Every request re-checks the credential, its session, the entitlement, the release and
+ * the file's SHA-256, so a refund or revocation stops even a transfer in progress from being resumed.
  */
 async function serveGrant(ctx: SileoCtx, req: IncomingMessage, res: ServerResponse, grant: string) {
-  const deny = (msg: string) => fail(res, 403, msg);
+  const deny = (msg: string, code: string) => fail(res, 403, msg, { code });
   const idHash = sha256Hex(grant);
+  type GrantRow = { token_hash: string; sub: string; artifact_id: string; sha256: string; package_id: string; expires_at: number; used_at: number | null; fetches: number; completed_at: number | null };
   const g = transaction(ctx.db, () => {
-    const row = ctx.db.prepare("SELECT * FROM repo_download_grants WHERE id_hash = ?").get(idHash) as
-      | { token_hash: string; sub: string; artifact_id: string; sha256: string; package_id: string; expires_at: number; used_at: number | null }
-      | undefined;
-    if (!row || row.used_at !== null || row.expires_at <= ctx.now()) return { row, ok: false };
-    if (req.method !== "HEAD") ctx.db.prepare("UPDATE repo_download_grants SET used_at = ? WHERE id_hash = ?").run(ctx.now(), idHash);
-    return { row, ok: true };
+    const row = ctx.db.prepare("SELECT * FROM repo_download_grants WHERE id_hash = ?").get(idHash) as GrantRow | undefined;
+    if (!row) return { row, refusal: ["This download link is not valid.", "link_invalid"] as const };
+    if (row.completed_at !== null) return { row, refusal: ["This download link has already been used. Start the download again in your package manager.", "link_used"] as const };
+    if (row.expires_at <= ctx.now()) return { row, refusal: ["This download link has expired. Start the download again in your package manager.", "link_expired"] as const };
+    if (row.fetches >= GRANT_MAX_FETCHES) return { row, refusal: ["This download link has been used too many times. Start the download again in your package manager.", "link_exhausted"] as const };
+    if (req.method !== "HEAD") ctx.db.prepare("UPDATE repo_download_grants SET fetches = fetches + 1, used_at = COALESCE(used_at, ?) WHERE id_hash = ?").run(ctx.now(), idHash);
+    return { row, refusal: null };
   });
-  if (!g.row) return deny("This download link is not valid.");
-  if (!g.ok) return deny(g.row.used_at !== null ? "This download link has already been used. Start the download again in your package manager." : "This download link has expired. Start the download again in your package manager.");
-  const row = g.row;
+  if (g.refusal) return deny(g.refusal[0], g.refusal[1]);
+  const row = g.row!;
   const tok = ctx.db.prepare("SELECT session_id_hash, sub, revoked_at, expires_at FROM repo_tokens WHERE token_hash = ?").get(row.token_hash) as { session_id_hash: string; sub: string; revoked_at: number | null; expires_at: number | null } | undefined;
-  if (!tok || tok.revoked_at !== null || tok.sub !== row.sub || (tok.expires_at !== null && tok.expires_at <= ctx.now())) return deny("Your HCG sign-in for this device has ended.");
+  if (!tok || tok.revoked_at !== null || tok.sub !== row.sub || (tok.expires_at !== null && tok.expires_at <= ctx.now())) return deny("Your HCG sign-in for this device has ended.", "signed_out");
   const s = ctx.sessions.byHash(tok.session_id_hash);
-  if (!s || s.sub !== row.sub) return deny("Your HCG sign-in for this device has ended.");
+  if (!s || s.sub !== row.sub) return deny("Your HCG sign-in for this device has ended.", "signed_out");
   const fresh = await ctx.sessions.ensureFresh(s);
-  if (fresh.status !== "ok") return fail(res, fresh.status === "ended" ? 403 : 503, fresh.status === "ended" ? "Your HCG sign-in for this device has ended." : "HCG could not be reached. Try again shortly.");
+  if (fresh.status !== "ok") return fail(res, fresh.status === "ended" ? 403 : 503, fresh.status === "ended" ? "Your HCG sign-in for this device has ended." : "HCG could not be reached. Try again shortly.", { code: fresh.status === "ended" ? "signed_out" : "hcg_unavailable" });
   const file = findArtifact(ctx.registry, row.artifact_id);
   const mapped = mapPackage(ctx, row.package_id);
-  if (!file || !mapped || file.productId !== mapped.product.id || file.sha256 !== row.sha256) return deny("This file is no longer available.");
+  if (!file || !mapped || file.productId !== mapped.product.id || file.sha256 !== row.sha256) return deny("This file is no longer available.", "artifact_changed");
   const a = await decideAccess(ctx.accessDeps, mapped.product, file.editionId, fresh.session);
-  if (!entitled(mapped.channel, a) || !mayDownload(a, file.id)) return deny("Your HCG account does not include this package.");
-  if (req.method === "HEAD") return send(res, 200, "", { "content-type": "application/vnd.debian.binary-package" });
-  return ctx.streamArtifact(res, file.storageKey, file.fileName, "application/vnd.debian.binary-package");
+  if (a.state === "unavailable") return fail(res, 503, "Your access could not be checked right now. Try again shortly.", { code: "hcg_unavailable" });
+  if (!entitled(mapped.channel, a) || !mayDownload(a, file.id)) return deny("Your HCG account does not include this package.", "not_entitled");
+  if (req.method === "HEAD") return send(res, 200, "", { "content-type": "application/vnd.debian.binary-package", "accept-ranges": "bytes" });
+  const range = typeof req.headers.range === "string" ? req.headers.range : undefined;
+  return ctx.streamArtifact(res, file.storageKey, file.fileName, "application/vnd.debian.binary-package", {
+    range,
+    onComplete: () => void ctx.db.prepare("UPDATE repo_download_grants SET completed_at = COALESCE(completed_at, ?) WHERE id_hash = ?").run(ctx.now(), idHash),
+  });
 }
 
 // ---------------------------------------------------------------- package-manager checkout page

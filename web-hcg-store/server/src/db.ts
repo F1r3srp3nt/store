@@ -452,6 +452,10 @@ const MIGRATIONS: string[] = [
      target TEXT,
      detail TEXT
    );`,
+  // 13: resumable download grants. A grant answers several requests within its lifetime (byte ranges after an
+  // interrupted transfer, a package manager's retry), up to a fixed number; one complete full download spends it.
+  `ALTER TABLE repo_download_grants ADD COLUMN fetches INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE repo_download_grants ADD COLUMN completed_at INTEGER;`,
 ];
 
 /**

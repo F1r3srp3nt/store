@@ -91,7 +91,7 @@ Client behaviour the implementation relies on:
 - **No secrets in logs.** Nothing logs tokens, secrets, codes or device identifiers. The audit stores references
   (`pms_…`) and models only. The tests assert this.
 - **Rate limits.**
-  - Sign-in: 20 per minute per address.
+  - Sign-in: 60 per minute per address.
   - Purchases: 10 per minute per credential.
   - Download grants: 30 per minute per credential.
   - Package info: 240 per minute per address.
