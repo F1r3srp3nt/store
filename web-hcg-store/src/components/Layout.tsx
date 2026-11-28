@@ -12,7 +12,8 @@ import { AmbientBackground } from "../theme/AmbientBackground";
 import { ThemeProvider, useThemeId } from "../theme/ThemeContext";
 import { resolveStorefront } from "../storefront/config";
 import { ThemeChoices, ThemeMenu } from "../theme/ThemeMenu";
-import { IconChevronDown, IconClose, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconUser } from "./Icons";
+import { IconChevronDown, IconClose, IconControl, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconUser } from "./Icons";
+import { canAdminister, PublishingAccessProvider, usePublishingAccess } from "../admin/publishing-access";
 import { RouteFocus } from "./RouteFocus";
 
 
@@ -105,7 +106,9 @@ function useRevealObserver() {
 export function Layout() {
   return (
     <ThemeProvider>
-      <Shell />
+      <PublishingAccessProvider>
+        <Shell />
+      </PublishingAccessProvider>
     </ThemeProvider>
   );
 }
@@ -198,8 +201,9 @@ function Shell() {
 
           <div className="site-header__tools">
             <HeaderSearch />
+            <ControlCenterButton />
             <ThemeMenu />
-            <AccountChip />
+            <AccountMenu />
             <button
               type="button"
               className="menu-toggle tool-button"
@@ -228,6 +232,7 @@ function Shell() {
               </li>
               <MobileTile to="/library" icon={<IconUser />} label="My Library" />
               <MobileTile to="/account" icon={<IconUser />} label="Account" />
+              <MobileControlCenterTile />
             </ul>
             {categories.length > 0 && (
               <div className="mobile-sheet__group">
@@ -318,7 +323,82 @@ function HeaderSearch({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
-/** Sign-in state in the header. Presentation only: the server enforces every access decision. */
+/**
+ * The Control Center entry point, shown only when HCG Store's server reports (from HCG, on this sign-in) that the
+ * account holds a publishing or administration permission. Presentation only: every Control Center request is
+ * authorised again on the server, so hiding or showing this button grants nothing. It does not wait for the catalogue.
+ */
+function ControlCenterButton() {
+  const { state } = usePublishingAccess();
+  if (!canAdminister(state)) return null;
+  return (
+    <NavLink to="/control-center" className="cc-entry" data-testid="header-control-center">
+      <IconControl /> <span className="cc-entry__label">Control Center</span>
+    </NavLink>
+  );
+}
+
+function MobileControlCenterTile() {
+  const { state } = usePublishingAccess();
+  if (!canAdminister(state)) return null;
+  return <MobileTile to="/control-center" icon={<IconControl />} label="Control Center" />;
+}
+
+/**
+ * Sign-in state in the header: "Sign in", or the account menu (library, account, Control Center when HCG grants a
+ * publishing permission, sign out). Presentation only: the server enforces every access decision.
+ */
+function AccountMenu() {
+  const { state, signOut } = useAccount();
+  const { state: access } = usePublishingAccess();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => setOpen(false), [location.pathname, location.search]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onDown = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [open]);
+  if (state.status === "signed-out") {
+    return (
+      <a href={signInUrl(location.pathname + location.search)} className="account-chip">
+        <IconUser /> <span className="account-chip__label">Sign in</span>
+      </a>
+    );
+  }
+  if (state.status !== "signed-in") return null;
+  const label = state.profile?.displayName ?? state.user.name ?? state.user.email ?? "Your account";
+  return (
+    <div ref={wrap} className="account-menu">
+      <button type="button" className="account-chip" aria-expanded={open} aria-controls={id} aria-haspopup="true" onClick={() => setOpen((o) => !o)} title={`Signed in as ${label}`}>
+        <IconUser /> <span className="account-chip__label">Account</span> <IconChevronDown className="nav-disclosure__chevron" />
+      </button>
+      <div id={id} className="nav-disclosure__panel account-menu__panel" hidden={!open}>
+        <p className="account-menu__who">Signed in as <b>{label}</b></p>
+        <ul>
+          <li><Link to="/library" className="nav-disclosure__link">My Library</Link></li>
+          <li><Link to="/account" className="nav-disclosure__link">Account &amp; Connections</Link></li>
+          {canAdminister(access) && (
+            <li><Link to="/control-center" className="nav-disclosure__link" data-testid="menu-control-center"><span>Control Center</span> <IconControl /></Link></li>
+          )}
+          <li>
+            <button type="button" className="nav-disclosure__link account-menu__signout" onClick={() => { setOpen(false); void signOut(); }}>Sign out</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** Sign-in state in the mobile sheet. */
 function AccountChip({ mobile = false }: { mobile?: boolean }) {
   const { state } = useAccount();
   const location = useLocation();

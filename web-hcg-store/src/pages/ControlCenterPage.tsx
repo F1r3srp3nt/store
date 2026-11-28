@@ -5,8 +5,9 @@ import { PaymentProviderStudio } from "../admin/PaymentProviderStudio";
 import { RepoIntegrationPanel } from "../admin/RepoIntegrationPanel";
 import { ProductsPanel } from "../admin/ProductsPanel";
 import { ReleasesPanel } from "../admin/ReleasesPanel";
-import { UploadPanel } from "../admin/UploadPanel";
-import { useAdminMe } from "../admin/useAdminMe";
+import { UploadPanel, type Operation } from "../admin/UploadPanel";
+import { RetryNotice } from "../admin/RetryNotice";
+import { usePublishingAccess } from "../admin/publishing-access";
 import { IconInfo, IconLock, IconShield } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
 
@@ -26,11 +27,14 @@ type Tab = (typeof TABS)[number]["id"];
  * on the server with HCG's central permissions (a hidden button or a changed page grants nothing).
  */
 export function ControlCenterPage() {
-  const admin = useAdminMe();
+  const { state: admin, retry } = usePublishingAccess();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const tab: Tab = (TABS.find((t) => t.id === params.get("tab"))?.id ?? "upload") as Tab;
   const productId = params.get("product");
+  // Deep links from the header, the Account page and other apps: ?tab=upload&op=continue (drafts), ?tab=releases&state=…
+  const op = (["update", "new-product", "add-to-listed", "continue"] as const).find((x) => x === params.get("op")) ?? null;
+  const releaseState = params.get("state");
   const go = (next: Tab, extra: Record<string, string> = {}) => setParams({ tab: next, ...extra });
 
   return (
@@ -54,7 +58,7 @@ export function ControlCenterPage() {
         ) : admin.status === "disabled" ? (
           <p className="notice" role="note"><IconInfo className="inline-icon" /> Publishing is not enabled on this HCG Store.</p>
         ) : admin.status === "unavailable" ? (
-          <p className="notice" role="alert"><IconInfo className="inline-icon" /> {admin.message}</p>
+          <RetryNotice message={admin.message} onRetry={retry} />
         ) : !admin.me.administrator ? (
           <div className="panel" data-testid="not-authorised">
             <h2><IconShield className="inline-icon" /> Not authorised</h2>
@@ -90,9 +94,9 @@ export function ControlCenterPage() {
             </nav>
             <div role="tabpanel">
               {tab === "upload" ? (
-                <UploadPanel me={admin.me} productId={productId} onOpenReleases={(p) => go("releases", p ? { product: p } : {})} />
+                <UploadPanel key={op ?? "default"} me={admin.me} productId={productId} initialOp={op as Operation | null} onOpenReleases={(p) => go("releases", p ? { product: p } : {})} />
               ) : tab === "releases" ? (
-                <ReleasesPanel me={admin.me} productId={productId} onProduct={(p) => go("releases", p ? { product: p } : {})} />
+                <ReleasesPanel key={releaseState ?? "all"} me={admin.me} productId={productId} initialState={releaseState} onProduct={(p) => go("releases", p ? { product: p } : {})} />
               ) : tab === "payments" ? (
                 <PaymentProviderStudio />
               ) : tab === "repo" ? (

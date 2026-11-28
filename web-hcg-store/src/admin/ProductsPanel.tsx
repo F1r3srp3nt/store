@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { StoreApiError } from "../account/api";
-import { adminApi, type AdminProduct, type DraftMetadata, type Me, type ProductDetail } from "./admin-api";
+import { usePublishingProducts } from "./usePublishingProducts";
+import { RetryNotice } from "./RetryNotice";
+import { adminApi, type DraftMetadata, type Me, type ProductDetail } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -15,16 +17,12 @@ const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 export function ProductsPanel({ me, productId, onSelect, onUpload, onReleases }: {
   me: Me; productId: string | null; onSelect: (p: string | null) => void; onUpload: (p: string) => void; onReleases: (p: string) => void;
 }) {
-  const [products, setProducts] = useState<AdminProduct[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => adminApi.products("review").then((r) => setProducts(r.products)).catch((e) => setError(errorText(e))), []);
-  useEffect(() => { void load(); }, [load]);
+  const { state, products, retry, reload: load } = usePublishingProducts("review");
   return (
     <div className="cc-products">
       <aside className="panel cc-products__list" aria-label="Products">
         <h2>Products</h2>
-        {error && <p className="notice" role="alert">{error}</p>}
-        {products === null ? <p className="muted">Loading…</p> : products.length === 0 ? (
+        {state.status === "error" ? <RetryNotice message={state.message} onRetry={retry} /> : products === null ? <p className="muted" role="status">Loading your products…</p> : products.length === 0 ? (
           <p className="muted">No product is listed for this account.</p>
         ) : (
           <ul className="cc-list">{products.map((p) => (
@@ -35,7 +33,7 @@ export function ProductsPanel({ me, productId, onSelect, onUpload, onReleases }:
         )}
       </aside>
       <div className="cc-products__detail">
-        {productId ? <ProductDetailView key={productId} me={me} productId={productId} onUpload={onUpload} onReleases={onReleases} onSaved={() => void load()} /> : (
+        {productId ? <ProductDetailView key={productId} me={me} productId={productId} onUpload={onUpload} onReleases={onReleases} onSaved={() => load()} /> : (
           <div className="panel"><h2>Choose a product</h2><p>Select a product to see its platforms, editions and the current release of each platform. New products are created with <b>Upload application → Add new product</b>.</p></div>
         )}
       </div>

@@ -760,3 +760,85 @@ html[data-theme="frost"] .site-footer__slogan {
     display: none;
   }
 }
+
+/* ---- Control Center entry (header) and account menu ----
+   Shown only when HCG Store's server reports a publishing or administration permission; the server still authorises
+   every Control Center request. */
+.cc-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  background: linear-gradient(135deg, rgb(var(--accent-rgb) / 0.22), rgb(var(--accent-rgb) / 0.08));
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 0 22px -10px var(--cyan-glow);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.cc-entry:hover,
+.cc-entry.active {
+  border-color: var(--cyan-glow);
+  box-shadow: 0 0 26px -6px var(--cyan-glow);
+}
+.cc-entry svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 920px) {
+  .site-header__tools > .cc-entry {
+    display: none;
+  }
+}
+.account-menu {
+  position: relative;
+}
+.account-menu > .account-chip {
+  cursor: pointer;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.account-menu__panel {
+  right: 0;
+  min-width: 250px;
+}
+.account-menu__who {
+  margin: 4px 12px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.account-menu__panel .nav-disclosure__link {
+  align-items: center;
+}
+.account-menu__panel .nav-disclosure__link svg {
+  width: 16px;
+  height: 16px;
+}
+.account-menu__signout {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+@media (max-width: 920px) {
+  .site-header__tools > .account-menu {
+    display: none;
+  }
+}
+.retry-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}

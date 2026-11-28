@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { StoreApiError } from "../account/api";
+import { usePublishingProducts } from "./usePublishingProducts";
+import { RetryNotice } from "./RetryNotice";
+import { PUBLISHING_TIMEOUT_MS, withTimeout } from "./bounded";
 import { adminApi, type AdminProduct, type AdminRelease, type Me, type NewRelease } from "./admin-api";
 import { formatBytes, formatDuration, guessFile, PLATFORM_NAMES } from "./formats";
 import { cancelUpload, journal, uploadFile, type JournalEntry, type UploadProgress } from "./uploader";
 
-type Operation = "update" | "new-product" | "add-to-listed" | "continue";
+export type Operation = "update" | "new-product" | "add-to-listed" | "continue";
 const OPERATIONS: { id: Operation; title: string; detail: string }[] = [
   { id: "update", title: "Add new update", detail: "A new version of an existing product and edition." },
   { id: "new-product", title: "Add new product", detail: "A private product draft and its first release." },
@@ -31,13 +34,10 @@ interface FileRow {
   resumeArtifactId?: string;
 }
 
-export function UploadPanel({ me, productId, onOpenReleases }: { me: Me; productId: string | null; onOpenReleases: (productId: string | null) => void }) {
-  const [products, setProducts] = useState<AdminProduct[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [op, setOp] = useState<Operation>("update");
+export function UploadPanel({ me, productId, initialOp, onOpenReleases }: { me: Me; productId: string | null; initialOp?: Operation | null; onOpenReleases: (productId: string | null) => void }) {
+  const { state: productsState, products, retry, reload: reloadProducts } = usePublishingProducts("publish", me.permissions.submit);
+  const [op, setOp] = useState<Operation>(initialOp ?? "update");
   const [draft, setDraft] = useState<AdminRelease | null>(null);
-  const reloadProducts = useCallback(() => adminApi.products().then((r) => setProducts(r.products)).catch((e) => setError(errorText(e))), []);
-  useEffect(() => { void reloadProducts(); }, [reloadProducts]);
 
   if (!me.permissions.submit) {
     return (
@@ -49,7 +49,6 @@ export function UploadPanel({ me, productId, onOpenReleases }: { me: Me; product
   }
   return (
     <div className="cc-stack">
-      {error && <p className="notice" role="alert">{error}</p>}
       {!draft && (
         <>
           <fieldset className="cc-ops">
@@ -62,12 +61,14 @@ export function UploadPanel({ me, productId, onOpenReleases }: { me: Me; product
               </label>
             ))}
           </fieldset>
-          {products === null ? (
-            <p className="muted">Loading the products you may publish…</p>
+          {productsState.status === "error" ? (
+            <RetryNotice message={productsState.message} onRetry={retry} />
+          ) : products === null ? (
+            <p className="muted" role="status">Loading the products you may publish…</p>
           ) : op === "continue" ? (
             <ContinueDraft products={products} onOpen={setDraft} />
           ) : (
-            <ReleaseForm key={op} op={op} products={products} initialProduct={productId} onCreated={(r) => { setDraft(r); void reloadProducts(); }} />
+            <ReleaseForm key={op} op={op} products={products} initialProduct={productId} onCreated={(r) => { setDraft(r); reloadProducts(); }} />
           )}
         </>
       )}
@@ -203,18 +204,24 @@ function ContinueDraft({ products, onOpen }: { products: AdminProduct[]; onOpen:
   const [drafts, setDrafts] = useState<AdminRelease[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const interrupted = journal();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    adminApi.manager().then((r) => setDrafts(r.releases.filter((x) => x.status === "draft"))).catch((e) => setError(errorText(e)));
-  }, []);
+    let live = true;
+    setError(null);
+    withTimeout(adminApi.manager(), PUBLISHING_TIMEOUT_MS, "HCG Store did not answer in time while listing your drafts.")
+      .then((r) => live && setDrafts(r.releases.filter((x) => x.status === "draft")))
+      .catch((e) => live && setError(errorText(e)));
+    return () => { live = false; };
+  }, [attempt]);
   const title = (id: string) => products.find((p) => p.id === id)?.title ?? id;
   return (
     <div className="panel">
       <h2>Continue a draft</h2>
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <RetryNotice message={error} onRetry={() => setAttempt((n) => n + 1)} />}
       {interrupted.length > 0 && (
         <p className="notice" role="note">{interrupted.length} interrupted upload(s) in this browser: open the draft and choose the same file again to resume.</p>
       )}
-      {drafts === null ? <p className="muted">Loading drafts…</p> : drafts.length === 0 ? <p className="muted">No drafts.</p> : (
+      {drafts === null ? (error ? null : <p className="muted" role="status">Loading drafts…</p>) : drafts.length === 0 ? <p className="muted">No drafts.</p> : (
         <ul className="cc-list">
           {drafts.map((d) => (
             <li key={d.id}>
