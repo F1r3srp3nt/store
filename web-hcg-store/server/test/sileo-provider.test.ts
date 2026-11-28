@@ -311,7 +311,10 @@ describe("qualification", () => {
     expect((await alice.authorize({}, "com.example.other")).json.success).toBe(false);
     // Grants: replay, expiry, tampering.
     const g1 = (await alice.authorize()).json.url as string;
-    expect((await fetch(g1)).status).toBe(200);
+    // A completed download (the whole file read) uses the link up; reading the body is what a package manager does.
+    const first = await fetch(g1);
+    expect(first.status).toBe(200);
+    await first.arrayBuffer();
     expect((await fetch(g1)).status).toBe(403);
     const g2 = (await alice.authorize()).json.url as string;
     h.clock.advance(h.cfg.downloadUrlTtlSeconds + 1);

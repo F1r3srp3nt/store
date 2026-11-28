@@ -333,8 +333,10 @@ describe("8. no public artifact URL bypasses the gate", () => {
     expect(url.startsWith(h.origin + "/api/sileo/v1/download/")).toBe(true);
     expect(url).not.toContain(s.token);
     expect(url).not.toContain("user-alice");
-    expect((await fetch(url)).status).toBe(200);
-    // Single use: replaying the same URL is refused.
+    const first = await fetch(url);
+    expect(first.status).toBe(200);
+    await first.arrayBuffer();
+    // Used up once the whole file was received: replaying the same URL is refused.
     expect((await fetch(url)).status).toBe(403);
     // Tampering finds nothing.
     const other = await grant();
