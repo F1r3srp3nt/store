@@ -3,11 +3,12 @@
  * protected artifacts. Offers and artifacts live ONLY on the server, so a browser can never
  * choose a price or a file location.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { validateCatalogue, type Catalogue } from "../../src/domain/catalogue";
 import type { Edition, Product, Release } from "../../src/domain/schema";
+import { validateJailbreakPackages, type JailbreakPackage } from "../../src/domain/jailbreak-packages";
 
 const kebab = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const centralId = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,79}$/);
@@ -82,6 +83,11 @@ export interface Registry {
   warnings: string[];
   /** Releases published through Ship to Store and MANUALLY approved for public delivery (server/src/publishing.ts). */
   published?: PublishedSource;
+  /**
+   * The Jailbreak Packages distribution channel (catalogue/jailbreak-packages.json), when the catalogue has one: the
+   * reviewed package ↔ product ↔ entitlement policy ↔ approved build association every channel must agree with.
+   */
+  jailbreakPackages?: JailbreakPackage[];
 }
 
 export interface PublishedSource {
@@ -131,7 +137,14 @@ export function loadRegistry(opts: { catalogueDir: string; offersFile: string; a
   const artifactsDoc = z
     .strictObject({ $comment: z.string().optional(), artifacts: z.array(ProtectedArtifactSchema) })
     .parse(readJson(opts.artifactsFile));
-  return buildRegistry(result.catalogue, offersDoc.offers, artifactsDoc.artifacts, opts.testMode);
+  const reg = buildRegistry(result.catalogue, offersDoc.offers, artifactsDoc.artifacts, opts.testMode);
+  const jpFile = join(opts.catalogueDir, "jailbreak-packages.json");
+  if (existsSync(jpFile)) {
+    const jp = validateJailbreakPackages(result.catalogue, readJson(jpFile));
+    if (!jp.ok) throw new RegistryError(jp.errors);
+    reg.jailbreakPackages = jp.packages;
+  }
+  return reg;
 }
 
 export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: ProtectedArtifact[], testMode: boolean): Registry {

@@ -1,0 +1,50 @@
+{
+  "$comment": "Jailbreak Packages distribution channel: the reviewed association of each Debian package with its HCG Store product, edition, entitlement policy, architectures and (once approved) the exact build by SHA-256. Public by design: no prices, no account data, no download locations. Prices live in HCG Store's offers; operational state (active, suspended, repository, update policy) in the Payment Provider Studio, which must agree with this file. See docs/SILEO-PAYMENT-PROVIDER.md.",
+  "packages": [
+    {
+      "package": "com.hakmicapitalgroup.hcgnexus",
+      "productId": "hcg-nexus",
+      "editionId": "jailbreak",
+      "entitlement": "paid",
+      "architectures": [
+        "iphoneos-arm64"
+      ],
+      "approved": null,
+      "note": "HCG Repo access level paid (packages/com.hakmicapitalgroup.hcgnexus). No HCG Store release is approved yet, so nothing is delivered."
+    },
+    {
+      "package": "com.hakmicapitalgroup.hcgterminal.unleashed",
+      "productId": "hcg-terminal",
+      "editionId": "unleashed",
+      "entitlement": "account",
+      "architectures": [
+        "iphoneos-arm64",
+        "iphoneos-arm"
+      ],
+      "approved": null,
+      "note": "HCG Repo access level connect (sign-in only). No HCG Store release is approved yet."
+    },
+    {
+      "package": "com.hakmicapitalgroup.animationcenter",
+      "productId": "hcg-animation-center",
+      "editionId": "jailbreak",
+      "entitlement": "paid",
+      "architectures": [
+        "iphoneos-arm64"
+      ],
+      "approved": null,
+      "note": "HCG Repo access level paid; the free Candidate demo 0.1.0~beta1 stays in HCG Repo under its own exception and is never the commercial build. No offer, release or central product exists yet."
+    },
+    {
+      "package": "com.hakmicapitalgroup.vortex",
+      "productId": "hcg-vortex",
+      "editionId": "jailbreak",
+      "entitlement": "free",
+      "architectures": [
+        "iphoneos-arm64"
+      ],
+      "approved": null,
+      "note": "HCG Repo access level public (free experimental beta, no sign-in). Installed from HCG Repo directly; package managers never ask HCG Store about it."
+    }
+  ]
+}

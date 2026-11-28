@@ -277,8 +277,11 @@ export async function sessionForToken(ctx: Pick<SileoCtx, "db" | "sessions" | "n
  * (`<version>` or `<version>-<revision>`) and architecture.
  */
 export function eligibleFiles(ctx: Pick<SileoCtx, "registry" | "cfg">, product: Product, editionId: string | null, a: EditionAccess | null, opts: { version?: string; architecture?: string }) {
+  // A build pinned in the Jailbreak Packages catalogue is the only one any package manager receives.
+  const pins = (ctx.registry.jailbreakPackages ?? []).filter((x) => x.productId === product.id && x.editionId === editionId && x.approved);
   return deliverableArtifacts(ctx.registry, product, editionId)
     .filter((f) => f.fileName.endsWith(".deb") && (a === null || mayDownload(a, f.id)))
+    .filter((f) => !pins.length || pins.some((x) => x.approved!.sha256 === f.sha256))
     .map((f) => {
       const facts = debFacts(ctx, f);
       return facts ? { file: f, version: facts.version, architectures: facts.architectures, size: facts.size } : null;
@@ -698,7 +701,7 @@ function internalPackages(ctx: SileoCtx): string {
     const product = findProduct(ctx.registry, c.productId);
     if (!product) continue;
     const edition = c.editionId ? product.editions.find((e) => e.id === c.editionId) : null;
-    for (const f of deliverableArtifacts(ctx.registry, product, c.editionId).filter((x) => x.fileName.endsWith(".deb"))) {
+    for (const f of eligibleFiles(ctx, product, c.editionId, null, {}).map((x) => x.file)) {
       const facts = debFacts(ctx, f);
       if (!facts || facts.size === null) continue;
       for (const arch of facts.architectures.filter((a) => c.architectures.includes(a))) {

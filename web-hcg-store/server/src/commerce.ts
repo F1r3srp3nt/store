@@ -255,6 +255,18 @@ export class Commerce {
     if (!repo) out.push("The repository must be the APT source URL, e.g. https://repo.hakmicapitalgroup.com/repo/.");
     else if (!repo.startsWith("https://") && this.cfg.mode !== "test") out.push("Package managers only use https repositories.");
     if (c.minIos && c.maxIos && compareDotted(c.minIos, c.maxIos) > 0) out.push("The minimum iOS version is above the maximum.");
+    // The reviewed Jailbreak Packages association (catalogue/jailbreak-packages.json) is the authority when present.
+    const jp = this.registry.jailbreakPackages;
+    if (jp) {
+      const a = jp.find((x) => x.package === packageId);
+      if (!a) out.push(`${packageId} is not in the Jailbreak Packages catalogue (catalogue/jailbreak-packages.json). Add its reviewed association first.`);
+      else {
+        if (a.productId !== c.productId || a.editionId !== c.editionId) out.push(`The Jailbreak Packages catalogue associates ${packageId} with ${a.productId}/${a.editionId}.`);
+        if (a.entitlement !== c.access) out.push(`The Jailbreak Packages catalogue sets the entitlement policy of ${packageId} to "${a.entitlement}".`);
+        const extra = c.architectures.filter((x) => !a.architectures.includes(x));
+        if (extra.length) out.push(`The Jailbreak Packages catalogue does not list ${extra.join(", ")} for ${packageId}.`);
+      }
+    }
     const sold = offersFor(this.registry, product, c.editionId ?? null);
     if (c.access !== "paid" && sold.length) out.push(`This edition has offers approved for sale (${sold.map((o) => o.id).join(", ")}). A sold edition is distributed as "paid".`);
     if (c.access === "paid" && edition?.pricingModel === "free") out.push("The catalogue says this edition is free; it cannot be distributed as paid.");

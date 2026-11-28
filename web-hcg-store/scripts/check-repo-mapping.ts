@@ -8,9 +8,10 @@
  *
  * Reads only local files. Exit code 1 on any mismatch.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { validateCatalogue } from "../src/domain/catalogue";
+import { validateJailbreakPackages } from "../src/domain/jailbreak-packages";
 
 const root = resolve(import.meta.dirname, "..");
 const repoDir = resolve(process.argv[2] ?? process.env.HCG_REPO_DIR ?? "");
@@ -99,14 +100,33 @@ for (const p of store) {
   }
 }
 
+// Jailbreak Packages distribution channel: the reviewed package ↔ product association (catalogue/jailbreak-packages.json).
+const jpPath = join(root, "catalogue/jailbreak-packages.json");
+const jp = existsSync(jpPath) ? validateJailbreakPackages(result.catalogue, JSON.parse(readFileSync(jpPath, "utf8"))) : null;
+if (jp && !jp.ok) errors.push(...jp.errors);
+const associations = jp && jp.ok ? jp.packages : [];
+
 // Repo → Store
 for (const r of repoProducts) {
+  const pkgs = ((r.package_ids as string[]) ?? []);
+  if (!r.store_slug) {
+    // No Store page on purpose (e.g. a free public beta): fine when every package is associated by its identifier.
+    const missing = pkgs.filter((id) => !associations.some((a) => a.package === id));
+    if (missing.length) errors.push(`HCG Repo "${String(r.key)}" has no Store product, and ${missing.join(", ")} is not in the Jailbreak Packages catalogue.`);
+    else lines.push(`  Repo /products/${String(r.key)}/  ${pkgs.join(", ") || "(no package)"}  ⇄  Jailbreak Packages catalogue (no Store page)`);
+    continue;
+  }
   const p = store.find((x) => x.slug === r.store_slug);
   if (!p) {
     errors.push(`HCG Repo "${String(r.key)}" points to Store product "${String(r.store_slug)}", which the Store catalogue does not define.`);
     continue;
   }
-  if (!p.hcgRepo.some((l) => l.key === r.key)) errors.push(`Store "${p.slug}" has no link back to HCG Repo product "${String(r.key)}".`);
+  if (!p.hcgRepo.some((l) => l.key === r.key)) {
+    // A draft product cannot link to HCG Repo (it has no page); its packages are associated by identifier instead.
+    const viaPackages = p.visibility === "draft" && pkgs.length > 0 && pkgs.every((id) => associations.some((a) => a.package === id && a.productId === p.id));
+    if (viaPackages) lines.push(`  Store draft "${p.slug}" (no page yet)  ⇄  Repo /products/${String(r.key)}/  ${pkgs.join(", ")}  (Jailbreak Packages catalogue)`);
+    else errors.push(`Store "${p.slug}" has no link back to HCG Repo product "${String(r.key)}".`);
+  }
 }
 
 if (errors.length) {

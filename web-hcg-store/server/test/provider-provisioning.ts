@@ -31,13 +31,14 @@ export function provisionTestProvider(app: StoreApp, opts: { repositories: strin
           .filter((r) => r.productId === product.id)
           .flatMap((r) => r.artifacts.filter((a) => a.editionId === edition.id).flatMap((a) => a.architectures))
           .filter((a): a is (typeof ARCHITECTURES)[number] => (ARCHITECTURES as readonly string[]).includes(a));
+        const reviewed = registry.jailbreakPackages?.find((x) => x.package === id);
         const existing = c.channel(id);
         c.upsertChannel(who, id, {
           productId: product.id,
           editionId: edition.id,
           status: "active",
-          access: sold || edition.pricingModel !== "free" ? "paid" : "account",
-          architectures: declared.length ? [...new Set(declared)] : ["iphoneos-arm64"],
+          access: reviewed ? reviewed.entitlement : sold || edition.pricingModel !== "free" ? "paid" : "account",
+          architectures: reviewed ? reviewed.architectures : declared.length ? [...new Set(declared)] : ["iphoneos-arm64"],
           minIos: null,
           maxIos: null,
           updatePolicy: "all-updates",

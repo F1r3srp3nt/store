@@ -698,3 +698,33 @@ describe("package-manager retries, interrupted downloads and expired grants", ()
     expect(text).not.toMatch(/\/download\//);
   });
 });
+
+describe("Jailbreak Packages catalogue: reviewed association and pinned builds", () => {
+  const assoc = (approved: { version: string; releaseId: string; sha256: string; approvedOn: string } | null) => [
+    { package: PKG, productId: "fixture-quasar-shell", editionId: "unleashed", entitlement: "paid" as const, architectures: ["iphoneos-arm64" as const], approved, note: "TEST association for the fixture package." },
+  ];
+
+  it("a channel must agree with the reviewed association (product, entitlement, architectures)", () => {
+    h.app.deps.registry.jailbreakPackages = assoc(null);
+    const c = h.app.commerce;
+    const base = { productId: "fixture-quasar-shell", editionId: "unleashed", status: "active" as const, access: "paid" as const, architectures: ["iphoneos-arm64" as const], minIos: null, maxIos: null, updatePolicy: "all-updates" as const, repository: FIXTURE_REPO };
+    expect(c.channelProblems(PKG, base)).toEqual([]);
+    expect(c.channelProblems(PKG, { ...base, architectures: ["iphoneos-arm64", "iphoneos-arm"] }).join(" ")).toMatch(/does not list iphoneos-arm/);
+    h.app.deps.registry.jailbreakPackages = [{ ...assoc(null)[0]!, entitlement: "account" }];
+    expect(c.channelProblems(PKG, base).join(" ")).toMatch(/entitlement policy/);
+    h.app.deps.registry.jailbreakPackages = [];
+    expect(c.channelProblems(PKG, base).join(" ")).toMatch(/not in the Jailbreak Packages catalogue/);
+  });
+
+  it("a pinned build is the only one delivered: another SHA-256 is never authorised", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    h.app.deps.registry.jailbreakPackages = assoc({ version: "1.0.0", releaseId: "fixture-quasar-shell-1-0-0", sha256: "0".repeat(64), approvedOn: "2026-11-28" });
+    expect((await s.authorize()).json).toMatchObject({ success: false, error: "No approved file matches this version and architecture." });
+    h.app.deps.registry.jailbreakPackages = assoc({ version: "1.0.0", releaseId: "fixture-quasar-shell-1-0-0", sha256: sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]), approvedOn: "2026-11-28" });
+    const url = (await s.authorize()).json.url as string;
+    expect(sha(Buffer.from(await (await fetch(url)).arrayBuffer()))).toBe(sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]));
+  });
+});

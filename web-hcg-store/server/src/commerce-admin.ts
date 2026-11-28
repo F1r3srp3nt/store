@@ -22,13 +22,12 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { deliverableArtifacts } from "./access";
 import { ChannelInput, type Commerce } from "./commerce";
 import { HttpError, json, readJson } from "./http";
 import type { Actor } from "./publishing";
 import { debianVersionMatches } from "./publishing";
 import { findProduct, offersFor } from "./registry";
-import { debFacts, previewResponses, SILEO_BASE, type SileoCtx } from "./sileo";
+import { debFacts, eligibleFiles, previewResponses, SILEO_BASE, type SileoCtx } from "./sileo";
 
 export interface CommerceAdminKit {
   actorOf: (req: IncomingMessage) => Promise<Actor>;
@@ -57,7 +56,7 @@ function channelReport(ctx: CommerceAdminCtx) {
     const product = findProduct(sileo.registry, c.productId);
     const offers = product ? offersFor(sileo.registry, product, c.editionId) : [];
     const files = product
-      ? deliverableArtifacts(sileo.registry, product, c.editionId).filter((f) => f.fileName.endsWith(".deb")).map((f) => {
+      ? eligibleFiles(sileo, product, c.editionId, null, {}).map((x) => x.file).map((f) => {
         const facts = debFacts(sileo, f);
         return { artifactId: f.id, releaseId: f.releaseId, fileName: f.fileName, sha256: f.sha256, version: facts?.version ?? null, architectures: facts?.architectures ?? [], sizeBytes: facts?.size ?? null };
       })
@@ -70,7 +69,9 @@ function channelReport(ctx: CommerceAdminCtx) {
       const missing = f.architectures.filter((a) => !c.architectures.includes(a));
       if (missing.length) warnings.push(`${f.fileName} is built for ${missing.join(", ")}, which this channel does not distribute.`);
     }
-    return { ...c, productName: product?.name ?? null, offers: offers.map((o) => ({ id: o.id, title: o.title, unitAmount: o.unitAmount, currency: o.currency, kind: o.kind, testOnly: o.testOnly })), files, warnings };
+    const association = sileo.registry.jailbreakPackages?.find((x) => x.package === c.packageId) ?? null;
+    if (sileo.registry.jailbreakPackages && !association) warnings.push("Not in the Jailbreak Packages catalogue (catalogue/jailbreak-packages.json).");
+    return { ...c, association, productName: product?.name ?? null, offers: offers.map((o) => ({ id: o.id, title: o.title, unitAmount: o.unitAmount, currency: o.currency, kind: o.kind, testOnly: o.testOnly })), files, warnings };
   });
 }
 
