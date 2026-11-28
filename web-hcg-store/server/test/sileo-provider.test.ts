@@ -728,3 +728,42 @@ describe("Jailbreak Packages catalogue: reviewed association and pinned builds",
     expect(sha(Buffer.from(await (await fetch(url)).arrayBuffer()))).toBe(sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]));
   });
 });
+
+describe("HCG Repo integration studio", () => {
+  it("reads HCG Repo's live index and reports associations, mismatches, unmapped packages and readiness with remedies", async () => {
+    const debSha = sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]);
+    const index = [
+      `Package: ${PKG}\nVersion: 1.0.0-1\nArchitecture: iphoneos-arm64\nName: Quasar Unleashed\nDescription: TEST\nTag: cydia::commercial\nFilename: protected/q.deb\nSize: 70\nSHA256: ${debSha}`,
+      `Package: ${PKG}\nVersion: 0.9.0\nArchitecture: iphoneos-arm64\nName: Quasar Unleashed\nDescription: TEST\nTag: cydia::commercial\nFilename: protected/q-old.deb\nSize: 70\nSHA256: ${"1".repeat(64)}`,
+      `Package: com.hakmicapitalgroup.halo\nVersion: 0.3.0~beta1\nArchitecture: iphoneos-arm64\nName: HCG Halo\nDescription: TEST\nFilename: debs/halo.deb\nSize: 10\nSHA256: ${"2".repeat(64)}`,
+    ].join("\n\n") + "\n";
+    const repoFetch: typeof fetch = async (input) => {
+      const u = String(input);
+      if (u === `${FIXTURE_REPO}Packages`) return new Response(index);
+      return new Response("not found", { status: 404 });
+    };
+    await h.stop();
+    h = await startHarness({ env: { HCG_STORE_OFFERS_CENTRAL_ID: "store.offers" }, repoFetch });
+    (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.offers", "test", null);
+    enableSileoProvider(h, { availability: "internal" });
+    h.app.deps.registry.jailbreakPackages = [{ package: PKG, productId: "fixture-quasar-shell", editionId: "unleashed", entitlement: "paid", architectures: ["iphoneos-arm64"], approved: null, note: "TEST association for the fixture package." }];
+    const admin = await h.signIn(ALICE);
+    expect((await (await h.signIn(BOB)).get("/api/v1/commerce/repo-integration")).status).toBe(403);
+    const r = (await (await admin.get("/api/v1/commerce/repo-integration")).json()) as Record<string, any>;
+    expect(r.sources).toEqual([{ url: FIXTURE_REPO, reachable: true, error: null, packages: 3, advertised: null }]);
+    expect(r.counts).toMatchObject({ paid: 1, unmapped: 1 });
+    const fixture = r.packages.find((p: { package: string }) => p.package === PKG);
+    const text = JSON.stringify(fixture.checks);
+    expect(text).toContain("matches HCG Store's approved file");
+    expect(text).toMatch(/0\.9\.0 iphoneos-arm64: HCG Repo indexes SHA-256 111111111111/);
+    expect(fixture.readiness.ready).toBe(false);
+    expect(fixture.readiness.gates.find((g: { gate: string }) => g.gate === "Provider public and advertised").ok).toBe(false);
+    const halo = r.packages.find((p: { package: string }) => p.package === "com.hakmicapitalgroup.halo");
+    expect(halo.association).toBeNull();
+    expect(halo.checks[0]).toMatchObject({ severity: "error", remedy: expect.stringContaining("catalogue/jailbreak-packages.json") });
+    expect(r.payments.environment).toContain("TEST provider");
+    expect(r.findings.every((f: { remedy: string | null; severity: string }) => f.severity !== "error" || !!f.remedy)).toBe(true);
+    // Read-only: nothing changed.
+    expect(h.app.commerce.auditLog().filter((e) => e.actor === ALICE.sub)).toEqual([]);
+  });
+});

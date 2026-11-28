@@ -436,6 +436,14 @@ test("the Founder configures the Sileo payment provider in the Payment Provider 
   // What a package manager receives now (internal testing): the official profile.
   const info = await (await fetch(`${STORE}/api/sileo/v1/info`)).json();
   expect(info).toMatchObject({ name: "HCG Store", authentication_banner: { button: "Sign in with HCG Connect" } });
+  // HCG Repo integration studio: live sources (none reachable from the TEST environment), packages, readiness, remedies.
+  await page.getByRole("tab", { name: "HCG Repo integration" }).click();
+  const ri = page.getByTestId("repo-integration");
+  await expect(ri).toBeVisible({ timeout: 20_000 });
+  await expect(ri.getByTestId("integration-sources")).toBeVisible();
+  await expect(ri.getByTestId("ri-com.example.fixture.quasar.unleashed")).toContainText("com.example.fixture.quasar.unleashed");
+  await expect(ri.getByTestId("integration-findings")).toContainText("Fix:");
+  await shotOf(page, "22-hcg-repo-integration", ri);
   await page.getByRole("tab", { name: "Developers & sales" }).click();
   await expect(page.getByTestId("developers-panel")).toContainText("payouts off");
   await shotOf(page, "21-developers-and-sales", page.getByTestId("developers-panel"));

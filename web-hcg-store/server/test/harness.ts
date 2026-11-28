@@ -103,6 +103,8 @@ export interface HarnessOptions {
   grantFetch?: typeof fetch;
   /** fetch used for HCG Payments (provider "hcg-payments"). */
   paymentsFetch?: typeof fetch;
+  /** fetch used for HCG Repo's public index (integration studio). */
+  repoFetch?: typeof fetch;
   withStaticDir?: string;
 }
 
@@ -159,7 +161,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
         ? new HcgEcosystemAuthority(cfg.ecosystem!.baseUrl, opts.ecosystemFetch)
         : new NoAuthority();
   const outbox = new CentralGrantOutbox(db, clock.now, cfg.grants, opts.grantFetch);
-  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch });
+  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch, repoFetch: opts.repoFetch });
   server.on("request", (req, res) => void app.handle(req, res));
 
   const anonymous = () => new Client(origin);

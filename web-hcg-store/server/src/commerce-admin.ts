@@ -13,6 +13,7 @@
  *   POST /api/v1/commerce/agreements/:id/end       end an agreement                           (change)
  *   GET  /api/v1/commerce/sales?from=&to=          sales report from purchase records
  *   GET  /api/v1/commerce/audit                    commerce audit trail
+ *   GET  /api/v1/commerce/repo-integration         HCG Repo integration studio: live index, associations, readiness
  *   GET  /api/v1/repo/packages                     HCG Repo: what HCG Store distributes, per package and version
  *   POST /api/v1/repo/packages/verify              HCG Repo: does this exact .deb belong to an approved release?
  *
@@ -28,6 +29,7 @@ import type { Actor } from "./publishing";
 import { debianVersionMatches } from "./publishing";
 import { findProduct, offersFor } from "./registry";
 import { debFacts, eligibleFiles, previewResponses, SILEO_BASE, type SileoCtx } from "./sileo";
+import { integrationReport } from "./repo-integration";
 
 export interface CommerceAdminKit {
   actorOf: (req: IncomingMessage) => Promise<Actor>;
@@ -40,6 +42,8 @@ export interface CommerceAdminCtx {
   commerce: Commerce;
   sileo: SileoCtx;
   kit: CommerceAdminKit;
+  /** fetch used to read HCG Repo's public index (tests inject a stub). */
+  repoFetch?: typeof fetch;
 }
 
 async function rights(kit: CommerceAdminKit, actor: Actor) {
@@ -130,6 +134,8 @@ export async function commerceAdminRoute(ctx: CommerceAdminCtx, req: IncomingMes
         products: sileo.registry.catalogue.products.filter((x) => x.editions.some((e) => e.identifiers.some((i) => i.kind === "debian-package"))).map((x) => ({
           id: x.id, name: x.name, editions: x.editions.map((e) => ({ id: e.id, name: e.name, pricingModel: e.pricingModel, packages: e.identifiers.filter((i) => i.kind === "debian-package").map((i) => i.value) })),
         })),
+        // The reviewed Jailbreak Packages catalogue (associations and pinned builds) the channels must agree with.
+        jailbreakPackages: sileo.registry.jailbreakPackages ?? null,
         developers: commerce.developers(),
         ownership: commerce.ownership(),
         agreements: commerce.agreements(),
@@ -169,6 +175,7 @@ export async function commerceAdminRoute(ctx: CommerceAdminCtx, req: IncomingMes
       return done(res, commerce.salesReport(from, to));
     }
     if (p === "/api/v1/commerce/audit" && m === "GET") return done(res, { entries: commerce.auditLog() });
+    if (p === "/api/v1/commerce/repo-integration" && m === "GET") return done(res, await integrationReport(sileo, { fetchImpl: ctx.repoFetch }));
 
     // ---------------------------------------------------------------- HCG Repo package contract
     if (p === "/api/v1/repo/packages" && m === "GET") {

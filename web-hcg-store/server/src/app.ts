@@ -64,6 +64,8 @@ export interface AppDeps {
   ecosystemFetch?: typeof fetch;
   /** fetch used for HCG Payments (tests inject a mock or point it at a local HCG Payments). */
   paymentsFetch?: typeof fetch;
+  /** fetch used to read HCG Repo's public index for the integration studio (tests inject a stub). */
+  repoFetch?: typeof fetch;
   /** Used by the test checkout page to deliver its signed webhook. Defaults to an in-process call. */
   deliverTestWebhook?: (rawBody: string, signature: string) => Promise<void>;
 }
@@ -795,7 +797,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
   };
-  const commerceCtx = { commerce, sileo: sileoCtx, kit: publishing.admin };
+  const commerceCtx = { commerce, sileo: sileoCtx, kit: publishing.admin, repoFetch: deps.repoFetch };
   // Customer delivery of published releases only when publication is on (never in "uploads" mode).
   if (cfg.publishing.publicationEnabled) registry.published = publishing;
 

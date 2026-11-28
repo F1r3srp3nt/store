@@ -2,6 +2,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { signInUrl } from "../account/api";
 import { DevelopersPanel } from "../admin/DevelopersPanel";
 import { PaymentProviderStudio } from "../admin/PaymentProviderStudio";
+import { RepoIntegrationPanel } from "../admin/RepoIntegrationPanel";
 import { ProductsPanel } from "../admin/ProductsPanel";
 import { ReleasesPanel } from "../admin/ReleasesPanel";
 import { UploadPanel } from "../admin/UploadPanel";
@@ -14,6 +15,7 @@ const TABS = [
   { id: "releases", label: "Releases" },
   { id: "products", label: "Products" },
   { id: "payments", label: "Payment provider" },
+  { id: "repo", label: "HCG Repo integration" },
   { id: "developers", label: "Developers & sales" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -93,6 +95,8 @@ export function ControlCenterPage() {
                 <ReleasesPanel me={admin.me} productId={productId} onProduct={(p) => go("releases", p ? { product: p } : {})} />
               ) : tab === "payments" ? (
                 <PaymentProviderStudio />
+              ) : tab === "repo" ? (
+                <RepoIntegrationPanel />
               ) : tab === "developers" ? (
                 <DevelopersPanel />
               ) : (

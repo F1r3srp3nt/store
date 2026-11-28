@@ -172,7 +172,9 @@ function ChannelEditor({ o, onSaved }: { o: Overview; onSaved: () => void }) {
   const choices = useMemo(() => o.products.flatMap((p) => p.editions.flatMap((e) => e.packages.map((pkg) => ({ pkg, productId: p.id, editionId: e.id, label: `${p.name} ${e.name} (${pkg})` })))), [o.products]);
   const blank = (pkg?: string): Draft => {
     const c = choices.find((x) => x.pkg === pkg) ?? choices[0];
-    return { packageId: c?.pkg ?? "", productId: c?.productId ?? "", editionId: c?.editionId ?? null, status: "draft", access: "paid", architectures: ["iphoneos-arm64"], minIos: "", maxIos: "", updatePolicy: "all-updates", repository: o.effective.repositories[0] ?? "" };
+    // Prefilled from the reviewed Jailbreak Packages catalogue: the server refuses anything that disagrees with it.
+    const a = o.jailbreakPackages?.find((x) => x.package === c?.pkg);
+    return { packageId: c?.pkg ?? "", productId: c?.productId ?? "", editionId: c?.editionId ?? null, status: "draft", access: a?.entitlement ?? "paid", architectures: a?.architectures ?? ["iphoneos-arm64"], minIos: "", maxIos: "", updatePolicy: "all-updates", repository: o.effective.repositories[0] ?? "" };
   };
   const [d, setD] = useState<Draft | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -191,17 +193,18 @@ function ChannelEditor({ o, onSaved }: { o: Overview; onSaved: () => void }) {
   };
   return (
     <section className="panel" aria-labelledby="studio-channels">
-      <h2 id="studio-channels">Repository packages (distribution channel)</h2>
-      <p className="fine">Connects HCG Repo package identifiers to HCG Store products. Prices come only from HCG Store's offers; HCG Repo keeps no prices or purchase history.</p>
+      <h2 id="studio-channels">Jailbreak Packages (distribution channel)</h2>
+      <p className="fine">Connects HCG Repo package identifiers to HCG Store products. Product, entitlement policy, architectures and any approved build come from the reviewed catalogue (catalogue/jailbreak-packages.json); prices only from HCG Store's offers. HCG Repo keeps no prices or purchase history.</p>
       {o.channels.length === 0 ? <p className="muted">No package is distributed through HCG Store yet.</p> : (
         <div className="cc-table-wrap"><table className="cc-table" data-testid="studio-channel-table">
-          <thead><tr><th>Package</th><th>Product</th><th>Status</th><th>Access</th><th>Price</th><th>Architectures</th><th>iOS</th><th>Updates</th><th>Approved files</th><th /></tr></thead>
+          <thead><tr><th>Package</th><th>Product</th><th>Status</th><th>Access</th><th>Price</th><th>Approved build</th><th>Architectures</th><th>iOS</th><th>Updates</th><th>Approved files</th><th /></tr></thead>
           <tbody>{o.channels.map((c) => (
             <tr key={c.packageId}>
               <td><code>{c.packageId}</code>{c.warnings.map((w) => <p key={w} className="fine cc-warn">{w}</p>)}</td>
               <td>{c.productName ?? c.productId}{c.editionId ? ` · ${c.editionId}` : ""}</td>
               <td>{c.status}</td><td>{c.access}</td>
               <td>{c.access === "paid" ? c.offers.map((x) => `${money(x.unitAmount, x.currency)}${x.testOnly ? " (TEST)" : ""}`).join(", ") || "No offer" : "Free"}</td>
+              <td>{c.association?.approved ? `${c.association.approved.version} (${c.association.approved.sha256.slice(0, 10)}…)` : "Current release"}</td>
               <td>{c.architectures.join(", ")}</td>
               <td>{c.minIos ? `${c.minIos}+` : "any"}{c.maxIos ? ` to ${c.maxIos}` : ""}</td>
               <td>{c.updatePolicy === "all-updates" ? "All updates" : "Same major"}</td>
