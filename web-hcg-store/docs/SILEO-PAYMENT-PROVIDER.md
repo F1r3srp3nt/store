@@ -4,11 +4,15 @@ HCG Store is the commercial and entitlement authority for HCG Repo. Package mana
 HCG Store, see prices from HCG Store's offers, buy through HCG Store's checkout, list earlier purchases, and get
 short-lived download grants for the exact `.deb` HCG Store approved.
 
-**Status (27 Nov 2026): implemented and qualified against TEST servers. It is not deployed and not advertised.**
+**Status (28 Nov 2026): implemented on `main` and qualified against TEST servers, HCG Repo's commercial test suite and
+HCG Payments (simulated Stripe). Not deployed, not advertised, no live payments.**
+- Production still runs an older build: `https://store.hakmicapitalgroup.com/api/sileo/v1/` answers 404 until the next
+  deploy. Both `/api/sileo/v1/` and the alias `/repo-api/v1/sileo/` are one implementation on `main`.
 - The Studio's default availability is **Disabled**.
-- HCG Repo's `[access] payment_endpoint` is still empty.
-- Live payments do not exist: the server accepts only `none` or the TEST provider, and the TEST provider runs only in
-  test mode.
+- HCG Repo (`main` 93f5c92) configures `[payment_provider] url = …/api/sileo/v1/` with `advertise = false`, so no
+  `payment_endpoint` is published.
+- Live payments do not exist. The server accepts `none`, the TEST provider or HCG Payments, and both payment providers
+  run only in test mode.
 - Public availability also needs `HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved` on the server.
 
 ## 1. Protocol (what the clients actually do)
@@ -83,9 +87,16 @@ Client behaviour the implementation relies on:
   - the update policy allows the version;
   - an approved, deliverable `.deb` matches that exact version (or its Debian revision) and architecture.
 
-  The answer is an opaque 43-character grant, valid 120 s (`HCG_STORE_DOWNLOAD_URL_TTL_SECONDS`) and usable once. It is
-  bound to the artifact and its SHA-256 and carries no account or credential data. Using it re-checks the credential,
-  the session, the entitlement and the file hash, so refunds and revocations apply immediately. The file is streamed
+  The answer is an opaque 43-character grant:
+  - valid 120 s (`HCG_STORE_DOWNLOAD_URL_TTL_SECONDS`);
+  - good for at most 10 requests, so an interrupted download can resume with byte ranges (206/416) or be retried;
+  - spent by one complete whole-file download;
+  - bound to the artifact and its SHA-256, carrying no account or credential data.
+
+  Every request re-checks the credential, the session, the entitlement and the file hash, so refunds and revocations
+  apply immediately, even to a transfer in progress. Refusals carry a stable code: `link_expired`, `link_used`,
+  `link_exhausted`, `not_entitled` or `signed_out`. When the grant is gone, the package manager simply asks
+  `authorize_download` again. The file is streamed
   from private storage with `Cache-Control: private, no-store`. No storage, CDN or repository path serves paid bytes,
   and HCG Repo indexes them under a `Filename` that is never deployed.
 - **No secrets in logs.** Nothing logs tokens, secrets, codes or device identifiers. The audit stores references
@@ -103,9 +114,54 @@ Client behaviour the implementation relies on:
 | Provider availability (Studio): `disabled` / `internal` / `public` | `disabled` | Pricing and Offers permission or HCG's Founder policy |
 | `public` really public | Runs as `internal` | Also needs `HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved` on the server |
 | Internal testing | — | Only the Founder (confirmed by HCG's `/me` and `/access`) and people HCG grants an HCG Store permission can sign in |
-| Payments (Studio): `off` / `test` | `off` | `test` only works with the TEST provider (test mode). Live: not implemented |
+| Payments (Studio): `off` / `test` (sandbox) | `off` | Sandbox needs `HCG_STORE_PAYMENT_PROVIDER=test` or `hcg-payments`, both test mode only. Live: not implemented |
 | Paid downloads | off | `HCG_STORE_PROTECTED_DOWNLOADS=enabled` + `HCG_STORE_LAUNCH_APPROVED=founder-approved` (existing launch decision) |
-| Advertisement | none | HCG Repo `config/repo.toml` → `[access] payment_endpoint`. Set it only after public launch approval. |
+| Advertisement | none | HCG Repo `config/repo.toml` → `[payment_provider] advertise = true` with the owner's approval record, then **Publish** with `advertise_payment_provider` (two keys, HCG Repo docs/STORE_PROVIDER.md) |
+
+## 3a. Payments: HCG Payments (sandbox)
+
+HCG Payments (F1r3srp3nt/HCG-Payments, branch `claude/wonderful-wright-gh10pc`) is HCG's payment orchestration
+service. Its Store integration (F1r3srp3nt/store#18) is now on `main`, extended to package managers.
+- `HCG_STORE_PAYMENT_PROVIDER=hcg-payments` works in test mode only. It needs `HCG_STORE_ENTITLEMENT_AUTHORITY=hcg-ecosystem`,
+  `HCG_STORE_PAYMENTS_URL`, `HCG_STORE_PAYMENTS_CLIENT_ID` and `HCG_STORE_PAYMENTS_CLIENT_SECRET` (secret store).
+- **Website and Sileo checkouts:** HCG Store asks HCG Payments for a checkout with a signed, idempotent
+  server-to-server call (`POST /v1/checkout-sessions`, for the person's HCG `sub`).
+  - HCG Payments prices it, and HCG Store refuses any amount or currency that differs from its offer.
+  - Sileo opens HCG Store's page, which goes on to HCG Payments' hosted checkout (Stripe test mode), returns to HCG
+    Store's page, shows HCG Payments' recorded status and links back to the app with `sileo://payment_completed`.
+- **Ownership:** Stripe's signed event reaches HCG Payments, which asks HCG's central licensing to grant or revoke.
+  HCG Store reads ownership only from HCG (`/check`); payment status is display only.
+- **Offers** map to HCG Payments products and prices: `offers.json` → `payments: { productId, priceId }`.
+- **History:** HCG Payments orders appear in the same account history, with receipts, marked as bought on the website
+  or in a package manager.
+- **Genuine Stripe test mode:** blocked until a Stripe test secret key (`sk_test_…`) is configured for HCG Payments.
+  The key saved so far is live, and HCG Payments refuses it.
+
+## 3b. Jailbreak Packages catalogue (`catalogue/jailbreak-packages.json`)
+
+This is the reviewed, stable association for every Debian package HCG distributes: package identifier, HCG Store
+product and edition, entitlement policy (`free`, `account` or `paid`), architectures, and, once a person approves one,
+the exact build (release ID and SHA-256, the hash HCG Repo pins). It is validated with the catalogue, and every
+declared jailbreak package must have an entry.
+- Studio channels must agree with it.
+- A pinned build is the only one any package manager receives.
+- It never holds a price.
+
+| Package | Product | Policy |
+|---|---|---|
+| `com.hakmicapitalgroup.hcgnexus` | HCG Nexus (jailbreak) | paid |
+| `com.hakmicapitalgroup.hcgterminal.unleashed` | HCG Terminal (Unleashed) | account |
+| `com.hakmicapitalgroup.animationcenter` | HCG Animation Center (draft) | paid |
+| `com.hakmicapitalgroup.vortex` | HCG Vortex (draft) | free |
+
+**HCG Animation Center** and **HCG Vortex** are unlisted catalogue drafts: no page, no price, no release and no central
+product. HCG Repo's mapping resolves them by package identifier (`npm run check:repo-mapping`).
+
+Not mapped, reported by the integration studio:
+- `com.hakmicapitalgroup.halo`, `com.hakmicapitalgroup.portal` and `com.hakmicapitalgroup.hcgmail.unleashed`: in HCG
+  Repo, but with no HCG Store product.
+- HCG Sentinel: HCG Repo maps `com.hakmicapitalgroup.hcgsentinel` to it, but the Store catalogue declares no jailbreak
+  package for Sentinel. This needs your decision.
 
 ## 4. Payment Provider Studio (Control Center → Payment provider)
 
@@ -189,6 +245,23 @@ channels, and verifies a package-manager token against the same access decision.
 Release approval and artifact verification are unchanged: only releases approved in HCG Store, and their verified
 files, are deliverable.
 
+## 6a. HCG Repo integration studio (Control Center → HCG Repo integration)
+
+A read-only report. For each associated source it reads HCG Repo's live `Packages` and `payment_endpoint`. For each
+package it compares:
+- the association, channel, offer and HCG Store releases;
+- the deliverable files and the HCG Repo index entries (commercial tag, protected `Filename`, SHA-256 against HCG
+  Store's approved file, architectures);
+- the entitlement service, the payment environment (including HCG Payments' health) and the provider advertisement.
+
+The result is a publication-readiness checklist per package: association, channel active, offer, approved `.deb`, same
+build in HCG Repo, downloads launched, provider public and advertised, payments available. Every problem comes with its
+exact fix.
+
+The same data is available as `GET /api/v1/commerce/repo-integration` (staff). HCG Repo's `GET /api/v1/repo/profile`
+(its patch 0001) is served too: the signed-in account's packages, purchases and package managers, with credentialed
+CORS for HCG Repo's origins only.
+
 ## 7. Qualification
 
 `npm test`, file `server/test/sileo-provider.test.ts`. The simulated clients send exactly what Sileo and Zebra send and
@@ -213,91 +286,105 @@ parse the answers the way they do.
 | — | Update eligibility | `same-major update policy…` |
 | — | Gates | `internal testing…`, `moving from public back to internal testing…` and `is disabled by default…` |
 | — | Studio, channel validation, health, preview, HCG Repo contract, developers and sales | `Payment Provider Studio…` |
-| — | Browser | `e2e/admin.spec.ts`: the Founder configures the provider in the Studio |
+| — | Browser | `e2e/admin.spec.ts`: the Founder configures the provider in the Studio and reads the integration studio |
+| — | Retries, interrupted downloads, expired grants | `package-manager retries, interrupted downloads and expired grants` (byte ranges on one grant, bounded requests, `link_expired` then re-authorise, refund mid-download, path parity, profile) |
+| — | Jailbreak Packages catalogue | `Jailbreak Packages catalogue…`, `src/domain/jailbreak-packages.test.ts` |
+| — | HCG Repo integration studio | `HCG Repo integration studio` (stub index: match, SHA-256 mismatch, unmapped package, readiness, remedies) |
+| 1-10 across services | Sandbox lifecycle with HCG Payments | `server/test/hcg-payments-journey.test.ts`: Sileo × HCG Store × HCG Payments (real server) × simulated Stripe × licensing stand-in. Covers discovery, sign-in, $1.99, sandbox payment, verified grant, download and resume, denial, second-device re-download, refund, device revocation, and declined or cancelled payment |
+| HCG Repo | HCG Repo's commercial suite against this Store | `python3 -m unittest tests.test_commercial_acceptance` in HCG Repo with `HCG_STORE_CHECKOUT`: 28/28; whole HCG Repo suite 278/278 |
 
 ## 8. Testing on your iPhone
 
 You need a jailbroken iPhone with **Sileo**, a rootless jailbreak (`iphoneos-arm64`), and a Mac with this repository.
 
-### Stage A: the complete flow against a TEST Store on your Mac
+### Stage A: a private candidate repository and the complete flow on your iPhone
 
-- No production and no money are involved.
-- Sign-in is a **TEST identity** from the mock HCG Connect, not your HCG account. It shows which parts are Sileo's and
-  which are HCG Store's.
-- The package is a harmless TEST `.deb` that installs one text file:
-  `/var/jb/usr/share/doc/com.example.fixture.quasar.unleashed/README.txt`.
+This runs on your Mac and needs no production, real accounts or money.
+- Sign-in is a **TEST identity** from the mock HCG Connect.
+- The private source (`/candidate/`) lists two harmless TEST packages, each installing one text file under
+  `/var/jb/usr/share/doc/<package>/README.txt`:
+  - `com.hakmicapitalgroup.test.animationcenter`: paid, USD 1.99 TEST, tagged commercial, delivered only by HCG Store;
+  - `com.hakmicapitalgroup.test.free`: free, an ordinary public download with no account.
 
-1. On the Mac, in `web-hcg-store/`, install the dependencies:
+1. Prepare the Mac. In `web-hcg-store/`:
 
    ```bash
    npm ci
    ```
 
-2. Build the TEST site:
-
    ```bash
    npm run build:fixture
    ```
 
-3. Start an HTTPS tunnel to port 4180. Sileo only accepts https providers. With Cloudflare's free quick tunnel
-   (`brew install cloudflared`):
+   For the HCG Payments mode, also install HCG Payments next to this repository:
+
+   ```bash
+   git clone -b claude/wonderful-wright-gh10pc https://github.com/F1r3srp3nt/HCG-Payments ../../hcg-payments
+   ```
+
+   ```bash
+   (cd ../../hcg-payments && npm ci)
+   ```
+
+2. Start an HTTPS tunnel. Sileo requires https, and iOS requires a trusted certificate for the sign-in sheet:
 
    ```bash
    cloudflared tunnel --url http://127.0.0.1:4180
    ```
 
-   Copy the `https://….trycloudflare.com` address it prints and keep the tunnel running.
-4. In a second terminal, start the TEST Store with that address:
+   Copy the `https://….trycloudflare.com` address and keep the tunnel running.
+3. Start the kit in a second terminal. With HCG Payments and the simulated Stripe page:
+
+   ```bash
+   DEVICE_ORIGIN=https://<the address> DEVICE_PAYMENTS=hcg-payments HCG_PAYMENTS_CHECKOUT=../../hcg-payments npm run sileo:device-test
+   ```
+
+   Or with HCG Store's own TEST provider:
 
    ```bash
    DEVICE_ORIGIN=https://<the address> npm run sileo:device-test
    ```
 
-   It prints the source to add and the TEST package's SHA-256.
-5. **Discovery (1).** On the iPhone: Sileo → Sources → **+** → `https://<the address>/api/sileo/v1/internal-source/` →
-   Add Source. Sileo reads `payment_endpoint` from that source.
-6. **Branding (2).** Sileo → Settings → payment providers. **HCG Store** appears with the official icon and description.
-   Open the source's package list: the banner reads "Sign in with your HCG account…" with **Sign in with HCG Connect**.
-7. **Price (5).** Open **Fixture Quasar Shell Unleashed**. The button shows **€9.99**.
-8. **Sign-in (3).** Tap the price or the banner button. A sign-in sheet opens and closes by itself: the TEST identity
-   signs in. Settings → HCG Store shows "TEST device tester".
-9. **Purchase (6, 7).** Tap **€9.99** and authenticate with Face ID or your passcode (Sileo releases the payment secret).
-   - The HCG Store TEST checkout opens: "TEST MODE — no real payment is taken". Tap **Simulate successful payment**.
-   - The page shows "Purchase confirmed". Tap **Return to your package manager**.
-   - Reopen the package page. The button now reads **Get**, because the provider's signed event granted access.
-   - Optional negative check: buy again from a fresh state and tap **Simulate failed payment** or **Cancel**. The button
-     keeps showing €9.99.
-10. **Purchased identifiers (4).** Settings → HCG Store lists the package under your purchases.
-11. **Install (8).** Tap **Get** → Queue → **Confirm**. Sileo asks for a download grant, downloads the `.deb`, checks the
-    SHA-256 against the index, and installs it. To check:
-    - Filza: `/var/jb/usr/share/doc/com.example.fixture.quasar.unleashed/README.txt` exists;
-    - on the Mac: `curl http://127.0.0.1:4181/state` shows the grant as used.
-12. **Re-download (9).** Remove the package in Sileo, then install it again. It downloads without paying. On a second
-    device signed in to the same TEST identity, it is also listed as purchased.
-13. **Denied and expired (10).** On the Mac, check the grant states:
+4. **Discovery (1).** Sileo → Sources → **+** → `https://<the address>/candidate/`. Refresh.
+5. **Free package, anonymous (12).** Install **HCG Free Package (TEST)** without signing in. It downloads directly; HCG
+   Store is not involved.
+6. **Branding (2) and price (5).** Sileo → Settings → payment providers shows **HCG Store** with the official icon.
+   **HCG Animation Center (TEST)** shows **$1.99**.
+7. **Sign-in (3).** Tap the price. The sign-in sheet opens and closes by itself (TEST identity). Settings → HCG Store
+   shows "TEST device tester".
+8. **Sandbox purchase (6, 7).** Tap **$1.99** and authenticate with Face ID or your passcode.
+   - HCG Payments mode: the SIMULATED Stripe page opens; tap **Pay (card succeeds)**.
+   - TEST mode: tap **Simulate successful payment**.
+
+   HCG Store's page then says **Purchase confirmed**. Tap **Return to your package manager** and reopen the package: it
+   shows **Get**. Optional: try **Card declined** or **Cancel** first; the price stays.
+9. **Purchased packages (4)** appear under Settings → HCG Store.
+10. **Install (8).** Get → Queue → Confirm. Sileo downloads through a grant, checks the SHA-256 against the index, and
+    installs. Check the README in Filza, then on the Mac:
 
     ```bash
     curl http://127.0.0.1:4181/state
     ```
 
-    Every grant is used once. Re-opening a used grant URL in Safari answers "already been used".
-14. **Refund (11).** On the Mac:
+11. **Interrupted download (retry).** Remove the package, then reinstall with Airplane Mode switched on partway through.
+    Turn it off and retry. It resumes on the same grant, or re-authorises if the grant expired; it is never a partial
+    install.
+12. **Previously purchased (9).** Remove and reinstall: no payment. A second device signed in with the TEST identity
+    also sees it as purchased.
+13. **Refund (10, 11).** On the Mac:
 
     ```bash
     curl -X POST http://127.0.0.1:4181/refund
     ```
 
-    In Sileo, pull to refresh. The package shows €9.99 again and **Reinstall** is refused with "Your HCG account does
-    not include this package."
-15. **Revocation (11).** Buy again (step 9).
-    - On the iPhone, open `https://<the address>/library` in Safari. The TEST identity signs in.
-    - Under **Package managers and devices**, tap **Sign out** next to Sileo on your iPhone.
-    - Back in Sileo, the next action asks you to sign in again; the credential was forgotten.
-16. **Free packages (12).** Install any free package from HCG Repo or another public repository. Sileo installs it
-    without contacting HCG Store; the provider only serves `cydia::commercial` packages.
-17. Clean up:
-    - remove the TEST package and the TEST source in Sileo;
-    - stop the two terminals. All TEST data lived in memory.
+    Refresh in Sileo: the price returns and **Reinstall** is refused ("Your HCG account does not include this
+    package."). The installed copy stays; no client removes installed packages.
+14. **Revocation (11).** Buy again. In Safari open `https://<the address>/library` → **Package managers and devices**
+    → **Sign out** next to Sileo. Sileo asks you to sign in again.
+15. **Zebra (optional, not yet qualified).** Repeat steps 4 to 10 in Zebra. Zebra speaks the same protocol but does not
+    verify the SHA-256.
+16. Record the results in HCG Repo's `docs/device-tests/` (its DEVICE_QUALIFICATION_COMMERCIAL.md, Phase B). Then remove
+    the TEST packages and the source, and stop both terminals. Everything was in memory.
 
 ### Stage B: real HCG Connect on store.hakmicapitalgroup.com (after you approve a deploy)
 
@@ -316,17 +403,47 @@ You need a jailbroken iPhone with **Sileo**, a rootless jailbreak (`iphoneos-arm
    the account page and confirm Sileo asks again (11).
 7. Set availability back to **Disabled** when done. HCG Repo's public `payment_endpoint` stays empty throughout.
 
-## 9. What remains before customers can buy
+## 9. Deployment and activation (each step needs your explicit approval)
 
-1. **Live payment provider.** Choose and approve HCG Payments' provider: merchant of record or Stripe, VAT, refunds and
-   disputes. Then implement its webhook verification in `payments.ts`, using the same event contract. Today
-   `HCG_STORE_PAYMENT_PROVIDER` only accepts `none` or `test`.
-2. **Central grants (D5).** HCG confirms the purchase-grant endpoint (`HCG_STORE_GRANT_API_URL`), so verified purchases
-   become HCG entitlements.
-3. **Offers and releases.** HCG sets prices for HCG Nexus in HCG ERP, they are mirrored into `offers.json`, and the
-   `.deb` is approved and published in HCG Store.
-4. **Launch decisions.**
-   - protected downloads (`HCG_STORE_LAUNCH_APPROVED`);
-   - public provider (`HCG_STORE_SILEO_PUBLIC_APPROVED`);
-   - then HCG Repo's `payment_endpoint` and the `cydia::commercial` index entries.
-5. **Third-party payouts.** Payout provider onboarding, tax and identity in HCG Payments, then founder approval.
+Merging to `main` changes nothing in production. Every step below is separate.
+
+**A. Deploy the Store (makes `/api/sileo/v1/` live; nothing is sold or advertised).**
+1. GitHub → Actions → **Deploy Store server to Fly.io** → mode `deploy` (from `main`). The workflow takes a backup,
+   runs the migration dry run, then migrates 11 → 14 (additive) and deploys.
+2. Check:
+   - `GET https://store.hakmicapitalgroup.com/hcg-build.json` shows the merged commit;
+   - `GET /api/v1/health` shows `packageManagerProvider: "disabled"` and `payments: "disabled"`;
+   - `GET /api/sileo/v1/info` answers 503 ("not available yet"), proving the route is live and gated;
+   - the HCG Mail Windows download still returns the same bytes and SHA-256.
+3. HCG Repo: `bin/hcgrepo store status` now finds the provider path. It reports it unavailable until the next step.
+
+**B. Internal testing on production (real HCG Connect, no payments).**
+1. Control Center → Payment provider → Availability **Internal testing**, Payment mode **Off**, repositories:
+   - `https://repo.hakmicapitalgroup.com/repo/` (HCG Repo);
+   - `https://store.hakmicapitalgroup.com/api/sileo/v1/internal-source/` (for the phone, until HCG Repo advertises).
+2. Jailbreak Packages: add the channels the catalogue lists. HCG Nexus (paid) needs an approved, published `.deb`
+   before anything can be delivered.
+3. Stage B of §8 on the phone: real sign-in, purchased list, revocation.
+
+**C. Sandbox payments (before any real money).** This needs a staging Store in test mode; production refuses test
+providers.
+1. HCG Payments: deploy it to a staging host and register the Store as a commerce client (`config/clients.json`:
+   `hcg-store`, the staging Store origin in `return_origins`).
+2. Configure a Stripe **test** secret key (`sk_test_…`) and its webhook secret in HCG Payments' secret store, plus
+   HCG's grant endpoint and secret (`HCG_PAYMENTS_GRANT_API_URL` / `_SECRET`).
+3. Staging Store: `HCG_STORE_MODE=test`, `HCG_STORE_PAYMENT_PROVIDER=hcg-payments`, `HCG_STORE_PAYMENTS_URL`,
+   `HCG_STORE_PAYMENTS_CLIENT_ID=hcg-store`, `HCG_STORE_PAYMENTS_CLIENT_SECRET` (Fly secret),
+   `HCG_STORE_ENTITLEMENT_AUTHORITY=hcg-ecosystem`, HCG Connect's staging client, and offers with their
+   `payments: { productId, priceId }`.
+4. Run §8 Stage A's steps against it from the phone, with a Stripe test card (4242 4242 4242 4242).
+
+**D. Launch (founder decisions, in this order).**
+1. HCG registers the central product (e.g. `hcg.animation.center`) and sets the price in HCG ERP. The offer is added to
+   `server/data/offers.json` with its HCG Payments mapping. The release is approved and published in HCG Store, and the
+   build pinned in `catalogue/jailbreak-packages.json`.
+2. A reviewed live payment provider in HCG Payments and the Store. Today live mode is locked in both, by code.
+3. `HCG_STORE_PROTECTED_DOWNLOADS=enabled` with `HCG_STORE_LAUNCH_APPROVED=founder-approved`.
+4. `HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved`, then Studio availability **Public**.
+5. HCG Repo: record the release (`import-store-release`), open the product's commercial gates, then
+   `[payment_provider] advertise = true` with the approval record and **Publish** with `advertise_payment_provider`.
+6. The integration studio must show every readiness gate green for the package before step 5.
