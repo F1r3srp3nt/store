@@ -46,6 +46,7 @@ import { debianVersionMatches } from "./publishing";
 import { currentReleaseOf, findArtifact, findProduct, offersFor, type Offer, type ProtectedArtifact, type Registry } from "./registry";
 import type { Session, SessionStore } from "./sessions";
 import type { Product } from "../../src/domain/schema";
+import { returnStatus, type HcgPaymentsClient } from "./hcg-payments";
 
 export const SILEO_BASE = "/api/sileo/v1/";
 /** The first path the Store served the protocol on. Kept as an alias so no configured client breaks. */
@@ -73,6 +74,13 @@ export interface SileoCtx {
   /** The TEST provider: signs and delivers its webhook event (the only thing that changes the checkout). */
   simulateTestPayment: (chk: CheckoutSession, outcome: "pay" | "fail" | "pending" | "cancel") => Promise<void>;
   hasConnect: boolean;
+  /** HCG Payments (provider "hcg-payments"): checkout orchestration; HCG's licensing grants ownership. */
+  payments: HcgPaymentsClient | null;
+  paymentsCheckout: (
+    sub: string,
+    offer: Offer,
+    opts: { channel: "web" | "package-manager"; packageId?: string; chk?: string; successUrl: (id: string) => string; cancelUrl: (id: string) => string },
+  ) => Promise<{ ok: true; checkoutId: string; url: string; orderId: string } | { ok: false; status: number; code: string; message: string }>;
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -411,8 +419,17 @@ export async function sileoRoute(ctx: SileoCtx, req: IncomingMessage, res: Serve
     const offer = packageOffer(ctx, mapped);
     if (!offer || !a.checkoutReady) return json(res, 200, { status: -1, error: a.checkoutUnavailableReason ?? "This package is not for sale yet. Nothing was charged." });
     const current = currentReleaseOf(ctx.registry.catalogue, mapped.product);
-    const chk = ctx.ledger.createCheckout(session.sub, offer, ctx.cfg.paymentProvider, { channel: "package-manager", versionAtPurchase: current?.version ?? null });
     const link = randomToken(32);
+    if (ctx.payments) {
+      // HCG Payments (Stripe test mode): its hosted checkout, then back to this Store's page, which returns to the app.
+      const back = `${ctx.cfg.publicOrigin}${SILEO_BASE}checkout/${link}`;
+      const r = await ctx.paymentsCheckout(session.sub, offer, { channel: "package-manager", packageId, successUrl: () => `${back}?from=provider`, cancelUrl: () => `${back}?from=provider&cancelled=1` });
+      if (!r.ok) return json(res, 200, { status: r.code === "already_owned" ? 0 : -1, ...(r.code === "already_owned" ? {} : { error: r.message }) });
+      ctx.db.prepare("INSERT INTO pm_checkouts (checkout_id, token_hash, package_id, link_hash, link_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(r.checkoutId, row.token_hash, packageId, sha256Hex(link), t + CHECKOUT_LINK_TTL_MS, t);
+      ctx.commerce.audit(session.sub, "package-manager.checkout-started", r.checkoutId, { packageId, offerId: offer.id, amount: offer.unitAmount, currency: offer.currency, credential: row.ref, provider: "hcg-payments", order: r.orderId });
+      return json(res, 200, { status: 1, url: back });
+    }
+    const chk = ctx.ledger.createCheckout(session.sub, offer, ctx.cfg.paymentProvider, { channel: "package-manager", versionAtPurchase: current?.version ?? null });
     ctx.db.prepare("INSERT INTO pm_checkouts (checkout_id, token_hash, package_id, link_hash, link_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(chk.id, row.token_hash, packageId, sha256Hex(link), t + CHECKOUT_LINK_TTL_MS, t);
     ctx.commerce.audit(session.sub, "package-manager.checkout-started", chk.id, { packageId, offerId: offer.id, amount: offer.unitAmount, currency: offer.currency, credential: row.ref });
     return json(res, 200, { status: 1, url: `${ctx.cfg.publicOrigin}${SILEO_BASE}checkout/${link}` });
@@ -523,6 +540,8 @@ const RETURN = `<p><a class="button primary" href="sileo://payment_completed">Re
 
 async function checkoutPage(ctx: SileoCtx, req: IncomingMessage, res: ServerResponse, link: string) {
   const row = ctx.db.prepare("SELECT checkout_id, package_id, link_expires_at FROM pm_checkouts WHERE link_hash = ?").get(sha256Hex(link)) as { checkout_id: string; package_id: string; link_expires_at: number } | undefined;
+  const attempt = row && ctx.payments ? ctx.payments.attempt(row.checkout_id) : null;
+  if (row && attempt && ctx.payments) return paymentsCheckoutPage(ctx, req, res, row, attempt);
   const chk = row ? ctx.ledger.checkout(row.checkout_id) : null;
   if (!row || !chk) return page(ctx, res, 404, "Checkout", `<h1>Checkout not found</h1><p>Start the purchase again in your package manager. Nothing was charged.</p>${RETURN}`);
   const offer = ctx.registry.offers.find((o) => o.id === chk.offerId);
@@ -563,6 +582,47 @@ async function checkoutPage(ctx: SileoCtx, req: IncomingMessage, res: ServerResp
 <p class="muted">Package ${escapeHtml(row.package_id)}. Access is granted only when the payment provider's signed event confirms the payment.</p>
 <form method="post"><button name="outcome" value="pay">Simulate successful payment</button><button name="outcome" value="fail">Simulate failed payment</button><button name="outcome" value="cancel">Cancel</button></form>`,
   );
+}
+
+/**
+ * HCG Payments checkout seen from the package manager's web sheet. First visit: on to HCG Payments' hosted checkout
+ * (Stripe test mode). After it (`?from=provider`): the status HCG Payments recorded from VERIFIED provider events, then
+ * back to the app. This page and its query never grant anything.
+ */
+async function paymentsCheckoutPage(
+  ctx: SileoCtx,
+  req: IncomingMessage,
+  res: ServerResponse,
+  row: { checkout_id: string; package_id: string; link_expires_at: number },
+  attempt: { order_id: string | null; offer_id: string },
+) {
+  const payments = ctx.payments!;
+  if (!attempt.order_id) return page(ctx, res, 404, "Checkout", `<h1>Checkout not found</h1><p>Start the purchase again in your package manager. Nothing was charged.</p>${RETURN}`);
+  let order;
+  try {
+    order = await payments.order(attempt.order_id);
+  } catch {
+    return page(ctx, res, 503, "Checkout", `<h1>Checkout status unavailable</h1><p>HCG Payments could not be reached. Nothing changes until the payment provider confirms the payment.</p>${RETURN}`);
+  }
+  const fromProvider = new URL(req.url ?? "/", "http://x").searchParams.has("from");
+  const status = returnStatus(order);
+  if (!fromProvider && status === "open" && order.checkout?.url) {
+    if (row.link_expires_at <= ctx.now()) return page(ctx, res, 410, "Checkout", `<h1>This checkout has expired</h1><p>Start the purchase again in your package manager. Nothing was charged.</p>${RETURN}`);
+    return redirect(res, order.checkout.url);
+  }
+  const offer = ctx.registry.offers.find((o) => o.id === attempt.offer_id);
+  const msg = {
+    completed: order.fulfilment === "granted"
+      ? "<h1>Purchase confirmed</h1><p>HCG Payments confirmed the payment and HCG's licensing added the package to your account. Go back to your package manager and install it.</p>"
+      : "<h1>Payment confirmed</h1><p>HCG Payments confirmed the payment; your access is being added. It is usually there within a minute.</p>",
+    pending: "<h1>Payment pending</h1><p>The payment provider has not confirmed the payment yet. Your account will include the package as soon as it does.</p>",
+    failed: "<h1>Payment failed</h1><p>The payment did not go through. Nothing was added to your account.</p>",
+    cancelled: "<h1>Purchase cancelled</h1><p>Nothing was charged and nothing was added to your account.</p>",
+    refunded: "<h1>Refunded</h1><p>This purchase was refunded; the package is no longer included.</p>",
+    open: "<h1>Payment not completed</h1><p>Nothing was charged. Start the purchase again in your package manager.</p>",
+  }[status];
+  ctx.db.prepare("UPDATE pm_checkouts SET completed_page_at = COALESCE(completed_page_at, ?) WHERE checkout_id = ?").run(ctx.now(), row.checkout_id);
+  return page(ctx, res, 200, "Checkout", `<p class="banner">TEST MODE: HCG Payments with Stripe test mode. No real money moves.</p>${msg}<p class="muted">${escapeHtml(offer?.title ?? row.package_id)}: ${priceText(order.amount, order.currency.toUpperCase())}.</p>${RETURN}`);
 }
 
 // ---------------------------------------------------------------- sign-in completion

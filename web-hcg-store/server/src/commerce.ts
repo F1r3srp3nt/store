@@ -37,7 +37,7 @@ export const PROVIDER_DEFAULTS = {
   /** APT sources whose packages this provider may authorise (the `repo` Sileo and Zebra send). */
   repositories: [] as string[],
   protocols: ["sileo-payment-provider-v1"] as (typeof PROTOCOLS)[number][],
-  /** "off": no purchases from package managers; "test": the TEST provider (test mode only). Never "live" here. */
+  /** "off": no purchases from package managers; "test": sandbox payments (the TEST provider or HCG Payments in Stripe test mode). Never "live" here. */
   paymentMode: "off" as "off" | "test",
 };
 
@@ -194,9 +194,9 @@ export class Commerce {
       reasons.push("Public availability is a launch decision: it also needs HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved on the server. Running as internal testing.");
     }
     let paymentMode: "off" | "test" = value.paymentMode;
-    if (paymentMode === "test" && this.cfg.paymentProvider !== "test") {
+    if (paymentMode === "test" && this.cfg.paymentProvider === "none") {
       paymentMode = "off";
-      reasons.push("TEST payments need the TEST payment provider, which only runs in test mode. Purchases from package managers are off.");
+      reasons.push("Sandbox payments need a test payment provider on the server (HCG_STORE_PAYMENT_PROVIDER=test or hcg-payments, test mode only). Purchases from package managers are off.");
     }
     const icon = value.icon.startsWith("/") ? `${this.cfg.publicOrigin}${value.icon}` : value.icon;
     const repositories = value.repositories.map(normalizeRepo).filter((x): x is string => !!x);

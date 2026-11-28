@@ -45,6 +45,7 @@ import { completePackageManagerLogin, LEGACY_SILEO_BASE, packageManagersOf, revo
 import { Commerce, majorOf } from "./commerce";
 import { commerceAdminRoute } from "./commerce-admin";
 import type { CheckoutSession } from "./payments";
+import { HcgPaymentsClient, HcgPaymentsError, returnStatus } from "./hcg-payments";
 import { createRepoS2s } from "./repo-s2s";
 
 /** HCG's account portal, where an account's HCG licences are managed (main-site handoff, /features links.account). */
@@ -61,6 +62,8 @@ export interface AppDeps {
   outbox?: CentralGrantOutbox;
   /** fetch used for HCG's Ecosystem API at sign-in (tests inject a mock). */
   ecosystemFetch?: typeof fetch;
+  /** fetch used for HCG Payments (tests inject a mock or point it at a local HCG Payments). */
+  paymentsFetch?: typeof fetch;
   /** Used by the test checkout page to deliver its signed webhook. Defaults to an in-process call. */
   deliverTestWebhook?: (rawBody: string, signature: string) => Promise<void>;
 }
@@ -80,7 +83,27 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   const { cfg, db, registry, connect, authority, now } = deps;
   const sessions = new SessionStore(db, cfg, connect, now);
   const ledger = new PaymentLedger(db, registry, authority, now, deps.outbox ?? null);
-  const paymentsReady = cfg.paymentProvider !== "none" && ledger.canFulfil && !!connect;
+  // HCG Payments (F1r3srp3nt/store#18): checkout orchestrated by HCG Payments; HCG's licensing grants ownership.
+  const payments = cfg.paymentProvider === "hcg-payments" && cfg.hcgPayments ? new HcgPaymentsClient(cfg.hcgPayments, db, now, deps.paymentsFetch) : null;
+  if (payments) {
+    const unmapped = registry.offers.filter((o) => o.status === "approved-for-sale" && !o.payments).map((o) => o.id);
+    if (unmapped.length) throw new Error(`HCG Payments: offers approved for sale without an HCG Payments price: ${unmapped.join(", ")}.`);
+  }
+  // HCG Payments purchases are fulfilled by HCG's licensing, so they need central checks (hcg-ecosystem), not the Store ledger.
+  const paymentsReady = payments ? !!connect && authority.kind === "hcg-ecosystem" : cfg.paymentProvider !== "none" && ledger.canFulfil && !!connect;
+
+  /** Offer IDs this person has an active paid purchase for (display only; ownership is HCG's /check). */
+  async function activePurchaseOfferIds(sub: string): Promise<Set<string>> {
+    const local = new Set(ledger.purchasesFor(sub).filter((p) => p.status === "active").map((p) => p.offer_id));
+    if (!payments) return local;
+    try {
+      const paid = (await payments.billingHistory(sub)).filter((h) => ["paid", "partially_refunded", "active", "past_due"].includes(h.status));
+      for (const o of registry.offers.filter((x) => paid.some((h) => h.product_id === x.payments?.productId))) local.add(o.id);
+    } catch {
+      /* display only */
+    }
+    return local;
+  }
   const accessDeps: AccessDeps = { cfg, registry, authority, sessions, paymentsReady };
   const commerce = new Commerce(db, cfg, registry, now);
   const staticRoot = cfg.staticDir ? resolve(cfg.staticDir) : "";
@@ -235,7 +258,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     const known = registry.catalogue.products.filter((p) => !p.supersededBy && p.visibility !== "draft");
     const candidates = known.map((p) => p.registry.centralId).filter((c): c is string => !!c);
     const acc = await authority.accountAccess({ sub: session.sub, accessToken: session.accessToken }, candidates);
-    const purchasedOffers = new Set(ledger.purchasesFor(session.sub).filter((p) => p.status === "active").map((p) => p.offer_id));
+    const purchasedOffers = await activePurchaseOfferIds(session.sub);
     const purchasedProducts = new Set(registry.offers.filter((o) => purchasedOffers.has(o.id)).map((o) => o.productId));
     const SOURCE: Record<string, string> = {
       founder_owner_all_products: "Founder / Owner grant",
@@ -370,8 +393,29 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         receiptNumber: p.id,
         refund: p.status === "refunded" ? "refunded" : p.status === "disputed" ? "disputed" : "none",
         versionAtPurchase: p.version_at_purchase,
+        provider: p.provider,
       };
     });
+    // HCG Payments orders (website and package-manager checkouts) in the same history. Display only.
+    let paymentsHistoryUnavailable = false;
+    if (payments) {
+      try {
+        for (const h of await payments.billingHistory(session.sub)) {
+          const offer = registry.offers.find((o) => o.payments?.productId === h.product_id);
+          purchases.push({
+            id: h.order_id, offerId: offer?.id ?? h.product_id, title: offer?.title ?? h.product_id, productId: offer?.productId ?? null, editionId: offer?.editionId ?? null,
+            amount: h.amount, currency: h.currency.toUpperCase(), kind: offer?.kind ?? "one-time", status: h.status, currentPeriodEnd: null,
+            createdAt: Date.parse(h.created_at), updatedAt: Date.parse(h.created_at), testOnly: h.mode === "test",
+            channel: payments.channelOfOrder(h.order_id), receiptNumber: h.order_id,
+            refund: h.status === "refunded" ? "refunded" : h.status === "disputed" ? "disputed" : h.refunded > 0 ? "refunded" : "none",
+            versionAtPurchase: null, provider: "hcg-payments",
+          });
+        }
+        purchases.sort((a, b) => b.createdAt - a.createdAt);
+      } catch {
+        paymentsHistoryUnavailable = true;
+      }
+    }
     const packageManagers = packageManagersOf(sileoCtx, session.sub);
     const devices = packageManagers
       .filter((d) => d.status === "active")
@@ -396,6 +440,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       subscriptions: purchases.filter((p) => p.kind === "subscription"),
       invoices: { available: false, items: [] as unknown[], message: "HCG Store has not issued any invoices. Live payments are not switched on." },
       devices,
+      paymentsHistoryUnavailable,
       packageManagers,
       packageUpdates,
       devicesNote: "A connected package manager is not an installation. HCG Store does not know which apps are installed on your devices, so it shows no install or update status.",
@@ -445,6 +490,33 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         purchasedAt: pur.created_at,
         updatedAt: pur.updated_at,
         currentPeriodEnd: pur.current_period_end,
+      });
+    }
+    if (payments && (match = /^\/api\/v1\/account\/receipts\/(ord_[A-Za-z0-9_-]{4,80})$/.exec(p)) && m === "GET") {
+      // An HCG Payments order: its own record, only to the person it belongs to.
+      let o;
+      try {
+        o = await payments.order(match[1]!);
+      } catch (e) {
+        if (e instanceof HcgPaymentsError && e.status === 404) return errorJson(res, 404, "not_found", "Not found.");
+        return errorJson(res, 503, "payments_unavailable", "The receipt could not be loaded right now.");
+      }
+      if (o.customer.sub !== s.sub) return errorJson(res, 404, "not_found", "Not found.");
+      const offer = registry.offers.find((x) => x.payments?.productId === o.product_id);
+      const product = offer ? findProduct(registry, offer.productId) : undefined;
+      return json(res, 200, {
+        receiptNumber: o.id,
+        issuedBy: "HCG Store (Hakmi Capital Group), paid through HCG Payments",
+        testMode: true,
+        note: "TEST purchase through HCG Payments (Stripe test mode): no money moved. This is not a tax invoice.",
+        account: { name: s.name, email: s.email },
+        item: { title: offer?.title ?? o.product_id, product: product?.name ?? null, editionId: offer?.editionId ?? null, kind: offer?.kind ?? "one-time" },
+        amount: o.amount, currency: o.currency.toUpperCase(),
+        status: o.status,
+        refund: o.status === "refunded" ? "refunded" : o.status === "disputed" ? "disputed" : (o.amounts?.refunded ?? 0) > 0 ? "refunded" : "none",
+        channel: payments.channelOfOrder(o.id),
+        paymentReference: `hcg-payments:${o.id.slice(-8)}`,
+        purchasedAt: Date.parse(o.created_at), updatedAt: Date.parse(o.created_at), currentPeriodEnd: null,
       });
     }
     return errorJson(res, 404, "not_found", "Not found.");
@@ -557,9 +629,46 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     const access = await decideAccess(accessDeps, product, offer.editionId, fresh.session);
     if (access.state === "unavailable") return errorJson(res, 503, "hcg_unavailable", "Your access could not be checked. Nothing was charged.");
     if (access.owned) return errorJson(res, 409, "already_owned", "Your HCG account already includes this product.");
+    if (payments) {
+      const r = await paymentsCheckout(fresh.session.sub, offer, {
+        channel: "web",
+        successUrl: (id) => `${cfg.publicOrigin}/checkout/return?checkout=${encodeURIComponent(id)}`,
+        cancelUrl: () => `${cfg.publicOrigin}/apps/${product.slug}?checkout=cancelled`,
+      });
+      if (!r.ok) return errorJson(res, r.status, r.code, r.message);
+      return json(res, 201, { checkoutId: r.checkoutId, redirectUrl: r.url, testMode: true });
+    }
     const chk = ledger.createCheckout(fresh.session.sub, offer, cfg.paymentProvider);
     // Only the TEST provider exists; its hosted page is served by this server in test mode.
     json(res, 201, { checkoutId: chk.id, redirectUrl: `/test-checkout/${chk.id}`, testMode: true });
+  }
+
+  /**
+   * Opens an HCG Payments checkout for this person and offer (website or package manager). HCG Payments prices it; it
+   * must be exactly this Store's offer price, or nothing is started. Grants nothing: HCG Payments' verified provider
+   * event makes HCG's licensing grant the entitlement.
+   */
+  async function paymentsCheckout(
+    sub: string,
+    offer: (typeof registry.offers)[number],
+    opts: { channel: "web" | "package-manager"; packageId?: string; chk?: string; successUrl: (id: string) => string; cancelUrl: (id: string) => string },
+  ): Promise<{ ok: true; checkoutId: string; url: string; orderId: string } | { ok: false; status: number; code: string; message: string }> {
+    if (!payments) return { ok: false, status: 403, code: "checkout_not_available", message: "Checkout is not available yet." };
+    if (!offer.payments) return { ok: false, status: 404, code: "offer_not_found", message: "This product is not for sale." };
+    try {
+      const r = await payments.startCheckout({ sub, offerId: offer.id, productId: offer.payments.productId, priceId: offer.payments.priceId, successUrl: opts.successUrl, cancelUrl: opts.cancelUrl, channel: opts.channel, packageId: opts.packageId ?? null, chk: opts.chk });
+      if (r.order.amount !== offer.unitAmount || r.order.currency.toUpperCase() !== offer.currency || !r.order.checkout?.url) {
+        return { ok: false, status: 502, code: "price_mismatch", message: "The checkout price did not match. Nothing was charged." };
+      }
+      return { ok: true, checkoutId: r.checkoutId, url: r.order.checkout.url, orderId: r.order.id };
+    } catch (e) {
+      if (e instanceof HcgPaymentsError) {
+        if (e.code === "already_purchased" || e.code === "already_subscribed") return { ok: false, status: 409, code: "already_owned", message: "Your HCG account already includes this product." };
+        if (e.code === "payment_pending") return { ok: false, status: 409, code: "payment_pending", message: "A payment for this product is still being processed." };
+        if (e.status >= 500) return { ok: false, status: 503, code: "payments_unavailable", message: "Checkout is temporarily unavailable. Nothing was charged." };
+      }
+      return { ok: false, status: 502, code: "checkout_failed", message: "Checkout could not be started. Nothing was charged." };
+    }
   }
 
   async function testCheckoutPage(req: IncomingMessage, res: ServerResponse, id: string) {
@@ -684,6 +793,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   const publishing = createPublishing({ cfg, db, registry, connect, authority, now, freshSession, streamArtifact });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
+    payments, paymentsCheckout,
   };
   const commerceCtx = { commerce, sileo: sileoCtx, kit: publishing.admin };
   // Customer delivery of published releases only when publication is on (never in "uploads" mode).
@@ -730,7 +840,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (p === "/api/v1/offers" && m === "GET") {
       return json(res, 200, {
         checkoutAvailable: paymentsReady,
-        testMode: cfg.paymentProvider === "test",
+        testMode: cfg.paymentProvider === "test" || cfg.paymentProvider === "hcg-payments",
         offers: registry.offers.filter((o) => o.status === "approved-for-sale").map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
       });
     }
@@ -745,6 +855,18 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (p === "/api/v1/checkout" && m === "POST") return checkout(req, res);
     if ((match = /^\/api\/v1\/checkout\/(chk_[A-Za-z0-9_-]+)$/.exec(p)) && m === "GET") {
       const s = currentSession(req);
+      const attempt = payments?.attempt(match[1]!);
+      if (payments && attempt) {
+        // Display only: what HCG Payments recorded from VERIFIED provider events. Arriving here changes nothing.
+        if (!s || attempt.sub !== s.sub || !attempt.order_id) return errorJson(res, 404, "not_found", "Not found.");
+        const offer = registry.offers.find((o) => o.id === attempt.offer_id);
+        try {
+          const o = await payments.order(attempt.order_id);
+          return json(res, 200, { id: attempt.id, status: returnStatus(o), fulfilment: o.fulfilment, productId: offer?.productId ?? null, editionId: offer?.editionId ?? null, title: offer?.title ?? null });
+        } catch {
+          return errorJson(res, 503, "payments_unavailable", "The payment status could not be checked right now.");
+        }
+      }
       const chk = ledger.checkout(match[1]!);
       if (!s || !chk || chk.sub !== s.sub) return errorJson(res, 404, "not_found", "Not found.");
       const offer = registry.offers.find((o) => o.id === chk.offerId);
