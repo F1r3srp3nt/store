@@ -110,7 +110,7 @@ describe("purchases from Sileo or Zebra, restoration, refunds, subscriptions, re
     await payInPackageManager(app);
     // Restoration (user_info) and the app's package state.
     expect((await pm("user_info", { token: app.token })).items).toContain(PKG);
-    expect(await pm(`package/${PKG}/info`, { token: app.token })).toMatchObject({ purchased: 1, price: "Purchased" });
+    expect(await pm(`package/${PKG}/info`, { token: app.token })).toMatchObject({ purchased: 1, price: "Owned" });
     expect(await pm(`package/${PKG}/purchase`, { token: app.token, payment_secret: app.secret })).toEqual({ status: 0 });
     // Server-to-server: allowed, on HCG's entitlement, for the current version and architecture only.
     const v = await verify(app.token, { version: "1.0.0-1" });

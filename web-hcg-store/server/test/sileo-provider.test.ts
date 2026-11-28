@@ -269,7 +269,7 @@ describe("qualification", () => {
     expect(h.app.ledger.purchasesFor(BOB.sub)[0]).toMatchObject({ channel: "package-manager", amount: 999, currency: "EUR", status: "paid", version_at_purchase: "1.0.0" });
     // 4. Purchased identifiers.
     expect((await s.post("user_info")).json.items).toEqual([PKG]);
-    expect((await s.packageInfo()).parsed).toEqual({ price: "Purchased", purchased: true, available: true });
+    expect((await s.packageInfo()).parsed).toEqual({ price: "Owned", purchased: true, available: true });
     // A second purchase attempt is an immediate success, never a second charge.
     expect((await s.purchase()).statusCode).toBe(0);
     // 8. Authorised download of the exact .deb.
@@ -311,7 +311,10 @@ describe("qualification", () => {
     expect((await alice.authorize({}, "com.example.other")).json.success).toBe(false);
     // Grants: replay, expiry, tampering.
     const g1 = (await alice.authorize()).json.url as string;
-    expect((await fetch(g1)).status).toBe(200);
+    // A completed download (the whole file read) uses the link up; reading the body is what a package manager does.
+    const first = await fetch(g1);
+    expect(first.status).toBe(200);
+    await first.arrayBuffer();
     expect((await fetch(g1)).status).toBe(403);
     const g2 = (await alice.authorize()).json.url as string;
     h.clock.advance(h.cfg.downloadUrlTtlSeconds + 1);
@@ -589,5 +592,181 @@ describe("Payment Provider Studio, developers and the HCG Repo contract", () => 
     expect(nova).toMatchObject({ currency: "EUR", test: true, purchases: 2, gross: 999 + 299, net: 999 + 299, commission: 200 + 60, developerShare: 799 + 239, byChannel: { "package-manager": 1, web: 1 } });
     expect(nova.payout.eligible).toBe(false);
     expect(nova.payout.reasons.join(" ")).toMatch(/not activated/);
+  });
+});
+
+// ---------------------------------------------------------------- retries, interrupted downloads, expiry (HCG Repo patch 0001)
+
+describe("package-manager retries, interrupted downloads and expired grants", () => {
+  const DEB_BYTES = FILES["quasar/unleashed-1.0.0-arm64.deb"];
+
+  it("an interrupted download resumes with byte ranges on the same grant; a complete download spends it", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    // The first attempt stops after 10 bytes (airplane mode); the client resumes from byte 10.
+    const first = await fetch(url, { headers: { range: "bytes=0-9" } });
+    expect(first.status).toBe(206);
+    expect(first.headers.get("content-range")).toBe(`bytes 0-9/${DEB_BYTES.length}`);
+    const part1 = Buffer.from(await first.arrayBuffer());
+    const rest = await fetch(url, { headers: { range: "bytes=10-" } });
+    expect(rest.status).toBe(206);
+    const whole = Buffer.concat([part1, Buffer.from(await rest.arrayBuffer())]);
+    expect(sha(whole)).toBe(sha(DEB_BYTES));
+    // A range past the end is 416, still after every check.
+    expect((await fetch(url, { headers: { range: `bytes=${DEB_BYTES.length + 5}-` } })).status).toBe(416);
+    // A retry from the start (no Range) completes, and then the grant is spent.
+    const full = await fetch(url);
+    expect(full.status).toBe(200);
+    expect(full.headers.get("accept-ranges")).toBe("bytes");
+    expect(sha(Buffer.from(await full.arrayBuffer()))).toBe(sha(DEB_BYTES));
+    const again = await fetch(url);
+    expect(again.status).toBe(403);
+    expect(await again.json()).toMatchObject({ success: false, code: "link_used" });
+    // A range never bypasses authorisation: a forged grant is refused.
+    expect((await fetch(url.replace(/.$/, (c) => (c === "A" ? "B" : "A")), { headers: { range: "bytes=0-9" } })).status).toBe(403);
+  });
+
+  it("a grant answers a bounded number of requests; an expired grant says link_expired and re-authorising works", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    for (let i = 0; i < 10; i++) expect((await fetch(url, { headers: { range: "bytes=0-0" } })).status).toBe(206);
+    const over = await fetch(url, { headers: { range: "bytes=0-0" } });
+    expect(over.status).toBe(403);
+    expect(await over.json()).toMatchObject({ code: "link_exhausted" });
+    const url2 = (await s.authorize()).json.url as string;
+    h.clock.advance(h.cfg.downloadUrlTtlSeconds + 1);
+    const expired = await fetch(url2);
+    expect(expired.status).toBe(403);
+    expect(await expired.json()).toMatchObject({ success: false, code: "link_expired" });
+    // The package manager simply asks again (Sileo and Zebra call authorize_download for every download).
+    const url3 = (await s.authorize()).json.url as string;
+    expect(sha(Buffer.from(await (await fetch(url3)).arrayBuffer()))).toBe(sha(DEB_BYTES));
+  });
+
+  it("a refund during an interrupted download stops the resume", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const url = (await s.authorize()).json.url as string;
+    expect((await fetch(url, { headers: { range: "bytes=0-9" } })).status).toBe(206);
+    await providerEvent("payment.refunded", checkoutIdOf(BOB.sub)!);
+    const resumed = await fetch(url, { headers: { range: "bytes=10-" } });
+    expect(resumed.status).toBe(403);
+    expect(await resumed.json()).toMatchObject({ code: "not_entitled" });
+  });
+
+  it("both provider paths (/api/sileo/v1/ advertised by HCG Repo, /repo-api/v1/sileo/ alias) are one implementation", async () => {
+    enableSileoProvider(h);
+    const a = await (await fetch(`${h.origin}/api/sileo/v1/info`)).json();
+    const b = await (await fetch(`${h.origin}/repo-api/v1/sileo/info`)).json();
+    expect(a).toEqual(b);
+    const s = new SileoClient();
+    await s.signIn(ALICE);
+    for (const base of ["/api/sileo/v1/", "/repo-api/v1/sileo/"]) {
+      const r = await fetch(`${h.origin}${base}user_info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: s.token, udid: s.udid, device: s.device }) });
+      expect(r.status).toBe(200);
+      const anon = await fetch(`${h.origin}${base}package/${PKG}/authorize_download`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ architecture: "iphoneos-arm64" }) });
+      expect(((await anon.json()) as { success: boolean }).success).toBe(false);
+    }
+    expect((await fetch(`${h.origin}/api/sileo/v2/info`)).status).toBe(404);
+  });
+
+  it("HCG Repo profile: CORS only for HCG Repo origins, the account's packages, no token, device ID or URL", async () => {
+    enableSileoProvider(h);
+    const repoOrigin = "http://127.0.0.1:9";
+    const anon = await fetch(`${h.origin}/api/v1/repo/profile`, { headers: { origin: repoOrigin } });
+    expect(await anon.json()).toMatchObject({ signedIn: false });
+    expect(anon.headers.get("access-control-allow-origin")).toBe(repoOrigin);
+    expect((await fetch(`${h.origin}/api/v1/repo/profile`, { headers: { origin: "https://evil.example" } })).headers.get("access-control-allow-origin")).toBeNull();
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    const web = await h.signIn(BOB);
+    const r = await web.get("/api/v1/repo/profile", { headers: { origin: repoOrigin } });
+    const body = (await r.json()) as Record<string, any>;
+    expect(body.signedIn).toBe(true);
+    expect(body.library).toEqual([expect.objectContaining({ productId: "fixture-quasar-shell", editionId: "unleashed", package: PKG })]);
+    expect(body.connectedPackageManagers).toEqual([expect.objectContaining({ client: "Sileo", deviceModel: "iPhone14,2" })]);
+    const text = JSON.stringify(body);
+    expect(text).not.toContain(s.token!);
+    expect(text).not.toContain(s.udid);
+    expect(text).not.toContain("pms_");
+    expect(text).not.toMatch(/\/download\//);
+  });
+});
+
+describe("Jailbreak Packages catalogue: reviewed association and pinned builds", () => {
+  const assoc = (approved: { version: string; releaseId: string; sha256: string; approvedOn: string } | null) => [
+    { package: PKG, productId: "fixture-quasar-shell", editionId: "unleashed", entitlement: "paid" as const, architectures: ["iphoneos-arm64" as const], approved, note: "TEST association for the fixture package." },
+  ];
+
+  it("a channel must agree with the reviewed association (product, entitlement, architectures)", () => {
+    h.app.deps.registry.jailbreakPackages = assoc(null);
+    const c = h.app.commerce;
+    const base = { productId: "fixture-quasar-shell", editionId: "unleashed", status: "active" as const, access: "paid" as const, architectures: ["iphoneos-arm64" as const], minIos: null, maxIos: null, updatePolicy: "all-updates" as const, repository: FIXTURE_REPO };
+    expect(c.channelProblems(PKG, base)).toEqual([]);
+    expect(c.channelProblems(PKG, { ...base, architectures: ["iphoneos-arm64", "iphoneos-arm"] }).join(" ")).toMatch(/does not list iphoneos-arm/);
+    h.app.deps.registry.jailbreakPackages = [{ ...assoc(null)[0]!, entitlement: "account" }];
+    expect(c.channelProblems(PKG, base).join(" ")).toMatch(/entitlement policy/);
+    h.app.deps.registry.jailbreakPackages = [];
+    expect(c.channelProblems(PKG, base).join(" ")).toMatch(/not in the Jailbreak Packages catalogue/);
+  });
+
+  it("a pinned build is the only one delivered: another SHA-256 is never authorised", async () => {
+    enableSileoProvider(h);
+    const s = new SileoClient();
+    await s.signIn(BOB);
+    await buyInSileo(s);
+    h.app.deps.registry.jailbreakPackages = assoc({ version: "1.0.0", releaseId: "fixture-quasar-shell-1-0-0", sha256: "0".repeat(64), approvedOn: "2026-11-28" });
+    expect((await s.authorize()).json).toMatchObject({ success: false, error: "No approved file matches this version and architecture." });
+    h.app.deps.registry.jailbreakPackages = assoc({ version: "1.0.0", releaseId: "fixture-quasar-shell-1-0-0", sha256: sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]), approvedOn: "2026-11-28" });
+    const url = (await s.authorize()).json.url as string;
+    expect(sha(Buffer.from(await (await fetch(url)).arrayBuffer()))).toBe(sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]));
+  });
+});
+
+describe("HCG Repo integration studio", () => {
+  it("reads HCG Repo's live index and reports associations, mismatches, unmapped packages and readiness with remedies", async () => {
+    const debSha = sha(FILES["quasar/unleashed-1.0.0-arm64.deb"]);
+    const index = [
+      `Package: ${PKG}\nVersion: 1.0.0-1\nArchitecture: iphoneos-arm64\nName: Quasar Unleashed\nDescription: TEST\nTag: cydia::commercial\nFilename: protected/q.deb\nSize: 70\nSHA256: ${debSha}`,
+      `Package: ${PKG}\nVersion: 0.9.0\nArchitecture: iphoneos-arm64\nName: Quasar Unleashed\nDescription: TEST\nTag: cydia::commercial\nFilename: protected/q-old.deb\nSize: 70\nSHA256: ${"1".repeat(64)}`,
+      `Package: com.hakmicapitalgroup.halo\nVersion: 0.3.0~beta1\nArchitecture: iphoneos-arm64\nName: HCG Halo\nDescription: TEST\nFilename: debs/halo.deb\nSize: 10\nSHA256: ${"2".repeat(64)}`,
+    ].join("\n\n") + "\n";
+    const repoFetch: typeof fetch = async (input) => {
+      const u = String(input);
+      if (u === `${FIXTURE_REPO}Packages`) return new Response(index);
+      return new Response("not found", { status: 404 });
+    };
+    await h.stop();
+    h = await startHarness({ env: { HCG_STORE_OFFERS_CENTRAL_ID: "store.offers" }, repoFetch });
+    (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.offers", "test", null);
+    enableSileoProvider(h, { availability: "internal" });
+    h.app.deps.registry.jailbreakPackages = [{ package: PKG, productId: "fixture-quasar-shell", editionId: "unleashed", entitlement: "paid", architectures: ["iphoneos-arm64"], approved: null, note: "TEST association for the fixture package." }];
+    const admin = await h.signIn(ALICE);
+    expect((await (await h.signIn(BOB)).get("/api/v1/commerce/repo-integration")).status).toBe(403);
+    const r = (await (await admin.get("/api/v1/commerce/repo-integration")).json()) as Record<string, any>;
+    expect(r.sources).toEqual([{ url: FIXTURE_REPO, reachable: true, error: null, packages: 3, advertised: null }]);
+    expect(r.counts).toMatchObject({ paid: 1, unmapped: 1 });
+    const fixture = r.packages.find((p: { package: string }) => p.package === PKG);
+    const text = JSON.stringify(fixture.checks);
+    expect(text).toContain("matches HCG Store's approved file");
+    expect(text).toMatch(/0\.9\.0 iphoneos-arm64: HCG Repo indexes SHA-256 111111111111/);
+    expect(fixture.readiness.ready).toBe(false);
+    expect(fixture.readiness.gates.find((g: { gate: string }) => g.gate === "Provider public and advertised").ok).toBe(false);
+    const halo = r.packages.find((p: { package: string }) => p.package === "com.hakmicapitalgroup.halo");
+    expect(halo.association).toBeNull();
+    expect(halo.checks[0]).toMatchObject({ severity: "error", remedy: expect.stringContaining("catalogue/jailbreak-packages.json") });
+    expect(r.payments.environment).toContain("TEST provider");
+    expect(r.findings.every((f: { remedy: string | null; severity: string }) => f.severity !== "error" || !!f.remedy)).toBe(true);
+    // Read-only: nothing changed.
+    expect(h.app.commerce.auditLog().filter((e) => e.actor === ALICE.sub)).toEqual([]);
   });
 });

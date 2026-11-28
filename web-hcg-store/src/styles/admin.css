@@ -163,3 +163,11 @@ html[data-theme="frost"] .cc-no { color: #b42318; }
 .sileo-card__banner { margin-top: 12px; padding: 12px; border-radius: 12px; background: #fff; display: grid; gap: 10px; }
 .sileo-card__banner p { margin: 0; font-size: 14px; }
 .sileo-card__button { justify-self: start; padding: 6px 14px; border-radius: 999px; background: #007aff; color: #fff; font-weight: 600; font-size: 14px; }
+
+/* HCG Repo integration studio */
+.ri-package { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 0 10px; }
+.ri-package summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.ri-gates { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ri-gates li { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.ri-gates li.is-ok { border-color: rgb(var(--accent-rgb) / 0.45); }
+.ri-gates li.is-bad { border-color: rgb(var(--amber-rgb) / 0.45); color: var(--amber); }

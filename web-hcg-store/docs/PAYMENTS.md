@@ -76,6 +76,30 @@ Package managers start the same checkout through `POST /api/sileo/v1/package/<id
 
 Purchases from both channels appear in one account history, with receipts and refund status.
 
+## HCG Payments provider (test mode only)
+
+`HCG_STORE_PAYMENT_PROVIDER=hcg-payments` sends checkout to HCG Payments (HCG's payment orchestration
+service, repository HCG-Payments) instead of the Store's own test ledger. It is refused outside test mode and
+requires `HCG_STORE_ENTITLEMENT_AUTHORITY=hcg-ecosystem`.
+
+- The Store sends `{ product, price, sub }` server to server (signed, idempotent per Store checkout attempt) and
+  redirects the browser to the provider-hosted page HCG Payments returns. A price that differs from the Store's
+  offer is refused.
+- HCG Payments verifies the provider's signed webhook, re-reads the payment from the provider, and asks HCG's
+  licensing to grant or revoke. The Store never grants anything for these purchases; downloads are still decided
+  by `/check` and the delivery gates below.
+- The Store keeps only `hcg_payments_checkouts` (its attempt ID ↔ HCG Payments order). The return page and the
+  account's purchase list show HCG Payments' recorded status for display only.
+- Settings: `HCG_STORE_PAYMENTS_URL`, `HCG_STORE_PAYMENTS_CLIENT_ID`, `HCG_STORE_PAYMENTS_CLIENT_SECRET` (secret
+  store only), and an `offers.json` entry with `payments: { productId, priceId }`.
+
+The local test environment that runs HCG Store, HCG Payments, a test licensing service and Stripe test mode
+together is `npm run testenv` in the HCG-Payments repository. From this repository,
+`server/test/hcg-payments-journey.test.ts` runs the same services in-process and drives a Sileo purchase end to end, and
+`npm run sileo:device-test` with `DEVICE_PAYMENTS=hcg-payments` does it for a real iPhone
+([SILEO-PAYMENT-PROVIDER.md](SILEO-PAYMENT-PROVIDER.md) §3a, §8). Package-manager purchases use the same HCG Payments
+checkout and return to the app through HCG Store's page.
+
 ## Where ownership is recorded
 
 Entitlements belong to HCG. In production the Store would ask HCG's ecosystem API, but HCG has not

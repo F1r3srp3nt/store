@@ -17,6 +17,7 @@ export interface Channel {
   offers: { id: string; title: string; unitAmount: number; currency: string; kind: string; testOnly: boolean }[];
   files: { artifactId: string; releaseId: string; fileName: string; sha256: string; version: string | null; architectures: string[]; sizeBytes: number | null }[];
   warnings: string[];
+  association?: { entitlement: string; architectures: string[]; approved: { version: string; releaseId: string; sha256: string } | null } | null;
 }
 export interface Developer { id: string; displayName: string; status: string; onboarding: { payoutAccount: string; tax: string; identity: string }; updatedAt: number }
 export interface Agreement { id: string; developerId: string; commissionBps: number; effectiveFrom: number; effectiveTo: number | null; status: string; note: string | null }
@@ -28,12 +29,34 @@ export interface Overview {
   gates: { publicApproved: boolean; paymentProvider: string; livePayments: false; protectedDownloads: boolean; endpoint: string; internalSource: string };
   channels: Channel[];
   products: { id: string; name: string; editions: { id: string; name: string; pricingModel: string; packages: string[] }[] }[];
+  jailbreakPackages: { package: string; productId: string; editionId: string; entitlement: "free" | "account" | "paid"; architectures: string[]; approved: { version: string; releaseId: string; sha256: string } | null }[] | null;
   developers: Developer[];
   ownership: { productId: string; developerId: string; since: number }[];
   agreements: Agreement[];
 }
 export interface Health { checkedAt: number; endpoint: string; ok: boolean; checks: { id: string; ok: boolean; label: string; detail: string }[] }
 export interface Preview { endpoint: string; info: { status: number; body: unknown }; packageInfo: { status: number; body: unknown } | null; authenticationCallback: string; paymentCallback: string }
+export interface Finding { severity: "ok" | "info" | "warning" | "error"; area: string; subject: string; message: string; remedy: string | null }
+export interface IntegrationReport {
+  checkedAt: number; endpoint: string; ok: boolean;
+  provider: { availability: string; paymentMode: string; publicApproved: boolean; livePayments: false };
+  payments: { provider: string; environment: string; hcgPayments: { ok: boolean; mode: string | null; version: string | null; error: string | null } | null };
+  entitlements: { authority: string; hcgConnect: boolean; protectedDownloads: boolean };
+  sources: { url: string; reachable: boolean; error: string | null; packages: number; advertised: string | null }[];
+  counts: { free: number; account: number; paid: number; unmapped: number };
+  packages: {
+    package: string; productId: string | null; productName: string | null; productVisibility: string | null; editionId: string | null; entitlement: string | null;
+    association: { approved: { version: string; releaseId: string; sha256: string } | null; architectures: string[] } | null;
+    channel: { status: string; access: string; repository: string } | null;
+    offers: { id: string; unitAmount: number; currency: string; testOnly: boolean }[];
+    files: { releaseId: string; version: string; architectures: string[]; sha256: string }[];
+    releases: { status: string; n: number }[];
+    index: { source: string; version: string; architecture: string; commercial: boolean; sha256: string | null; filename: string }[];
+    checks: Finding[];
+    readiness: { ready: boolean | null; gates: { gate: string; ok: boolean }[] };
+  }[];
+  findings: Finding[];
+}
 export interface SalesRow {
   developerId: string | null; developerName: string; currency: string; test: boolean; purchases: number; gross: number; refunded: number; disputed: number; net: number;
   commission: number; developerShare: number; byChannel: Record<string, number>; payout: { eligible: boolean; reasons: string[] };
@@ -77,6 +100,7 @@ export const commerceApi = {
   addAgreement: (a: { developerId: string; commissionBps: number; effectiveFrom: number; effectiveTo: number | null; note: string | null }) => call<{ agreement: Agreement }>("POST", "/api/v1/commerce/agreements", a),
   endAgreement: (id: string) => call<{ agreement: Agreement }>("POST", `/api/v1/commerce/agreements/${enc(id)}/end`),
   sales: (from: number, to: number) => call<{ rows: SalesRow[]; payoutsActive: boolean; source: string }>("GET", `/api/v1/commerce/sales?from=${from}&to=${to}`),
+  repoIntegration: () => call<IntegrationReport>("GET", "/api/v1/commerce/repo-integration"),
   audit: () => call<{ entries: { seq: number; at: number; actor: string; action: string; target: string | null; detail: Record<string, unknown> }[] }>("GET", "/api/v1/commerce/audit"),
 };
 

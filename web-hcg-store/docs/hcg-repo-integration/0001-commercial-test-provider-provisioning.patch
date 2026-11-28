@@ -1,0 +1,132 @@
+From 40b1833edad091ee84ab54e4b7d7f47c134b1334 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 28 Nov 2026 23:45:13 +0000
+Subject: [PATCH] Commercial TEST environment: provision HCG Store's payment
+ provider; accept the Store's package-manager checkout page
+
+- store-test-server.mts: a Store with the Payment Provider Studio starts with the provider disabled; when the Store
+  ships server/test/provider-provisioning.ts, the TEST server provisions it (provider available, TEST payments, the
+  HCG Repo TEST sources associated, one channel per catalogue package). Older Stores are unchanged.
+- tests 04 and 25: the purchase URL may be HCG Store's package-manager checkout page (it returns to the app with
+  sileo://payment_completed) or, on older Stores, the product page.
+- STORE_PROVIDER.md: the provider path is served by HCG Store main; patches 0001/0002 superseded.
+- COMMERCIAL_TEST.md: 28/28 and 278/278 against HCG Store main with the new provider.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01QS5EmihLH3npJfH6uMyi4X
+---
+ docs/COMMERCIAL_TEST.md                     |  5 ++++-
+ docs/STORE_PROVIDER.md                      | 11 ++++++-----
+ tests/test_commercial_acceptance.py         |  6 ++++--
+ tools/commercial-test/store-test-server.mts | 12 +++++++++++-
+ 4 files changed, 25 insertions(+), 9 deletions(-)
+
+diff --git a/docs/COMMERCIAL_TEST.md b/docs/COMMERCIAL_TEST.md
+index 39d062b..2ea898a 100644
+--- a/docs/COMMERCIAL_TEST.md
++++ b/docs/COMMERCIAL_TEST.md
+@@ -30,7 +30,9 @@ tools/commercial-test/run_test_environment.py              # keep it running for
+ ```
+ 
+ Without a Store checkout the suite is skipped. Tests 21 (Profile) and 22 (Range) skip on a Store that lacks the
+-proposed patch (`docs/store-integration/0001-repo-profile-and-ranges.patch`).
++proposed patch (`docs/store-integration/0001-repo-profile-and-ranges.patch`; HCG Store `main` includes it). A Store with
++the Payment Provider Studio starts with the provider disabled: the TEST server provisions it through the Store's
++`server/test/provider-provisioning.ts` when that file exists.
+ 
+ ## Results (27 Nov 2026)
+ 
+@@ -41,6 +43,7 @@ proposed patch (`docs/store-integration/0001-repo-profile-and-ranges.patch`).
+ | `06c8575` (`bc19ab5` + patches 0001 and 0002, local only, not pushed) | 28 run: 28 passed; Store server tests 165 passed |
+ | Store's own server tests with the patch | 146 passed; `tsc` clean |
+ | Whole HCG Repo suite (`python3 -m unittest discover -s tests`) | 278 run, all passed |
++| HCG Store `main` with the Payment Provider Studio and HCG Payments integration (28 Nov), TEST server provisioned through `server/test/provider-provisioning.ts` | 28 run: 28 passed (21 and 22 no longer skipped); whole HCG Repo suite 278 passed |
+ 
+ | # | Acceptance item | Test |
+ |---|---|---|
+diff --git a/docs/STORE_PROVIDER.md b/docs/STORE_PROVIDER.md
+index d559058..320077f 100644
+--- a/docs/STORE_PROVIDER.md
++++ b/docs/STORE_PROVIDER.md
+@@ -64,11 +64,12 @@ The old `[access] payment_endpoint` setting is refused, with a pointer here.
+ 
+ The file is the URL alone, without a trailing newline. The Candidate source never has one.
+ 
+-**Provider path.** The production Store serves the provider at `/repo-api/v1/sileo/` today; `/api/sileo/v1/`
+-returns 404 (`bin/hcgrepo store status` shows this live). The Store patch
+-`docs/store-integration/0002-provider-api-sileo-v1.patch` serves the same handlers at `/api/sileo/v1/` and keeps
+-`/repo-api/v1/sileo/` as an alias. It includes a Store test, and the Store's 165 server tests pass with it. Either
+-deploy that patch, or change `url` to the live path, before activation.
++**Provider path.** HCG Store `main` serves the provider at `/api/sileo/v1/` (the path configured here) and keeps
++`/repo-api/v1/sileo/` as an alias: one implementation, the same authentication, payments, entitlements and download
++authorisation (HCG Store docs/SILEO-PAYMENT-PROVIDER.md). The production Store answers 404 on `/api/sileo/v1/` until its
++next deploy. Patches 0001 (profile, byte ranges) and 0002 (path) are superseded: HCG Store `main` includes both, with
++resumable download grants (byte ranges on the same grant, at most 10 requests in its 120 s, one complete download spends
++it, refusal codes such as `link_expired`).
+ 
+ ## Commercial packages
+ 
+diff --git a/tests/test_commercial_acceptance.py b/tests/test_commercial_acceptance.py
+index 6c9c650..73c992d 100644
+--- a/tests/test_commercial_acceptance.py
++++ b/tests/test_commercial_acceptance.py
+@@ -234,7 +234,9 @@ installation = "enabled"
+         self.assertEqual((st, info["purchased"], info["price"]), (200, 0, "€4.99"))
+         st, b = c.purchase(PRO)                                            # never grants; points to the Store
+         self.assertEqual(b["status"], 1)
+-        self.assertTrue(b["url"].startswith(self.env.origin + "/apps/hcg-test-pro"))
++        # HCG Store's package-manager checkout page (returns to the app with sileo://payment_completed), or, on an older
++        # Store, the product page.
++        self.assertTrue(b["url"].startswith((self.env.endpoint + "checkout/", self.env.origin + "/apps/hcg-test-pro")), b["url"])
+         st, b = c.authorize_download(PRO, "1.0.0")
+         self.assertEqual(st, 403)
+         st, b = c.package_info(PRO)
+@@ -514,7 +516,7 @@ installation = "enabled"
+             self.sileo("before", c).install(PRO, "1.0.0")
+         st, p = c.purchase(PRO)
+         self.assertEqual((st, p["status"]), (200, 1))                    # opens HCG Store checkout; grants nothing
+-        self.assertTrue(p["url"].startswith(self.env.origin + "/apps/hcg-test-pro?edition=jailbreak&buy=1"), p["url"])
++        self.assertTrue(p["url"].startswith((self.env.endpoint + "checkout/", self.env.origin + "/apps/hcg-test-pro?edition=jailbreak&buy=1")), p["url"])
+         self.assertEqual(c.package_info(PRO)[1]["purchased"], 0)
+         browser = self.env.web_sign_in("cust-25", "cust-25@example.test")     # the checkout page, same HCG account
+         self.env.web_buy(browser, "hcg-test-pro-test")                   # TEST provider, signed webhook → entitlement
+diff --git a/tools/commercial-test/store-test-server.mts b/tools/commercial-test/store-test-server.mts
+index b065d3c..9f461f7 100644
+--- a/tools/commercial-test/store-test-server.mts
++++ b/tools/commercial-test/store-test-server.mts
+@@ -12,7 +12,7 @@
+  *
+  * Usage: <store>/node_modules/.bin/tsx tools/commercial-test/store-test-server.mts <config.json>
+  */
+-import { readFileSync } from "node:fs";
++import { existsSync, readFileSync } from "node:fs";
+ import { createServer as createHttp, type IncomingMessage, type ServerResponse } from "node:http";
+ import { createServer as createHttps } from "node:https";
+ import { join } from "node:path";
+@@ -74,6 +74,8 @@ const cfg = parseStoreConfig({
+   HCG_STORE_OFFERS_FILE: conf.offersFile,
+   HCG_STORE_ARTIFACTS_FILE: conf.artifactsFile,
+   HCG_STORE_DOWNLOAD_URL_TTL_SECONDS: String(conf.downloadTtlSeconds),
++  // TEST owner approval for the provider's public availability (ignored by a Store without the setting).
++  HCG_STORE_SILEO_PUBLIC_APPROVED: "founder-approved",
+ });
+ const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: true });
+ const db = openDatabase(":memory:");
+@@ -92,6 +94,14 @@ const authority = new Proxy(ledger, {
+ });
+ 
+ const app = createStoreApp({ cfg, db, registry, connect: new HcgConnectClient(cfg.hcgConnect!), authority, now });
++// A Store with the Payment Provider Studio starts with the provider DISABLED and no package channel. Its TEST helper
++// stands in for the Studio: provider available, TEST payments, the HCG Repo TEST sources associated, one channel per
++// catalogue package (docs/STORE_PROVIDER.md). Older Stores have neither and need nothing.
++if (existsSync(join(conf.storeDir, "server/test/provider-provisioning.ts"))) {
++  const { provisionTestProvider } = await imp("server/test/provider-provisioning.ts");
++  const sources = conf.repoOrigins.split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean).flatMap((o) => [`${o}/repo/`, `${o}/repo/candidate/`]);
++  provisionTestProvider(app, { repositories: sources, operator: "HCG Repo TEST environment" });
++}
+ createHttps({ key: readFileSync(conf.keyFile), cert: readFileSync(conf.certFile) }, (req, res) => void app.handle(req, res))
+   .listen(conf.port, "127.0.0.1");
+ 
+-- 
+2.43.0
+

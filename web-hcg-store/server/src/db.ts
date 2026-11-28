@@ -452,6 +452,24 @@ const MIGRATIONS: string[] = [
      target TEXT,
      detail TEXT
    );`,
+  // 13: resumable download grants. A grant answers several requests within its lifetime (byte ranges after an
+  // interrupted transfer, a package manager's retry), up to a fixed number; one complete full download spends it.
+  `ALTER TABLE repo_download_grants ADD COLUMN fetches INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE repo_download_grants ADD COLUMN completed_at INTEGER;`,
+  // 14: HCG Payments checkouts (F1r3srp3nt/store#18, integrated): only the link between a Store checkout attempt and
+  // the HCG Payments order, where it started, and for package managers which package. Amounts, payment state and the
+  // ledger live in HCG Payments; ownership lives in HCG's licensing.
+  `CREATE TABLE hcg_payments_checkouts (
+     id TEXT PRIMARY KEY,
+     sub TEXT NOT NULL,
+     offer_id TEXT NOT NULL,
+     order_id TEXT,
+     created_at INTEGER NOT NULL,
+     channel TEXT NOT NULL DEFAULT 'web',
+     package_id TEXT
+   );
+   CREATE INDEX hcg_payments_checkouts_sub ON hcg_payments_checkouts (sub);
+   CREATE INDEX hcg_payments_checkouts_order ON hcg_payments_checkouts (order_id);`,
 ];
 
 /**

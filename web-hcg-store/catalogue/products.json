@@ -1910,6 +1910,118 @@
         "Prepared entry only. Not listed in HCG Store until HCG publishes its details."
       ],
       "visibility": "draft"
+    },
+    {
+      "id": "hcg-animation-center",
+      "slug": "hcg-animation-center",
+      "name": "HCG Animation Center",
+      "monogram": "AC",
+      "summary": "Your own videos and GIFs as animated backgrounds behind the Home Screen icons, for rootless jailbroken iPhones.",
+      "description": [
+        "Prepared entry for HCG Animation Center, a jailbreak tweak that plays your own videos and GIFs as animated backgrounds behind the Home Screen icons and, experimentally, on the Lock Screen. A free beta demo (0.1.0~beta1) is in HCG Repo's Candidate testing channel; it has not been verified on a device. The commercial build is not released."
+      ],
+      "category": "unclassified",
+      "developmentStatus": "testing",
+      "registry": {
+        "status": "provisional",
+        "centralId": null,
+        "references": [
+          {
+            "system": "Development repository",
+            "value": "F1r3srp3nt/HCG-Jailbreak-Research",
+            "note": "public"
+          }
+        ]
+      },
+      "catalogueNotes": [
+        "Prepared entry only, not listed: HCG Repo maps its paid package to this product (config/products.toml, hcg-animation-center). No offer is approved for sale, no HCG Store release exists and HCG has not registered a central product, so nothing can be bought or delivered yet."
+      ],
+      "editions": [
+        {
+          "id": "jailbreak",
+          "name": "HCG Animation Center jailbreak package",
+          "summary": "Rootless SpringBoard tweak with a Media Library and editor in Settings.",
+          "platforms": [
+            "ios"
+          ],
+          "channel": "jailbreak-package",
+          "status": "Free beta demo 0.1.0~beta1 in HCG Repo Candidate (Simulator-tested, not device-tested). Commercial build not released.",
+          "identifiers": [
+            {
+              "kind": "debian-package",
+              "value": "com.hakmicapitalgroup.animationcenter"
+            }
+          ],
+          "layouts": [
+            {
+              "architecture": "iphoneos-arm64",
+              "label": "Rootless",
+              "note": "Not verified on a device. iOS 15.0 minimum is a build setting, not a compatibility claim."
+            }
+          ],
+          "note": "Requires ElleKit (or another Substrate-compatible injector) and PreferenceLoader.",
+          "centralEditionKey": null,
+          "pricingModel": "paid",
+          "access": "licence"
+        }
+      ],
+      "visibility": "draft"
+    },
+    {
+      "id": "hcg-vortex",
+      "slug": "hcg-vortex",
+      "name": "HCG Vortex",
+      "monogram": "VX",
+      "summary": "Home Screen page transitions with icon effects such as Tornado, Orbital and Warp, for rootless jailbroken iPhones.",
+      "description": [
+        "Prepared entry for HCG Vortex, a jailbreak tweak that changes how Home Screen page transitions look without changing navigation. It is a free experimental beta (proprietary freeware, no sign-in) in HCG Repo's Candidate testing channel; 0.3.1~beta1 has not been installed on a device yet."
+      ],
+      "category": "unclassified",
+      "developmentStatus": "testing",
+      "registry": {
+        "status": "provisional",
+        "centralId": null,
+        "references": [
+          {
+            "system": "Development repository",
+            "value": "F1r3srp3nt/HCG-Jailbreak-Research",
+            "note": "public"
+          }
+        ]
+      },
+      "catalogueNotes": [
+        "Prepared entry only, not listed: HCG Repo distributes it publicly with no sign-in (owner approval of 16 Nov 2026, for the approved beta versions only). It needs no HCG Store purchase; a Store page and any premium features would be a separate decision."
+      ],
+      "editions": [
+        {
+          "id": "jailbreak",
+          "name": "HCG Vortex jailbreak package",
+          "summary": "Rootless SpringBoard tweak with per-effect settings and live preview.",
+          "platforms": [
+            "ios"
+          ],
+          "channel": "jailbreak-package",
+          "status": "Free experimental beta in HCG Repo Candidate. 0.1.0~beta1 failed to install on iPhone 11 Pro Max (iOS 17.4); 0.3.1~beta1 not yet installed on a device.",
+          "identifiers": [
+            {
+              "kind": "debian-package",
+              "value": "com.hakmicapitalgroup.vortex"
+            }
+          ],
+          "layouts": [
+            {
+              "architecture": "iphoneos-arm64",
+              "label": "Rootless",
+              "note": "Not verified on a device."
+            }
+          ],
+          "note": "Requires ElleKit (or another Substrate-compatible injector) and PreferenceLoader.",
+          "centralEditionKey": null,
+          "pricingModel": "free",
+          "access": "none"
+        }
+      ],
+      "visibility": "draft"
     }
   ]
 }

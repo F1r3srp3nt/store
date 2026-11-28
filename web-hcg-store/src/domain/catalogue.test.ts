@@ -19,7 +19,7 @@ const REQUESTED_NAMES = [
 ]
 
 /** Products HCG has named but not described: unlisted drafts with no details (catalogue v2). */
-const DRAFT_NAMES = ["HCG ADS", "HCG System Tester", "HCG Signal Contractor", "HCG LifeOS Companion", "HCG Representation"];
+const DRAFT_NAMES = ["HCG ADS", "HCG System Tester", "HCG Signal Contractor", "HCG LifeOS Companion", "HCG Representation", "HCG Animation Center", "HCG Vortex"];
 
 describe("shipped catalogue", () => {
   const c = realCatalogue();
@@ -97,10 +97,18 @@ describe("catalogue v2", () => {
 
   it("keeps drafts unlisted and free of invented details", () => {
     for (const p of c.products.filter((x) => x.visibility === "draft")) {
-      expect(p.developmentStatus, p.id).toBe("unknown");
       expect(p.registry.centralId, p.id).toBeNull();
-      expect([p.editions, p.platforms, p.currentFeatures, p.media, p.trailers, p.hcgRepo, p.collections].every((a) => a.length === 0), p.id).toBe(true);
       expect(p.currentReleaseId, p.id).toBeNull();
+      expect([p.platforms, p.currentFeatures, p.media, p.trailers, p.hcgRepo, p.collections].every((a) => a.length === 0), p.id).toBe(true);
+      if (p.editions.length === 0) {
+        // Named only: nothing about it is published.
+        expect(p.developmentStatus, p.id).toBe("unknown");
+      } else {
+        // Prepared for distribution (a Jailbreak Packages association): every detail comes from a cited source, and
+        // each edition declares the identifier it is distributed under.
+        expect(p.registry.references.length, p.id).toBeGreaterThan(0);
+        expect(p.editions.every((e) => e.identifiers.length > 0), p.id).toBe(true);
+      }
     }
   });
 

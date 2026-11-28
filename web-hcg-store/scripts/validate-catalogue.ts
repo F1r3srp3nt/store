@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { validateCatalogue } from "../src/domain/catalogue";
+import { validateJailbreakPackages } from "../src/domain/jailbreak-packages";
 import { resolveStorefront } from "../src/storefront/resolve";
 
 const root = resolve(import.meta.dirname, "..");
@@ -25,6 +26,12 @@ try {
 
 const result = validateCatalogue(products, releases);
 const errors = result.ok ? [] : [...result.errors];
+
+// Jailbreak Packages distribution channel (catalogue/jailbreak-packages.json): every declared package has a policy.
+if (result.ok && existsSync(join(dir, "jailbreak-packages.json"))) {
+  const jp = validateJailbreakPackages(result.catalogue, read("jailbreak-packages.json"));
+  if (!jp.ok) errors.push(...jp.errors);
+}
 
 // Storefront presentation (catalogue/storefront.json): may only reference listed products.
 if (result.ok && existsSync(join(dir, "storefront.json"))) {

@@ -22,6 +22,14 @@ export interface HcgConnectSettings {
   scopes: string;
 }
 
+export interface HcgPaymentsSettings {
+  /** Base URL of the HCG Payments server, e.g. http://127.0.0.1:8790 in the local test environment. */
+  url: string;
+  clientId: string;
+  /** The Store server's HCG Payments client secret. Never logged or returned. */
+  secret: string;
+}
+
 export interface EcosystemSettings {
   /** Base URL of HCG's ecosystem API, e.g. https://beta.hakmicapitalgroup.com/api/public/ecosystem/v1 */
   baseUrl: string;
@@ -56,8 +64,14 @@ export interface StoreConfig {
   grants: GrantSettings | null;
   /** "test-ledger" exists only in test mode; "hcg-ecosystem" asks HCG's API. */
   entitlementAuthority: "none" | "test-ledger" | "hcg-ecosystem";
-  paymentProvider: "none" | "test";
+  /**
+   * "test": the Store's own TEST provider (test mode only). "hcg-payments": HCG Payments orchestrates checkout (Stripe
+   * test mode) and HCG's licensing grants ownership (test mode only until the founder approves live payments).
+   */
+  paymentProvider: "none" | "test" | "hcg-payments";
   testPaymentWebhookSecret: string | null;
+  /** HCG Payments (provider "hcg-payments" only). */
+  hcgPayments: HcgPaymentsSettings | null;
   /** Launch switch for protected file delivery. Off unless explicitly enabled. */
   /** Entitlement-based (licensed, purchased, owner) downloads: HCG_STORE_PROTECTED_DOWNLOADS=enabled only. */
   protectedDownloads: boolean;
@@ -282,12 +296,26 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (authority === "hcg-ecosystem" && !ecosystem) problems.push("HCG_STORE_ENTITLEMENT_AUTHORITY=hcg-ecosystem needs HCG_ECOSYSTEM_API_URL.");
 
   const paymentProvider = (env.HCG_STORE_PAYMENT_PROVIDER ?? "none") as StoreConfig["paymentProvider"];
-  if (!["none", "test"].includes(paymentProvider)) {
+  if (!["none", "test", "hcg-payments"].includes(paymentProvider)) {
     problems.push(
-      "HCG_STORE_PAYMENT_PROVIDER must be \"none\" or \"test\". No live payment provider is implemented: HCG has no approved payment integration yet.",
+      "HCG_STORE_PAYMENT_PROVIDER must be \"none\", \"test\" or \"hcg-payments\". No live payment provider is approved: live payments are disabled.",
     );
   }
   if (paymentProvider === "test" && !test) problems.push("The test payment provider can only be used in test mode. Live payments are disabled.");
+  let hcgPayments: HcgPaymentsSettings | null = null;
+  if (paymentProvider === "hcg-payments") {
+    // HCG Payments is test-mode only (Stripe test mode); live checkout needs the founder's explicit approval and a reviewed change.
+    if (!test) problems.push("HCG Payments can only be used in test mode. Live payments need the founder's explicit approval.");
+    if (authority !== "hcg-ecosystem") problems.push("HCG Payments purchases are licensed centrally: use HCG_STORE_ENTITLEMENT_AUTHORITY=hcg-ecosystem.");
+    const url = httpsUrl(env.HCG_STORE_PAYMENTS_URL, "HCG_STORE_PAYMENTS_URL", problems, test);
+    const clientId = env.HCG_STORE_PAYMENTS_CLIENT_ID ?? "";
+    const secret = env.HCG_STORE_PAYMENTS_CLIENT_SECRET ?? "";
+    if (!url) problems.push("HCG Payments needs HCG_STORE_PAYMENTS_URL.");
+    if (!/^[a-z0-9][a-z0-9._-]{1,63}$/.test(clientId)) problems.push("HCG Payments needs HCG_STORE_PAYMENTS_CLIENT_ID.");
+    // The value is never repeated in an error message.
+    if (secret.length < 32 || /\s/.test(secret)) problems.push("HCG_STORE_PAYMENTS_CLIENT_SECRET is missing or not valid (at least 32 characters, no spaces).");
+    if (url && clientId && secret.length >= 32 && !/\s/.test(secret)) hcgPayments = { url: url.replace(/\/$/, ""), clientId, secret };
+  }
   const testPaymentWebhookSecret = env.HCG_STORE_TEST_PAYMENT_WEBHOOK_SECRET ?? (paymentProvider === "test" ? randomBytes(24).toString("hex") : null);
 
   const downloadsMode = env.HCG_STORE_PROTECTED_DOWNLOADS ?? "disabled";
@@ -407,6 +435,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
     entitlementAuthority: authority,
     paymentProvider,
     testPaymentWebhookSecret,
+    hcgPayments,
     protectedDownloads,
     freeDownloads,
     anonymousFreeProducts,
