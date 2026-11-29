@@ -154,6 +154,10 @@ iOS device build or one signed without a profile.
 
 ## 4. API
 
+The full shared contract is in [PUBLISHING-CONTRACT.md](PUBLISHING-CONTRACT.md) (contract 2). It covers ship plans,
+resumable drafts, idempotent retries, HCG Signing Reports, owner/publisher/signer, and approval bound to file hashes.
+HCG Signing Studio's integration and central handoff are in [SIGNING-STUDIO-INTEGRATION.md](SIGNING-STUDIO-INTEGRATION.md).
+
 The Control Center (website uploads, release lifecycle, per-target current releases, rollback, product drafts) and the
 full shared management API are documented in [ADMINISTRATION.md](ADMINISTRATION.md).
 
@@ -187,6 +191,7 @@ The Store-held package contract with HCG Repo (HCG Repo `docs/STORE_RELEASES.md`
 |---|---|
 | `HCG_STORE_PUBLISHING` | `enabled` / `disabled` (default) |
 | `HCG_STORE_PUBLISHING_CLIENT_IDS` | Optional. Comma-separated HCG Connect client IDs allowed to call the publishing API. Production: `fb9b6edf-2bfc-4b5e-a354-dbb1af697029` (Executable Maker). Must be issued UUIDs; never the Store's own client or, in production, a development client. Without it, releases arrive only through the operator import |
+| `HCG_STORE_PUBLISHING_CLIENT_APPS` | Optional. `<client-id>=<app>,…` names the desktop app behind an allow-listed client (`hcg-executable-maker`, `hcg-store-manager`, `hcg-signing-studio`), shown as the upload source. A client named here is allow-listed too. Grants nothing ([PUBLISHING-CONTRACT.md](PUBLISHING-CONTRACT.md) §8) |
 | `HCG_STORE_PUBLISHER_CENTRAL_ID` | Central feature checked per product for publishing: `store.publish` |
 | `HCG_STORE_RELEASE_APPROVER_CENTRAL_ID` | Central feature checked per product for approval: `store.release.approve` |
 | `HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID` | Central feature checked for publication of an approved release: `store.release.publish`. The three IDs must all differ; all three are required when publishing is enabled |

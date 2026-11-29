@@ -127,6 +127,9 @@ test.describe("account, purchase and protected delivery (TEST mode)", () => {
   test("the session is restored on reload and shown in the header", async ({ page }) => {
     await signIn(page, unique("returning"), "/");
     await page.reload();
-    await expect(page.getByRole("link", { name: /Library/ }).first()).toBeVisible();
+    // The header's account menu holds the library link (Control Center too, for accounts HCG grants publishing).
+    await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
+    await expect(page.locator(".site-header").getByRole("link", { name: "My Library" })).toBeVisible();
+    await expect(page.getByTestId("header-control-center")).toHaveCount(0);
   });
 });

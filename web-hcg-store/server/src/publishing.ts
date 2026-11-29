@@ -64,6 +64,7 @@ import { findByPackageId, findProduct, type ProtectedArtifact, type Registry, ty
 import type { Session } from "./sessions";
 import { isSemver } from "../../src/domain/version";
 import { BUILD_PROVIDER_IDS } from "../../src/domain/taxonomy";
+import { PUBLISHING_APPS, type PublishingApp } from "../../src/domain/publishing-clients";
 import { REJECTED_SHA256 } from "./release-import-request";
 
 export interface Actor {
@@ -140,6 +141,60 @@ const ReleaseInput = z.strictObject({
   }).optional(),
 });
 
+/**
+ * HCG Signing Report v1 (`hcg.signing-report`): what a signing tool (HCG Signing Studio and HCG Executable Maker, both
+ * using Executable Maker's local signing engine) checked about ONE file, bound to that file's exact bytes by SHA-256,
+ * size and name. HCG Store records it as REPORTED by that tool: it never claims to have verified a signature itself.
+ * The signer (the certificate that signed) is shown separately from the product's registered owner and from the HCG
+ * account that published the release.
+ */
+export const SigningReport = z.strictObject({
+  format: z.literal("hcg.signing-report"),
+  formatVersion: z.literal(1),
+  tool: z.strictObject({ name: z.string().trim().min(1).max(120), version: z.string().trim().max(60).nullable().default(null) }),
+  engine: z.strictObject({ name: z.string().trim().min(1).max(120), version: z.string().trim().max(60).nullable().default(null) }).nullable().default(null),
+  artifact: z.strictObject({ fileName: z.string().min(1).max(255), sizeBytes: z.number().int().positive(), sha256: z.string().regex(hex64, "artifact.sha256 must be 64 lowercase hexadecimal characters.") }),
+  signature: z.strictObject({
+    status: z.enum(["signed", "unsigned", "invalid"]),
+    scheme: z.enum(["apple-developer-id", "apple-distribution", "apple-development", "authenticode", "android-apk", "debian", "other"]).nullable().default(null),
+    signer: z.strictObject({
+      commonName: z.string().trim().min(1).max(200),
+      organization: z.string().trim().max(200).nullable().default(null),
+      teamId: z.string().trim().regex(/^[A-Z0-9]{10}$/, "teamId is Apple's 10-character Team ID.").nullable().default(null),
+      certificateSha256: z.string().regex(hex64, "certificateSha256 must be 64 lowercase hexadecimal characters.").nullable().default(null),
+      issuer: z.string().trim().max(200).nullable().default(null),
+    }).nullable().default(null),
+    timestamp: z.strictObject({ authority: z.string().trim().max(200), at: z.string().trim().max(40) }).nullable().default(null),
+  }),
+  notarization: z.strictObject({
+    status: z.enum(["notarized", "not-notarized", "rejected", "not-applicable"]),
+    submissionId: z.string().trim().max(100).nullable().default(null),
+    stapled: z.boolean().nullable().default(null),
+  }).default({ status: "not-applicable", submissionId: null, stapled: null }),
+  checks: z.array(z.strictObject({ name: z.string().trim().min(1).max(120), passed: z.boolean(), detail: z.string().trim().max(1000).default("") })).max(40).default([]),
+  checkedAt: z.string().trim().min(1).max(40),
+}).superRefine((r, ctx) => {
+  if (r.signature.status === "signed" && !r.signature.signer) ctx.addIssue({ code: "custom", path: ["signature", "signer"], message: "A signed file names its signer." });
+  if (r.notarization.status === "notarized" && r.signature.status !== "signed") ctx.addIssue({ code: "custom", path: ["notarization"], message: "Only a signed file can be notarized." });
+});
+export type SigningReport = z.infer<typeof SigningReport>;
+
+/** The reported signing status a signing report amounts to (what installReadiness and the review page use). */
+function reportedStatus(r: SigningReport): "unsigned" | "signed" | "notarized" | "invalid" {
+  if (r.signature.status === "invalid" || r.notarization.status === "rejected" || r.checks.some((c) => !c.passed)) return "invalid";
+  if (r.signature.status === "unsigned") return "unsigned";
+  return r.notarization.status === "notarized" ? "notarized" : "signed";
+}
+
+/** Problems binding a signing report to a file: it must describe exactly these bytes. */
+function reportBindingProblems(r: SigningReport, file: { fileName: string; sizeBytes: number; sha256: string }): string[] {
+  const out: string[] = [];
+  if (r.artifact.sha256 !== file.sha256) out.push("its SHA-256 is not this file's");
+  if (r.artifact.sizeBytes !== file.sizeBytes) out.push("its size is not this file's");
+  if (r.artifact.fileName !== file.fileName) out.push(`it describes ${r.artifact.fileName}, not ${file.fileName}`);
+  return out;
+}
+
 const ArtifactInput = z.strictObject({
   fileName: z.string(),
   platform: z.enum(PLATFORMS),
@@ -172,6 +227,19 @@ const ArtifactInput = z.strictObject({
   validationReport: z.strictObject({ tool: z.string().trim().min(1).max(200), passed: z.boolean(), summary: z.string().trim().max(4000) }).nullable().default(null),
   /** A file of this release that the new one replaces. The replaced file is kept (immutable) but leaves the release. */
   replaces: z.string().regex(/^art-[a-f0-9]{16}$/).nullable().default(null),
+  /** HCG Signing Report v1 for exactly this file (bound by SHA-256, size and name). Takes the place of `signing`. */
+  signingReport: SigningReport.nullable().default(null),
+});
+
+const ShipPlanInput = z.strictObject({
+  productId: z.string().regex(kebab).max(60),
+  editionId: z.string().regex(kebab).nullable().default(null),
+  version: z.string().refine(isSemver, "Version must be Semantic Versioning, e.g. 1.2.0 or 0.3.0-beta.1."),
+  build: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/, "Build number: letters, digits and . _ + -"),
+  channel: z.enum(["beta", "stable"]).default("beta"),
+  platform: z.enum(PLATFORMS),
+  architectures: z.array(z.string().trim().regex(/^[A-Za-z0-9_.-]{1,40}$/)).max(12).default([]),
+  file: z.strictObject({ fileName: z.string().min(1).max(255), sizeBytes: z.number().int().positive(), sha256: z.string().regex(hex64) }).nullable().default(null),
 });
 
 const httpsUrl = z.string().trim().max(500).regex(/^https:\/\/[^\s<>"']+$/, "Use an https:// address.");
@@ -240,6 +308,18 @@ export function createPublishing(deps: PublishingDeps) {
     return (db.prepare("SELECT actor FROM pub_audit WHERE action = 'release.submitted' AND release_id = ? ORDER BY seq DESC LIMIT 1").get(releaseId) as { actor: string } | undefined)?.actor ?? null;
   }
   const isSameParty = (r: { id: string; created_by: string }, sub: string) => r.created_by === sub || submitterOf(r.id) === sub;
+  /** The digest of the files the latest submission covered (null for submissions recorded before it was kept). */
+  function submittedDigest(releaseId: string): string | null {
+    const row = db.prepare("SELECT detail FROM pub_audit WHERE action = 'release.submitted' AND release_id = ? ORDER BY seq DESC LIMIT 1").get(releaseId) as { detail: string } | undefined;
+    return row ? ((JSON.parse(row.detail) as { filesDigest?: string }).filesDigest ?? null) : null;
+  }
+  /** The digest of the files the latest approval covered, and whether the release still has exactly those files. */
+  function approvalBinding(releaseId: string): { filesDigest: string | null; matchesCurrent: boolean | null } | null {
+    const row = db.prepare("SELECT detail FROM pub_audit WHERE action = 'release.approved' AND release_id = ? ORDER BY seq DESC LIMIT 1").get(releaseId) as { detail: string } | undefined;
+    if (!row) return null;
+    const d = (JSON.parse(row.detail) as { filesDigest?: string }).filesDigest ?? null;
+    return { filesDigest: d, matchesCurrent: d === null ? null : d === artifactSetDigest(db, releaseId) };
+  }
 
   /**
    * Separation of duties for public approval and publication: the person acting is neither the release's creator nor
@@ -352,6 +432,7 @@ export function createPublishing(deps: PublishingDeps) {
       ...(actor.via !== "web" ? ["Releases are published in the browser."] : []),
       ...(r.status === "approved" ? separation("publication") : []),
       ...(r.status === "approved" && r.approved_eligibility === "public" ? signing : []),
+      ...(r.status === "approved" && approvalBinding(r.id)?.matchesCurrent === false ? ["The approval covers different files than the release has now: submit and approve it again."] : []),
     ]);
     const review = (what: string) => gate([
       ...(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
@@ -382,6 +463,7 @@ export function createPublishing(deps: PublishingDeps) {
         exception: exception ? { id: exception.id, artifactDigest: exception.artifactDigest, createdAt: exception.createdAt } : null,
         founderConfirmedByHcg: founder ? founder.confirmed : null,
         filesDigest: artifactSetDigest(db, r.id),
+        approval: ["approved", "published"].includes(r.status) ? approvalBinding(r.id) : null,
         independentReview: !sameParty,
       },
       steps, outstanding: next ? next.reasons : [], reviewNotes,
@@ -564,7 +646,7 @@ export function createPublishing(deps: PublishingDeps) {
         return { editionId: t.editionKey || null, platform: t.platform, arch: t.arch, channel: t.channel, current: cur?.release_id === r.id, currentRelease: cur?.release_id ?? null };
       }),
       knownLimitations: JSON.parse(r.known_limitations ?? "[]") as string[], importedFrom: r.imported_from ? JSON.parse(r.imported_from) : null,
-      submittedBy: submitterOf(r.id), exceptions: exceptionsFor(db, r.id),
+      submittedBy: submitterOf(r.id), exceptions: exceptionsFor(db, r.id), parties: partiesOf(r),
       reviewUrl: `${cfg.publicOrigin}/publishing/releases/${r.id}`,
       artifacts: artifactsOf(r.id).map(artifactView),
       audit: withAudit
@@ -603,6 +685,51 @@ export function createPublishing(deps: PublishingDeps) {
       createdAt: a.created_at, completedAt: a.completed_at,
       provenance: a.provenance ? (JSON.parse(a.provenance) as Provenance) : null,
       customerDelivery: !STAFF_ONLY_FORMATS.has(a.format),
+      ...signingOf(a),
+      // What HCG Store's own verification is bound to: these exact bytes. Replacing them is a new file that HCG Store
+      // verifies again, and takes a submitted or approved release back to draft.
+      verification: a.status === "verified" ? { sha256: a.sha256, sizeBytes: a.size_bytes, verifiedAt: a.completed_at } : null,
+    };
+  }
+
+  /** The signer of a file (the certificate, as the signing tool reported it) and the report it came from. */
+  function signingOf(a: ArtifactRow) {
+    const reported = JSON.parse(a.signing_reported) as { status: string; tool?: string | null; report?: SigningReport };
+    const r = reported.report;
+    if (!r) return { signer: null, signingReport: null };
+    return {
+      signer: r.signature.signer ? { ...r.signature.signer, scheme: r.signature.scheme, reportedBy: r.tool.name } : null,
+      signingReport: {
+        tool: r.tool, engine: r.engine, signature: { status: r.signature.status, scheme: r.signature.scheme, timestamp: r.signature.timestamp },
+        notarization: r.notarization, checks: r.checks, checkedAt: r.checkedAt, status: reportedStatus(r),
+        boundTo: r.artifact, matchesFile: r.artifact.sha256 === (a.sha256 ?? a.declared_sha256) && r.artifact.sizeBytes === a.size_bytes,
+        note: "Reported by the signing tool; HCG Store did not verify the signature itself.",
+      },
+    };
+  }
+
+  /**
+   * Who is who for a release, kept apart: the product's REGISTERED OWNER (a developer recorded in HCG Store's
+   * developer marketplace, otherwise HCG itself as first party), the PUBLISHER (the HCG accounts that created, submitted
+   * and published the release, and the app they used), and the SIGNER of each file (the certificate that signed it, as
+   * reported). A signer that differs from the owner is shown, never hidden or inferred away.
+   */
+  function partiesOf(r: ReleaseRow) {
+    const owner = db.prepare("SELECT pd.developer_id AS id, d.display_name AS name FROM product_developers pd LEFT JOIN developers d ON d.id = pd.developer_id WHERE pd.product_id = ?").get(r.product_id) as { id: string; name: string | null } | undefined;
+    const source = r.upload_source ? (JSON.parse(r.upload_source) as { via: string; client: string | null; app?: string | null }) : null;
+    const signers = artifactsOf(r.id).filter((a) => a.status !== "removed").map((a) => ({ artifactId: a.id, fileName: a.file_name, platform: a.platform, signer: signingOf(a).signer }));
+    return {
+      owner: owner
+        ? { kind: "developer" as const, developerId: owner.id, name: owner.name ?? owner.id }
+        : r.product_source === "catalogue"
+          ? { kind: "first-party" as const, developerId: null, name: "Hakmi Capital Group (first party)" }
+          : { kind: "draft" as const, developerId: null, name: "Not registered with HCG yet (Store draft product)" },
+      publisher: {
+        createdBy: r.created_by, submittedBy: submitterOf(r.id), approvedBy: r.approved_by, publishedBy: r.published_by,
+        app: source?.app ? { id: source.app, name: PUBLISHING_APPS[source.app as PublishingApp]?.name ?? source.app } : source?.via === "web" ? { id: "hcg-store-website", name: "HCG Store website" } : null,
+      },
+      signers,
+      note: "The signer is the certificate that signed a file, as the signing tool reported it. It is not the registered owner and not the publishing account.",
     };
   }
 
@@ -679,6 +806,9 @@ export function createPublishing(deps: PublishingDeps) {
       // Release lifecycle (Control Center): disable/enable/archive (any mode); supersede, restore and revoke in the
       // browser by the people HCG lets publish (only when publication is enabled); explicit current release per target.
       availability: true, restore: P.publicationEnabled && !!P.publicationCentralId, perTargetCurrent: true, revisions: true, changes: true,
+      // Publishing contract 2 (additive): ship plans, resumable drafts listing, idempotent retries of declare/complete/
+      // submit, HCG Signing Reports with the signer shown apart from owner and publisher, approval bound to file hashes.
+      shipPlan: true, draftsListing: true, idempotentRetries: true, signingReports: true, parties: true, hashBoundApproval: true,
     };
   }
 
@@ -713,7 +843,8 @@ export function createPublishing(deps: PublishingDeps) {
 
   /** Where a release came from: the HCG Store website, or the HCG Connect client (desktop app) that uploaded it. */
   function uploadSourceOf(actor: Actor) {
-    return actor.via === "web" ? { via: "web", client: "hcg-store-website" } : { via: "desktop", client: actor.clientId ?? null };
+    if (actor.via === "web") return { via: "web", client: "hcg-store-website" };
+    return { via: "desktop", client: actor.clientId ?? null, app: (actor.clientId && P.clientApps?.[actor.clientId]) || null };
   }
 
   async function complete(actor: Actor, a: ArtifactRow, res: ServerResponse) {
@@ -932,6 +1063,81 @@ export function createPublishing(deps: PublishingDeps) {
     return { api_version: "v1", destination: "hcg-repo", generatedAt: now(), releases };
   }
 
+  // ------------------------------------------------------------- Ship to Store plan
+
+  type ShipIntent = "create-product" | "new-version" | "resume-draft" | "add-platform-artifact" | "resume-upload" | "already-uploaded" | "replace-artifact" | "new-build-required";
+
+  /**
+   * What shipping one file means now, decided from HCG Store's own records: a new product draft, a new version, another
+   * platform's file for an existing release, resuming a draft or an interrupted upload, or nothing at all (the same bytes
+   * are already there). Upload, submit, approve and publish stay separate actions; the plan only names the next one.
+   */
+  async function shipPlan(actor: Actor, input: z.infer<typeof ShipPlanInput>) {
+    const pinfo = productInfo(input.productId);
+    const steps = (...x: string[]) => x;
+    const later = ["releases.submit", "releases.approve (browser, another person)", "releases.publish (browser, another person)"];
+    if (!pinfo) {
+      await requirePermission(actor, "publish", "*");
+      return {
+        intent: "create-product" as ShipIntent, productId: input.productId, releaseId: null, artifactId: null, received: null, problems: [] as string[],
+        warnings: ["The product does not exist in HCG Store: a Store DRAFT product will be created. It exists only in HCG Store until HCG registers it centrally; public release needs that."],
+        steps: steps("products.draft-create", "releases.create", "artifacts.declare", "artifacts.upload", "artifacts.complete", ...later),
+        openDrafts: [],
+      };
+    }
+    await requirePermission(actor, "publish", input.productId);
+    const problems: string[] = [];
+    if (pinfo.editions.length ? !input.editionId || !pinfo.editions.includes(input.editionId) : input.editionId !== null) {
+      problems.push(pinfo.editions.length ? `Choose an edition: ${pinfo.editions.join(", ")}.` : "This product has no editions.");
+    }
+    const rows = db.prepare("SELECT * FROM pub_releases WHERE product_id = ? AND COALESCE(edition_id, '') = ? ORDER BY created_at DESC, rowid DESC").all(input.productId, input.editionId ?? "") as ReleaseRow[];
+    const openDrafts = rows.filter((x) => x.status === "draft").map((x) => ({ id: x.id, version: x.version, build: x.build, channel: x.channel, mine: x.created_by === actor.sub, files: artifactsOf(x.id).filter((a) => a.status !== "removed").length }));
+    const exact = rows.find((x) => x.version === input.version && x.build === input.build);
+    const base = { productId: input.productId, productSource: pinfo.source, editionId: input.editionId, problems, openDrafts };
+    if (!exact) {
+      const sameVersion = rows.filter((x) => x.version === input.version);
+      return {
+        ...base, intent: "new-version" as ShipIntent, releaseId: null, artifactId: null, received: null,
+        warnings: [
+          ...(sameVersion.length ? [`Version ${input.version} already exists with build ${sameVersion.map((x) => x.build).join(", ")}; this is a new build of it.`] : []),
+          ...(openDrafts.length ? [`Open drafts of this edition: ${openDrafts.map((d) => `${d.version} build ${d.build}`).join(", ")}. Continue one of them if this file belongs there.`] : []),
+        ],
+        steps: steps("releases.create", "artifacts.declare", "artifacts.upload", "artifacts.complete", ...later),
+      };
+    }
+    if (!OPEN_FOR_FILES.has(exact.status)) {
+      return {
+        ...base, intent: "new-build-required" as ShipIntent, releaseId: exact.id, artifactId: null, received: null,
+        warnings: [`Version ${input.version} build ${input.build} is ${exact.status}. Releases are immutable once published or ended: ship this file as a new build number.`],
+        steps: steps("releases.create (new build)", "artifacts.declare", "artifacts.upload", "artifacts.complete", ...later),
+      };
+    }
+    const files = artifactsOf(exact.id).filter((a) => !["removed", "rejected"].includes(a.status));
+    const invalidates = exact.status !== "draft" ? [`The release is ${exact.status}: adding or replacing a file returns it to draft, and it must be submitted and approved again.`] : [];
+    const sameFile = input.file ? files.find((a) => a.file_name === input.file!.fileName && a.declared_sha256 === input.file!.sha256 && a.size_bytes === input.file!.sizeBytes) : undefined;
+    if (sameFile?.status === "verified") {
+      return { ...base, intent: "already-uploaded" as ShipIntent, releaseId: exact.id, artifactId: sameFile.id, received: sameFile.size_bytes, warnings: ["HCG Store already has exactly these bytes in this release. Nothing to upload."], steps: exact.status === "draft" ? steps("releases.submit") : [] };
+    }
+    if (sameFile) {
+      const up = db.prepare("SELECT received_bytes FROM pub_uploads WHERE artifact_id = ?").get(sameFile.id) as { received_bytes: number } | undefined;
+      return { ...base, intent: "resume-upload" as ShipIntent, releaseId: exact.id, artifactId: sameFile.id, received: up?.received_bytes ?? 0, warnings: [], steps: steps("artifacts.upload-url", "artifacts.upload (from the received byte)", "artifacts.complete", ...later) };
+    }
+    const archs = new Set(input.architectures);
+    const samePlatform = files.filter((a) => a.platform === input.platform && (archs.size === 0 || (JSON.parse(a.architectures) as string[]).some((x) => archs.has(x)) || (JSON.parse(a.architectures) as string[]).length === 0));
+    if (input.file && samePlatform.length) {
+      return {
+        ...base, intent: "replace-artifact" as ShipIntent, releaseId: exact.id, artifactId: samePlatform[0]!.id, received: null,
+        warnings: [`The release already has ${samePlatform.map((a) => a.file_name).join(", ")} for ${input.platform}. Declare the new file with replaces: "${samePlatform[0]!.id}" (the old bytes are kept, immutable, but leave the release; HCG Store verifies the new bytes again).`, ...invalidates],
+        steps: steps("artifacts.declare (replaces)", "artifacts.upload", "artifacts.complete", ...later),
+      };
+    }
+    return {
+      ...base, intent: (files.length && input.file ? "add-platform-artifact" : "resume-draft") as ShipIntent, releaseId: exact.id, artifactId: null, received: null,
+      warnings: invalidates,
+      steps: steps("artifacts.declare", "artifacts.upload", "artifacts.complete", ...later),
+    };
+  }
+
   // ------------------------------------------------------------- router
 
   async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -973,7 +1179,7 @@ export function createPublishing(deps: PublishingDeps) {
     if (p === "/api/v1/repo/releases" && m === "GET") { send(json(res, 200, await repoReleases(actor, url))); return true; }
 
     if (p === "/api/v1/publishing/whoami" && m === "GET") {
-      return send(json(res, 200, { sub: actor.sub, email: actor.email ?? null, via: actor.via, publisherPermission: P.publisherCentralId, approverPermission: P.approverCentralId, maxUploadBytes: P.maxUploadBytes, chunkBytes: P.chunkBytes, publishingMode: P.mode, capabilities: capabilityFlags() }));
+      return send(json(res, 200, { sub: actor.sub, email: actor.email ?? null, via: actor.via, client: uploadSourceOf(actor), contractVersion: 2, publisherPermission: P.publisherCentralId, approverPermission: P.approverCentralId, maxUploadBytes: P.maxUploadBytes, chunkBytes: P.chunkBytes, publishingMode: P.mode, capabilities: capabilityFlags() }));
     }
     if (p === "/api/v1/publishing/me" && m === "GET") {
       // What this person may do, as HCG decides it now (checked live, never cached). The website uses it only to show
@@ -1063,19 +1269,23 @@ export function createPublishing(deps: PublishingDeps) {
         throw new HttpError(403, "not_publisher", "HCG has not granted your account a publishing permission.");
       }
       return send(json(res, 200, {
-        apiVersion: 1, maxUploadBytes: P.maxUploadBytes, chunkBytes: P.chunkBytes, uploadUrlTtlSeconds: P.uploadUrlTtlSeconds,
+        apiVersion: 1, contractVersion: 2, maxUploadBytes: P.maxUploadBytes, chunkBytes: P.chunkBytes, uploadUrlTtlSeconds: P.uploadUrlTtlSeconds,
         formats: ALLOWED, staffOnlyFormats: [...STAFF_ONLY_FORMATS], buildProviders: BUILD_PROVIDER_IDS,
         storage: { usedBytes: storageUsed(), quotaBytes: P.storageQuotaBytes },
         approvalAndPublication: "browser-only",
         publishingMode: P.mode,
         // Release operations of this API (all clients); each is authorised again on every request.
         operations: {
-          prepare: ["products.list", "products.get", "products.draft-create", "products.draft-update", "releases.create", "artifacts.declare", "artifacts.upload", "artifacts.complete", "artifacts.passport", "releases.submit"],
+          plan: ["ship-plan", "drafts"],
+          prepare: ["products.list", "products.get", "products.draft-create", "products.draft-update", "releases.create", "artifacts.declare", "artifacts.upload-url", "artifacts.upload", "artifacts.complete", "artifacts.passport", "artifacts.signing-report", "releases.submit"],
           review: ["releases.approve (browser)", "releases.publish (browser)", "releases.supersede (browser)", "releases.restore (browser)", "releases.revoke (browser)"],
           availability: ["releases.disable", "releases.enable", "releases.archive", "releases.withdraw"],
           sync: ["manager", "changes", "releases.get", "compare", "verify-checksums"],
         },
         concurrency: "If-Match: \"<revision>\" on any change; 409 revision_conflict when another client changed it first.",
+        idempotency: "Retrying releases.create (same product, edition, version, build), artifacts.declare (same file name, size, SHA-256), artifacts.complete and releases.submit returns the existing record with reused: true; nothing is duplicated.",
+        signingReport: { format: "hcg.signing-report", formatVersion: 1, binding: "artifact.sha256, artifact.sizeBytes and artifact.fileName must be the file's own", recordedAs: "reported by the signing tool" },
+        clients: Object.entries(PUBLISHING_APPS).map(([id, a]) => ({ id, name: a.name, role: a.role, allowListed: Object.values(P.clientApps ?? {}).includes(id as PublishingApp) })),
         lifecycle: { review: ["draft", "uploading", "validation-required", "ready-for-review", "submitted", "approved", "published", "superseded", "withdrawn"], availability: ["available", "disabled", "archived", "revoked"], currency: ["current", "superseded", "not-current"] },
         capabilities: capabilityFlags(),
         offersEnabled: !!P.offersCentralId,
@@ -1221,6 +1431,27 @@ export function createPublishing(deps: PublishingDeps) {
       if (!(await permitted(actor, "publish", a.product_id)) && !(await permitted(actor, "approve", a.product_id))) throw new HttpError(404, "not_found", "Not found.");
       return send(json(res, 200, compareReleases(releaseView(a, false), releaseView(b, false))));
     }
+    if (p === "/api/v1/publishing/ship-plan" && m === "POST") {
+      // Ship to Store, step 0 (shared by the website, HCG Executable Maker, HCG Store Manager and HCG Signing Studio):
+      // what shipping this file means right now. Changes nothing; every later call is authorised and checked again.
+      const input = ShipPlanInput.parse(await readJson(req));
+      return send(json(res, 200, await shipPlan(actor, input)));
+    }
+    if (p === "/api/v1/publishing/drafts" && m === "GET") {
+      await requirePermission(actor, "publish", STORE_CENTRAL_PRODUCT_ID);
+      // Drafts this account may continue (every product HCG lets it publish to), with each file's upload progress, so an
+      // app can resume after a restart. Oldest activity last.
+      const rows = (db.prepare("SELECT * FROM pub_releases WHERE status = 'draft' ORDER BY updated_at DESC, rowid DESC LIMIT 500").all() as ReleaseRow[]);
+      const allowed = new Map<string, boolean>();
+      const drafts = [];
+      for (const r of rows) {
+        if (!allowed.has(r.product_id)) allowed.set(r.product_id, await permitted(actor, "publish", r.product_id));
+        if (!allowed.get(r.product_id)) continue;
+        const v = releaseView(r, false);
+        drafts.push({ ...v, mine: r.created_by === actor.sub, artifacts: v.artifacts.filter((a) => a.status !== "removed").map((a) => ({ id: a.id, fileName: a.fileName, platform: a.platform, architectures: a.architectures, status: a.status, sizeBytes: a.sizeBytes, receivedBytes: a.receivedBytes, sha256: a.sha256 ?? a.declaredSha256 })) });
+      }
+      return send(json(res, 200, { drafts }));
+    }
     if (p === "/api/v1/publishing/releases" && m === "POST") {
       const input = ReleaseInput.parse(await readJson(req));
       const pinfo = productInfo(input.productId);
@@ -1347,9 +1578,20 @@ export function createPublishing(deps: PublishingDeps) {
       }
       if (action === "/artifacts" && m === "POST") {
         await requirePermission(actor, "publish", r.product_id);
+        const input = ArtifactInput.parse(await readJson(req));
+        // Idempotent retry (the response was lost, the app restarted): the same file name, size and SHA-256 declared
+        // again returns the file already declared, with a fresh upload URL and the bytes received so far (resume), or
+        // the verified file. Nothing is duplicated and nothing is invalidated. Checked before If-Match, because the
+        // first attempt may already have changed the release's revision.
+        const again = input.replaces ? undefined : artifactsOf(r.id).find((x) => x.file_name === input.fileName && x.declared_sha256 === input.sha256 && x.size_bytes === input.sizeBytes && ["awaiting-upload", "uploading", "verified"].includes(x.status));
+        if (again) {
+          if (again.status === "verified") return send(json(res, 200, { artifact: artifactView(again), uploadUrl: null, received: again.size_bytes, reused: true }));
+          if (r.status !== "draft") throw new HttpError(409, "release_locked", "The release is no longer a draft.");
+          const up = db.prepare("SELECT received_bytes FROM pub_uploads WHERE artifact_id = ?").get(again.id) as { received_bytes: number } | undefined;
+          return send(json(res, 200, { artifact: artifactView(again), received: up?.received_bytes ?? 0, reused: true, ...uploadUrl(again.id, actor.sub) }));
+        }
         expectRevision(req, r);
         if (!OPEN_FOR_FILES.has(r.status)) throw new HttpError(409, "release_locked", "Files can be added only before a release is published. Create a new build instead.");
-        const input = ArtifactInput.parse(await readJson(req));
         const replaced = input.replaces ? artifact(input.replaces) : undefined;
         if (input.replaces && (!replaced || replaced.release_id !== r.id || !["verified", "rejected"].includes(replaced.status))) {
           throw new HttpError(400, "bad_replacement", "replaces must name a verified or rejected file of this release.");
@@ -1374,6 +1616,15 @@ export function createPublishing(deps: PublishingDeps) {
           const expected = kindFromFormat(input.platform, input.format);
           if (expected && input.kind !== expected) problems.push(`A ${input.platform} ${input.format} is a ${expected}, not a ${input.kind}.`);
         }
+        let signing: { status: string; evidence: string | null; tool: string | null; report?: SigningReport } = input.signing;
+        if (input.signingReport) {
+          const rep = input.signingReport;
+          const wrong = reportBindingProblems(rep, { fileName: input.fileName, sizeBytes: input.sizeBytes, sha256: input.sha256 });
+          if (wrong.length) problems.push(`The signing report does not describe this file: ${wrong.join("; ")}.`);
+          const status = reportedStatus(rep);
+          if (input.signing.status !== "not-checked" && input.signing.status !== status) problems.push(`signing.status (${input.signing.status}) contradicts the signing report (${status}).`);
+          signing = { status, evidence: input.signing.evidence ?? `${rep.signature.status}${rep.signature.signer ? ` by ${rep.signature.signer.commonName}` : ""}; notarization ${rep.notarization.status}`, tool: `${rep.tool.name}${rep.tool.version ? ` ${rep.tool.version}` : ""}`, report: rep };
+        }
         if (problems.length) throw new HttpError(400, "artifact_refused", problems.join(" "));
         const id = `art-${randomBytes(8).toString("hex")}`;
         try {
@@ -1387,10 +1638,10 @@ export function createPublishing(deps: PublishingDeps) {
             db.prepare(`INSERT INTO pub_artifacts (id, release_id, file_name, platform, format, architectures, minimum_os, size_bytes, declared_sha256, status,
                         content_type, signing_reported, package, created_at, declared_kind, provenance) VALUES (?,?,?,?,?,?,?,?,?, 'awaiting-upload', ?, ?, ?, ?, ?, ?)`)
               .run(id, r.id, input.fileName, input.platform, input.format, JSON.stringify(input.architectures), input.minimumOs, input.sizeBytes, input.sha256,
-                   CONTENT_TYPES[input.format], JSON.stringify({ ...input.signing, reportedBy: actor.via }), input.package ? JSON.stringify(input.package) : null, now(), input.kind,
+                   CONTENT_TYPES[input.format], JSON.stringify({ ...signing, reportedBy: actor.via }), input.package ? JSON.stringify(input.package) : null, now(), input.kind,
                    JSON.stringify(provenance));
             db.prepare("INSERT INTO pub_uploads (artifact_id, received_bytes, staging_key, attempts, updated_at) VALUES (?, 0, ?, 0, ?)").run(id, `.uploads/${id}.part`, now());
-            audit(actor.sub, "artifact.declared", r.id, id, { fileName: input.fileName, platform: input.platform, format: input.format, kind: input.kind, sizeBytes: input.sizeBytes, declaredSha256: input.sha256, signing: input.signing, provenance, replaces: input.replaces });
+            audit(actor.sub, "artifact.declared", r.id, id, { fileName: input.fileName, platform: input.platform, format: input.format, kind: input.kind, sizeBytes: input.sizeBytes, declaredSha256: input.sha256, signing: { status: signing.status, tool: signing.tool, signer: signing.report?.signature.signer ?? null }, provenance, replaces: input.replaces, source: uploadSourceOf(actor) });
           });
         } catch (e) {
           if (String((e as Error).message).includes("UNIQUE")) throw new HttpError(409, "file_exists", `${input.fileName} is already part of this release. A replacement needs a new file name.`);
@@ -1400,10 +1651,14 @@ export function createPublishing(deps: PublishingDeps) {
       }
       if (action === "/submit" && m === "POST") {
         await requirePermission(actor, "publish", r.product_id);
-        expectRevision(req, r);
         // An imported release has no human creator: its submission is the accountable step, so it happens in the
         // browser, signed in, by a person (never by a desktop or CI token).
         if (r.imported_from && actor.via !== "web") throw new HttpError(403, "manual_submission_required", "An imported release is submitted by a person in HCG Store, not from an app.");
+        // Idempotent: the same person submitting again the same files (a lost response) gets the submitted release back.
+        if (r.status === "submitted" && submitterOf(r.id) === actor.sub && submittedDigest(r.id) === artifactSetDigest(db, r.id)) {
+          return send(json(res, 200, { ...releaseView(r), reused: true }));
+        }
+        expectRevision(req, r);
         if (r.status !== "draft") throw new HttpError(409, "not_draft", "Only a draft can be submitted.");
         const arts = artifactsOf(r.id);
         if (!arts.some((a) => a.status === "verified")) throw new HttpError(409, "no_files", "Upload and verify at least one file first.");
@@ -1419,7 +1674,7 @@ export function createPublishing(deps: PublishingDeps) {
         }
         transaction(db, () => {
           db.prepare("UPDATE pub_releases SET status = 'submitted', submitted_at = ?, updated_at = ? WHERE id = ?").run(now(), now(), r.id);
-          audit(actor.sub, "release.submitted", r.id, null, { via: actor.via, files: arts.filter((a) => a.status === "verified").map((a) => ({ id: a.id, sha256: a.sha256 })) });
+          audit(actor.sub, "release.submitted", r.id, null, { via: actor.via, source: uploadSourceOf(actor), filesDigest: artifactSetDigest(db, r.id), files: arts.filter((a) => a.status === "verified").map((a) => ({ id: a.id, sha256: a.sha256 })) });
         });
         return send(json(res, 200, releaseView(release(r.id)!)));
       }
@@ -1436,7 +1691,11 @@ export function createPublishing(deps: PublishingDeps) {
         expectRevision(req, r);
         // `current`: the approver also makes this the product's current release in the public catalogue (generated
         // from these records by `npm run releases:sync`; never inferred from the newest version).
-        const parsed = z.strictObject({ eligibility: z.enum(["private", "internal-testing", "public"]), confirm: z.string(), current: z.boolean().optional() }).parse(await readJson(req));
+        // filesDigest (optional, sent by the website): the digest of the files the approver reviewed. The approval is
+        // recorded with the digest of the exact files it covers either way, and publication refuses other bytes.
+        const parsed = z.strictObject({ eligibility: z.enum(["private", "internal-testing", "public"]), confirm: z.string(), current: z.boolean().optional(), filesDigest: z.string().regex(hex64).optional() }).parse(await readJson(req));
+        const digestNow = artifactSetDigest(db, r.id);
+        if (parsed.filesDigest && parsed.filesDigest !== digestNow) throw new HttpError(409, "files_changed", "The release's files changed since you reviewed them. Reload and review them again.");
         // Not given: what the submitter asked for (Distribution Studio "make current"), for a public approval only.
         const asked = r.publication_request ? (JSON.parse(r.publication_request) as { makeCurrent?: boolean }) : null;
         const body = { ...parsed, current: parsed.current ?? (parsed.eligibility === "public" && asked?.makeCurrent === true) };
@@ -1458,7 +1717,7 @@ export function createPublishing(deps: PublishingDeps) {
           db.prepare("UPDATE pub_releases SET status = 'approved', approved_eligibility = ?, approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ?").run(body.eligibility, actor.sub, now(), now(), r.id);
           const ex = body.eligibility === "public" ? activeException(db, r.id, actor.sub) : null;
           const sameParty = isSameParty(r, actor.sub);
-          audit(actor.sub, "release.approved", r.id, null, { eligibility: body.eligibility, current: body.current, ...(sameParty && ex ? { governance: { exceptionId: ex.id, kind: ex.kind, artifactDigest: ex.artifactDigest, independentReview: false } } : {}) });
+          audit(actor.sub, "release.approved", r.id, null, { eligibility: body.eligibility, current: body.current, filesDigest: digestNow, files: artifactsOf(r.id).filter((a) => a.status === "verified").map((a) => ({ id: a.id, sha256: a.sha256 })), ...(sameParty && ex ? { governance: { exceptionId: ex.id, kind: ex.kind, artifactDigest: ex.artifactDigest, independentReview: false } } : {}) });
         });
         return send(json(res, 200, releaseView(release(r.id)!)));
       }
@@ -1490,8 +1749,15 @@ export function createPublishing(deps: PublishingDeps) {
           transaction(db, () => audit(actor.sub, "release.publication-refused", r.id, null, { reason: "checksum-mismatch", files: bad }));
           throw new HttpError(409, "checksum_mismatch", `Publication refused: ${bad.map((b) => b.fileName).join(", ")} no longer match their recorded SHA-256. Nothing was changed; the previous release stays current.`);
         }
-        if (!targetsOf(db, r).length) throw new HttpError(409, "no_customer_files", "This release has no file customers can receive (e.g. only an AAB).");
         const approval = db.prepare("SELECT detail FROM pub_audit WHERE action = 'release.approved' AND release_id = ? ORDER BY seq DESC LIMIT 1").get(r.id) as { detail: string } | undefined;
+        // The approval covers the exact files it was given (their digest is recorded with it): other bytes are never
+        // published under it. (Changing a file already returns the release to draft; this holds even if that failed.)
+        const approvedDigest = approval ? (JSON.parse(approval.detail) as { filesDigest?: string }).filesDigest : undefined;
+        if (approvedDigest !== undefined && approvedDigest !== artifactSetDigest(db, r.id)) {
+          transaction(db, () => audit(actor.sub, "release.publication-refused", r.id, null, { reason: "approval-covers-other-files", approvedDigest, currentDigest: artifactSetDigest(db, r.id) }));
+          throw new HttpError(409, "approval_stale", "Publication refused: the approval covers different files than the release has now. It must be submitted and approved again. Nothing was changed.");
+        }
+        if (!targetsOf(db, r).length) throw new HttpError(409, "no_customer_files", "This release has no file customers can receive (e.g. only an AAB).");
         const current = body.current ?? (approval ? (JSON.parse(approval.detail) as { current?: boolean }).current === true : false);
         const supersede = body.supersedePrevious ?? body.supersede ?? r.supersede_on_publish === 1;
         let sw: SwitchResult = { switched: [], kept: [], superseded: [] };
@@ -1655,7 +1921,33 @@ export function createPublishing(deps: PublishingDeps) {
         const up = db.prepare("SELECT received_bytes FROM pub_uploads WHERE artifact_id = ?").get(a.id) as { received_bytes: number };
         return send(json(res, 200, { received: up.received_bytes, ...uploadUrl(a.id, actor.sub) }));
       }
-      if (action === "/complete" && m === "POST") { await complete(actor, a, res); return true; }
+      if (action === "/complete" && m === "POST") {
+        // Idempotent: completing a file HCG Store already verified (or rejected) answers with that outcome again.
+        if (a.status === "verified") return send(json(res, 200, { artifact: artifactView(a), reused: true }));
+        if (a.status === "rejected") {
+          const v = a.validation ? (JSON.parse(a.validation) as { problems?: string[] }) : null;
+          return send(json(res, 422, { error: "artifact_rejected", message: (v?.problems ?? ["HCG Store rejected this file."]).join(" "), artifact: artifactView(a), reused: true }));
+        }
+        await complete(actor, a, res);
+        return true;
+      }
+      if (action === "/signing-report" && m === "POST") {
+        // HCG Signing Report v1 for a file HCG Store already verified, while the release is a draft: it must describe
+        // exactly the stored bytes (SHA-256, size, name). It changes what reviewers see and the reported signing
+        // status, so it is accepted only before submission; a different file needs its own report.
+        if (r.status !== "draft") throw new HttpError(409, "not_draft", "A signing report can be attached only while the release is a draft.");
+        if (a.status !== "verified" || !a.sha256) throw new HttpError(409, "not_verified", "Attach a signing report after HCG Store has verified the file.");
+        const rep = SigningReport.parse(await readJson(req));
+        const wrong = reportBindingProblems(rep, { fileName: a.file_name, sizeBytes: a.size_bytes, sha256: a.sha256 });
+        if (wrong.length) throw new HttpError(422, "signing_report_mismatch", `The signing report does not describe this file: ${wrong.join("; ")}.`);
+        const signing = { status: reportedStatus(rep), evidence: `${rep.signature.status}${rep.signature.signer ? ` by ${rep.signature.signer.commonName}` : ""}; notarization ${rep.notarization.status}`, tool: `${rep.tool.name}${rep.tool.version ? ` ${rep.tool.version}` : ""}`, report: rep, reportedBy: actor.via };
+        transaction(db, () => {
+          db.prepare("UPDATE pub_artifacts SET signing_reported = ? WHERE id = ?").run(JSON.stringify(signing), a.id);
+          db.prepare("UPDATE pub_releases SET updated_at = ? WHERE id = ?").run(now(), r.id);
+          audit(actor.sub, "artifact.signing-report-attached", r.id, a.id, { sha256: a.sha256, status: signing.status, signer: rep.signature.signer, notarization: rep.notarization.status, tool: rep.tool, engine: rep.engine, source: uploadSourceOf(actor) });
+        });
+        return send(json(res, 200, { artifact: artifactView(artifact(a.id)!) }));
+      }
       if (action === "/passport" && m === "POST") {
         // Build evidence for a file already verified in a DRAFT: an HCG Release Passport v1 that describes exactly these
         // bytes (name, size, SHA-256 and SHA-512 of the stored file). It never changes the file; it changes what reviewers

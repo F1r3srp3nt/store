@@ -11,6 +11,17 @@ import { signTestEvent } from "../src/payments";
 import type { TestLedgerAuthority } from "../src/entitlements";
 import { buy, enableSileoProvider, FILES, FIXTURE_REPO, sha, startHarness, type Client, type Harness } from "./harness";
 
+/** A complete download is recorded when the server finishes the response (just after the client has the last byte). */
+async function completionRecorded(db: { prepare: (s: string) => { get: () => unknown } }) {
+  for (let i = 0; i < 200; i++) {
+    const row = db.prepare("SELECT completed_at FROM repo_download_grants ORDER BY rowid DESC LIMIT 1").get() as { completed_at: number | null } | undefined;
+    if (row?.completed_at != null) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("The completed download was never recorded.");
+}
+
+
 const ALICE = { sub: "user-alice", email: "alice@example.test", name: "Alice" };
 const BOB = { sub: "user-bob", email: "bob@example.test", name: "Bob" };
 const ADMIN = { sub: "user-admin", email: "admin@example.test", role: "admin" };
@@ -336,6 +347,7 @@ describe("8. no public artifact URL bypasses the gate", () => {
     const first = await fetch(url);
     expect(first.status).toBe(200);
     await first.arrayBuffer();
+    await completionRecorded(h.db);
     // Used up once the whole file was received: replaying the same URL is refused.
     expect((await fetch(url)).status).toBe(403);
     // Tampering finds nothing.

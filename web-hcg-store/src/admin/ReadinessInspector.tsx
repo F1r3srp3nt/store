@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { StoreApiError } from "../account/api";
 import { adminApi, type AdminRelease, type Gate, type Readiness } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
+import { RetryNotice } from "./RetryNotice";
 
 /**
  * Release Readiness Inspector: what HCG Store says about this release for the signed-in person, from the same rules the
@@ -28,7 +29,7 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
   const [open, setOpen] = useState<StepId | null>(null);
   const load = useCallback(() => adminApi.readiness(release.id).then((x) => { setRd(x); setError(null); }).catch((e) => setError(errorText(e))), [release.id]);
   useEffect(() => { void load(); }, [load, release.revision]);
-  if (error) return <p className="notice" role="alert">Readiness could not be loaded: {error}</p>;
+  if (error) return <RetryNotice message={`Readiness could not be loaded: ${error}`} onRetry={() => void load()} />;
   if (!rd) return <p className="muted">Checking readiness…</p>;
 
   const done = (m: string) => { setOpen(null); void load(); onChanged(m); };
@@ -58,7 +59,13 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
             : rd.governance.sameParty ? "Public approval needs another person or a founder exception." : "Independent review."}
           {rd.governance.founderConfirmedByHcg !== null && <> HCG {rd.governance.founderConfirmedByHcg ? "confirms" : "does not confirm"} the Founder policy for your account.</>}
         </dd></div>
+        {rd.governance.approval && (
+          <div><dt>Approval covers</dt><dd className={rd.governance.approval.matchesCurrent === false ? "cc-no" : undefined} data-testid="approval-binding">
+            {rd.governance.approval.matchesCurrent === false ? "Different files than the release has now: submit and approve again." : rd.governance.approval.matchesCurrent ? "Exactly the current files (by SHA-256)." : "Recorded before approvals were bound to file hashes."}
+          </dd></div>
+        )}
       </dl>
+      {release.parties && <PartiesView parties={release.parties} />}
 
       <ol className="cc-steps">
         {steps.filter(relevant).map((s) => {
@@ -129,7 +136,8 @@ function StepForm({ step, release: r, rd, onDone, onCancel }: { step: StepId; re
       if (step === "edit") { await adminApi.updateRelease(r.id, r.revision, { releaseNotes: lines(notes), knownLimitations: lines(limits), requestedEligibility: eligibility }); onDone("Release details saved."); }
       else if (step === "submit") { await adminApi.submit(r.id, r.revision); onDone("Submitted for review. Nothing is approved or published."); }
       else if (step === "founderException") { const x = await adminApi.founderException(r.id, r.revision, { confirm, reason, filesDigest: rd.governance.filesDigest ?? "" }); onDone(`Founder exception ${x.exception.id} recorded for these exact files. It is not an independent review.`); }
-      else if (step === "approve") { await adminApi.approve(r.id, r.revision, { eligibility, confirm, current: false }); onDone(`Approved for ${eligibility}. Nothing is published yet.`); }
+      // The approval covers exactly the files this page showed (their digest); if they changed meanwhile, HCG Store refuses.
+      else if (step === "approve") { await adminApi.approve(r.id, r.revision, { eligibility, confirm, current: false, ...(rd.governance.filesDigest ? { filesDigest: rd.governance.filesDigest } : {}) }); onDone(`Approved for ${eligibility}. Nothing is published yet.`); }
       else if (step === "publish") {
         const x = await adminApi.publish(r.id, r.revision, { confirm, supersedePrevious: supersede });
         const s = x.switch;
@@ -184,5 +192,32 @@ function StepForm({ step, release: r, rd, onDone, onCancel }: { step: StepId; re
         <button type="button" className="button button--ghost button--small" onClick={onCancel}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Who is who, kept apart: the registered owner of the product, the HCG accounts and app that published the release, and
+ * the signer of each file (the certificate, as the signing tool reported it). A signer that differs from the owner is
+ * shown as it is.
+ */
+export function PartiesView({ parties }: { parties: NonNullable<AdminRelease["parties"]> }) {
+  const acct = (x: string | null) => (x ? (x.startsWith("import:") ? x : `account …${x.slice(-6)}`) : "—");
+  return (
+    <dl className="cc-readiness__grid cc-parties" aria-label="Owner, publisher and signers" data-testid="parties">
+      <div><dt>Registered owner</dt><dd>{parties.owner.name}</dd></div>
+      <div><dt>Publisher</dt><dd>
+        Created by {acct(parties.publisher.createdBy)}{parties.publisher.submittedBy ? `, submitted by ${acct(parties.publisher.submittedBy)}` : ""}
+        {parties.publisher.publishedBy ? `, published by ${acct(parties.publisher.publishedBy)}` : ""}{parties.publisher.app ? ` · via ${parties.publisher.app.name}` : ""}
+      </dd></div>
+      <div><dt>Signed by</dt><dd>
+        {parties.signers.length === 0 ? "No files yet." : (
+          <ul className="cc-signers">{parties.signers.map((x) => (
+            <li key={x.artifactId}>{x.fileName}: {x.signer
+              ? <>{x.signer.commonName}{x.signer.teamId ? ` (Team ID ${x.signer.teamId})` : ""} <span className="muted">reported by {x.signer.reportedBy}</span></>
+              : <span className="muted">no signing report</span>}</li>
+          ))}</ul>
+        )}
+      </dd></div>
+    </dl>
   );
 }

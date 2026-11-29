@@ -7,6 +7,28 @@ Nothing here needs GitHub Actions.
 
 ![Upload operations](screenshots/control-center/02-upload-operations.webp)
 
+## 0. Entry points
+
+For an account HCG grants an HCG Store publishing or administration permission (`store.publish`,
+`store.release.approve` or `store.release.publish` on `hcg.store`), the Control Center has these entry points:
+
+- **Header:** a **Control Center** button in the persistent desktop header.
+- **Account menu:** the menu in the header (My Library, Account & Connections, Control Center, Sign out).
+- **Mobile menu:** a **Control Center** tile in the menu sheet.
+- **Account & Connections:** a **Publishing** card near the top, with shortcuts to Upload application, Drafts
+  (`?tab=upload&op=continue`), Releases and Products, and the products the account can manage.
+
+How the entry points behave:
+
+- They depend only on `GET /api/v1/publishing/me`, which HCG Store asks once per sign-in, with a 10-second limit and a
+  retry. They never wait for the catalogue.
+- Ordinary accounts see none of them. A failed permission check shows a retry instead of guessing.
+- Product, draft and release lists load with the same time limit and show an error with **Try again** instead of
+  loading forever.
+- They are presentation only: every request is authorised again on the server (§1).
+
+![Account publishing card](screenshots/control-center/23-account-publishing-card.webp)
+
 ## 1. Who may do what (server-side, on every request)
 
 HCG Store keeps no roles and no permission table. On every request it asks HCG's entitlement authority

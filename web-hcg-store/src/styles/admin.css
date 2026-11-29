@@ -183,3 +183,5 @@ html[data-theme="frost"] .cc-no { color: #b42318; }
 .publishing-shortcut__label { font-weight: 600; }
 .publishing-shortcut__detail { font-size: 13px; color: var(--muted); }
 .publishing-card__products p { margin: 0; }
+.cc-parties { margin-top: 10px; }
+.cc-signers { margin: 0; padding-left: 18px; }
