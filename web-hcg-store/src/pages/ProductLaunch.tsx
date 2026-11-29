@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAccount } from "../account/account-context";
 import { downloadUrl, storeApi, type AccessFile, type AccessFileDetails, type EditionAccess } from "../account/api";
 import { useAdminMe } from "../admin/useAdminMe";
-import { IconArrowRight, IconCheck, IconClose, IconCopy, IconDownload, IconExternal, IconInfo, IconShield } from "../components/Icons";
+import { IconArrowRight, IconCheck, IconCopy, IconDownload, IconExternal, IconInfo, IconShield } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
 import { ProductMark } from "../components/ProductArt";
+import { Lightbox } from "../components/Lightbox";
 import type { Catalogue } from "../domain/catalogue";
 import { currentRelease, listedProducts } from "../domain/model";
 import type { Media, Product } from "../domain/schema";
@@ -355,7 +356,7 @@ function SectionHead({ eyebrow, id, title, children }: { eyebrow: string; id: st
 
 function LaunchIcon({ product, small }: { product: Product; small?: boolean }) {
   const icon = product.artwork.icon;
-  if (!icon) return <ProductMark product={product} size={small ? "sm" : "lg"} />;
+  if (!icon || icon.crop) return <ProductMark product={product} size={small ? "sm" : "lg"} />;
   const srcs = [...icon.variants, { src: icon.src, width: icon.width }].sort((a, b) => a.width - b.width);
   const set = (ext: string) => srcs.map((v) => `${assetUrl(ext === "avif" ? v.src.replace(/\.webp$/, ".avif") : v.src)} ${v.width}w`).join(", ");
   const sizes = small ? "28px" : "(max-width: 600px) 72px, 104px";
@@ -565,37 +566,6 @@ function useStickyVisible(hero: React.RefObject<HTMLElement | null>, bottom: Rea
     return () => io.disconnect();
   }, [hero, bottom]);
   return heroGone && !bottomIn;
-}
-
-function Lightbox({ items, index, onIndex, onClose }: { items: Media[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const m = items[index]!;
-  const go = useCallback((d: number) => onIndex((index + d + items.length) % items.length), [index, items.length, onIndex]);
-  useEffect(() => {
-    const dlg = ref.current;
-    if (dlg && !dlg.open) dlg.showModal?.();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") go(1);
-      if (e.key === "ArrowLeft") go(-1);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [go]);
-  return (
-    <dialog ref={ref} className="launch-lightbox" aria-label="Screenshot viewer" onClose={onClose} onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <figure>
-        <img src={assetUrl(m.src)} width={m.width} height={m.height} alt={m.alt} />
-        <figcaption>
-          <span>{index + 1} / {items.length}</span> {m.caption}
-        </figcaption>
-      </figure>
-      <div className="launch-lightbox__controls">
-        <button type="button" className="button button--ghost" onClick={() => go(-1)} aria-label="Previous screenshot">←</button>
-        <button type="button" className="button button--ghost" onClick={() => go(1)} aria-label="Next screenshot">→</button>
-        <button type="button" className="button button--ghost" onClick={onClose} aria-label="Close viewer"><IconClose /></button>
-      </div>
-    </dialog>
-  );
 }
 
 function FeatureIcon({ name }: { name: string }) {

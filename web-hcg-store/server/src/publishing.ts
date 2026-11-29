@@ -2229,7 +2229,8 @@ export function createPublishing(deps: PublishingDeps) {
   }
 
   // The same identity, CSRF and HCG permission checks for HCG Store's other administration areas (commerce-admin.ts).
-  const admin = { actorOf, assertCsrf, permitted, centralFounder };
+  /** Shared with other Control Center modules (commerce, product pages): one identity, one permission check, one audit chain. */
+  const admin = { actorOf, assertCsrf, permitted, centralFounder, rateLimit, productInfo, audit, release, uploadSourceOf };
   return { route, publishedFor, freePublicFor, freeWindowFor, currentPublishedFor, publishedById, publishedMeta, auditIntact, importRelease, allowedFormats: ALLOWED, admin };
 }
 

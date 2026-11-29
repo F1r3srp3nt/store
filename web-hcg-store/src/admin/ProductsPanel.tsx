@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { StoreApiError } from "../account/api";
 import { usePublishingProducts } from "./usePublishingProducts";
 import { RetryNotice } from "./RetryNotice";
+import { PUBLISHING_TIMEOUT_MS, withTimeout } from "./bounded";
 import { adminApi, type DraftMetadata, type Me, type ProductDetail } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
 
@@ -14,26 +15,38 @@ const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
  * platforms, editions and the current release of every distribution target. Store draft products are edited here,
  * with revisions so two clients never overwrite each other.
  */
-export function ProductsPanel({ me, productId, onSelect, onUpload, onReleases }: {
-  me: Me; productId: string | null; onSelect: (p: string | null) => void; onUpload: (p: string) => void; onReleases: (p: string) => void;
+export function ProductsPanel({ me, productId, onSelect, onUpload, onReleases, onEditPage }: {
+  me: Me; productId: string | null; onSelect: (p: string | null) => void; onUpload: (p: string) => void; onReleases: (p: string) => void; onEditPage: (p: string) => void;
 }) {
   const { state, products, retry, reload: load } = usePublishingProducts("review");
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = (products ?? []).filter((p) => !q || p.title.toLowerCase().includes(q) || p.id.includes(q));
   return (
     <div className="cc-products">
       <aside className="panel cc-products__list" aria-label="Products">
         <h2>Products</h2>
+        <label className="cc-field">
+          <span>Search products</span>
+          <input type="search" aria-label="Search products" placeholder="Name or product ID" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
         {state.status === "error" ? <RetryNotice message={state.message} onRetry={retry} /> : products === null ? <p className="muted" role="status">Loading your products…</p> : products.length === 0 ? (
-          <p className="muted">No product is listed for this account.</p>
+          <p className="muted">No product is available to this account yet. Create one with Upload application → Add new product.</p>
+        ) : shown.length === 0 ? (
+          <p className="muted" role="status">No product matches “{query}”.</p>
         ) : (
-          <ul className="cc-list">{products.map((p) => (
-            <li key={p.id}><button type="button" className={`cc-listbtn${p.id === productId ? " is-active" : ""}`} onClick={() => onSelect(p.id)}>
-              <span>{p.title}</span><span className={`badge badge--${p.source === "draft" ? "planned" : "muted"}`}>{p.source === "draft" ? "Draft" : "Listed"}</span>
-            </button></li>
+          <ul className="cc-list">{shown.map((p) => (
+            <li key={p.id} className="cc-list__row">
+              <button type="button" className={`cc-listbtn${p.id === productId ? " is-active" : ""}`} onClick={() => onSelect(p.id)}>
+                <span>{p.title}</span><span className={`badge badge--${p.source === "draft" ? "planned" : "muted"}`}>{p.source === "draft" ? "Draft" : "Listed"}</span>
+              </button>
+              <button type="button" className="button button--ghost button--small" onClick={() => onEditPage(p.id)} aria-label={`Edit product page: ${p.title}`}>Edit page</button>
+            </li>
           ))}</ul>
         )}
       </aside>
       <div className="cc-products__detail">
-        {productId ? <ProductDetailView key={productId} me={me} productId={productId} onUpload={onUpload} onReleases={onReleases} onSaved={() => load()} /> : (
+        {productId ? <ProductDetailView key={productId} me={me} productId={productId} onUpload={onUpload} onReleases={onReleases} onEditPage={onEditPage} onSaved={() => load()} /> : (
           <div className="panel"><h2>Choose a product</h2><p>Select a product to see its platforms, editions and the current release of each platform. New products are created with <b>Upload application → Add new product</b>.</p></div>
         )}
       </div>
@@ -41,12 +54,18 @@ export function ProductsPanel({ me, productId, onSelect, onUpload, onReleases }:
   );
 }
 
-function ProductDetailView({ me, productId, onUpload, onReleases, onSaved }: { me: Me; productId: string; onUpload: (p: string) => void; onReleases: (p: string) => void; onSaved: () => void }) {
+function ProductDetailView({ me, productId, onUpload, onReleases, onEditPage, onSaved }: { me: Me; productId: string; onUpload: (p: string) => void; onReleases: (p: string) => void; onEditPage: (p: string) => void; onSaved: () => void }) {
   const [p, setP] = useState<ProductDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { adminApi.product(productId).then(setP).catch((e) => setError(errorText(e))); }, [productId]);
-  if (error) return <p className="notice" role="alert">{error}</p>;
-  if (!p) return <p className="muted">Loading…</p>;
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    withTimeout(adminApi.product(productId), PUBLISHING_TIMEOUT_MS, "HCG Store did not answer in time while loading this product.").then((x) => live && setP(x)).catch((e) => live && setError(errorText(e)));
+    return () => { live = false; };
+  }, [productId, attempt]);
+  if (error) return <RetryNotice message={error} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!p) return <p className="muted" role="status">Loading the product…</p>;
   return (
     <div className="cc-stack">
       <section className="panel">
@@ -62,7 +81,8 @@ function ProductDetailView({ me, productId, onUpload, onReleases, onSaved }: { m
           <div><dt>Releases</dt><dd>{Object.entries(p.releaseCounts).map(([k, v]) => `${v} ${k}`).join(" · ") || "none"}</dd></div>
         </dl>
         <div className="cc-actions">
-          {me.permissions.submit && <button type="button" className="button button--primary button--small" onClick={() => onUpload(p.id)}>Add new update</button>}
+          <button type="button" className="button button--primary button--small" onClick={() => onEditPage(p.id)} data-testid="edit-product-page">Edit product page</button>
+          {me.permissions.submit && <button type="button" className="button button--ghost button--small" onClick={() => onUpload(p.id)}>Add new update</button>}
           <button type="button" className="button button--ghost button--small" onClick={() => onReleases(p.id)}>Manage versions</button>
           {p.slug && <Link className="button button--ghost button--small" to={`/apps/${p.slug}`}>Open product page</Link>}
         </div>

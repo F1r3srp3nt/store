@@ -139,11 +139,22 @@ export const ArtworkImageSchema = z.strictObject({
    * AVIF load it; the WebP files remain the fallback.
    */
   avif: z.boolean().default(false),
+  /**
+   * The visible part of the image (0–1, the image's own coordinates), set in the Control Center's product page editor.
+   * Its pixel aspect ratio is the slot's, so the image is shown cropped, never stretched. null: the whole image.
+   */
+  crop: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().gt(0).max(1), h: z.number().gt(0).max(1) }).nullable().default(null),
 });
 
 export const ProductArtworkSchema = z.strictObject({
   icon: ArtworkImageSchema.nullable().default(null),
   cover: ArtworkImageSchema.nullable().default(null),
+  /**
+   * The product page's hero banner. heroMode "cover" (default): the cover is the banner; "custom": `hero`;
+   * "none": no banner. Set by HCG Store product pages (published revisions), not in the catalogue file.
+   */
+  hero: ArtworkImageSchema.nullable().default(null),
+  heroMode: z.enum(["cover", "custom", "none"]).default("cover"),
   /** Accent used for the product's branded fallback and highlights (restrained). */
   accent: z.enum(["cyan", "violet", "silver", "mint", "amber", "crimson"]).default("cyan"),
   /**
@@ -215,7 +226,7 @@ export const ProductSchema = z.strictObject({
   plannedFeatures: z.array(text).default([]),
   /** Requirements as declared by the build configuration (OS versions, jailbreak layout, …). */
   requirements: z.array(text).default([]),
-  artwork: ProductArtworkSchema.default({ icon: null, cover: null, accent: "cyan", atmosphere: "default", iconStyle: "app" }),
+  artwork: ProductArtworkSchema.default({ icon: null, cover: null, hero: null, heroMode: "cover", accent: "cyan", atmosphere: "default", iconStyle: "app" }),
   /** Curated storefront collections. Content decision, kept here rather than in components. */
   collections: z.array(z.enum(["featured", "jailbreak", "developer-tools"])).default([]),
   /**

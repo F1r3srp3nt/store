@@ -4,7 +4,7 @@ import { runtimeConfig } from "../config/runtime";
 import { assetUrl } from "../lib/format";
 import { useAccount } from "../account/account-context";
 import { signInUrl } from "../account/api";
-import { useCatalogueState } from "../app/catalogue-context";
+import { pagePreviewProduct, useCatalogueState } from "../app/catalogue-context";
 import type { Catalogue } from "../domain/catalogue";
 import { listedProducts } from "../domain/model";
 import { CATEGORIES, PLATFORMS, PLATFORM_IDS, type CategoryId } from "../domain/taxonomy";
@@ -143,6 +143,11 @@ function Shell() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
+      {pagePreviewProduct() && (
+        <div className="fixture-banner preview-banner" role="note" data-testid="page-preview-banner">
+          <strong>Draft preview.</strong> This is the unpublished product page draft. Visitors still see the published page.
+        </div>
+      )}
       {deployment.fixtureMode && (
         <div className="fixture-banner" role="note">
           <strong>Test fixture data.</strong> The products and releases shown in this build are not real HCG software.

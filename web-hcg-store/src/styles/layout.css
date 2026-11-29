@@ -842,3 +842,4 @@ html[data-theme="frost"] .site-footer__slogan {
   justify-content: space-between;
   gap: 10px 16px;
 }
+.preview-banner { background: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.25), rgb(var(--accent-rgb) / 0.12)); }

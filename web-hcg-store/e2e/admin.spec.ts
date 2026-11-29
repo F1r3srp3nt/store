@@ -211,7 +211,7 @@ test("a second person approves and publishes in the browser; a Windows update su
 
   // Products: the current release of each platform.
   await reviewer.getByRole("tab", { name: "Products" }).click();
-  await reviewer.getByRole("button", { name: /Fixture Quasar Shell/ }).click();
+  await reviewer.getByRole("button", { name: /^Fixture Quasar Shell/ }).click();
   await expect(reviewer.getByRole("cell", { name: "1.1.0 build 110" })).toBeVisible();
   await shot(reviewer, "06-product-manager");
 
