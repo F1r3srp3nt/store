@@ -106,10 +106,13 @@ describe("database backups", () => {
     db.prepare("INSERT INTO auth_events (at, type) VALUES (1, 'server_started')").run();
     let t = Date.parse("2026-11-16T00:00:00Z");
     for (let i = 0; i < 4; i++) backupDatabase(db, join(dir, "b"), 3, (t += 86_400_000));
-    const files = readdirSync(join(dir, "b")).sort();
-    expect(files).toEqual(["hcg-store-20261118T000000Z.sqlite", "hcg-store-20261119T000000Z.sqlite", "hcg-store-20261120T000000Z.sqlite"]);
-    expect(statSync(join(dir, "b", files[2]!)).mode & 0o777).toBe(0o600);
-    const copy = new DatabaseSync(join(dir, "b", files[2]!), { readOnly: true });
+    // One set per backup (database + files + manifest; see backup.test.ts), the newest 3 kept.
+    const sets = readdirSync(join(dir, "b")).sort();
+    expect(sets).toEqual(["hcg-store-20261118T000000Z", "hcg-store-20261119T000000Z", "hcg-store-20261120T000000Z"]);
+    const latest = join(dir, "b", sets[2]!, "database.sqlite");
+    expect(statSync(latest).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, "b", sets[2]!)).mode & 0o777).toBe(0o700);
+    const copy = new DatabaseSync(latest, { readOnly: true });
     expect(copy.prepare("SELECT type FROM auth_events").all()).toEqual([{ type: "server_started" }]);
     copy.close();
   });

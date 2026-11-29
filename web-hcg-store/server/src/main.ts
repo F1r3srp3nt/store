@@ -3,7 +3,7 @@
  * environment; see .env.server.example and docs/ACCESS.md.
  */
 import { createStoreApp, listen } from "./app";
-import { backupDatabase } from "./backup";
+import { backupStore } from "./backup";
 import { ConfigError, parseStoreConfig } from "./config";
 import { openDatabase, recordAuthEvent } from "./db";
 import { HcgEcosystemAuthority, NoAuthority, TestLedgerAuthority, type EntitlementAuthority } from "./entitlements";
@@ -31,10 +31,13 @@ function start() {
     const backup = cfg.backup;
     const run = () => {
       try {
-        const r = backupDatabase(db, backup.dir, backup.keep, now());
-        console.log(`Database backup written (${r.file.split("/").pop()}); ${r.removed.length} older copies removed.`);
+        // Database AND private files (release files, product page images) as one consistent set.
+        const r = backupStore(db, { dir: backup.dir, keep: backup.keep, now: now(), filesRoot: cfg.artifactStorageDir || null });
+        const m = r.manifest;
+        console.log(`Backup written (${r.path.split("/").pop()}): database + ${m.files.length} file(s) (${m.stats.linked} linked, ${m.stats.copied} copied, ${m.stats.hashed} hashed); ${r.removed.length} older set(s) removed.`);
+        if (!m.complete) console.error(`Backup INCOMPLETE: ${m.missing.length} file(s) the database refers to are missing from storage: ${m.missing.map((x) => x.key).join(", ")}`);
       } catch (e) {
-        console.error(`Database backup FAILED: ${(e as Error).message}`);
+        console.error(`Backup FAILED: ${(e as Error).message}`);
       }
     };
     setTimeout(run, 60_000).unref();
