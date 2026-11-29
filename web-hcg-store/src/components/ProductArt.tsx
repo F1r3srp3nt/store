@@ -60,6 +60,7 @@ function ArtImg({
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
+  if (art.crop) return <CroppedImg art={art} className={className} priority={priority} decorative={decorative} />;
   const img = (
     <img
       className={className}
@@ -81,6 +82,34 @@ function ArtImg({
       <source type="image/avif" srcSet={srcSet(art, ".avif")} sizes={art.variants.length ? sizes : undefined} />
       {img}
     </picture>
+  );
+}
+
+/** The displayed aspect ratio of artwork: its crop's (set in the Control Center), or the whole image's. */
+export function artAspect(art: ArtworkImage): number {
+  return art.crop ? (art.crop.w * art.width) / (art.crop.h * art.height) : art.width / art.height;
+}
+
+/**
+ * Artwork shown through its crop rectangle: the image keeps its own proportions and is positioned and scaled inside a
+ * box of the crop's aspect ratio, so nothing is ever stretched. The crop's aspect ratio is the slot's (enforced when it
+ * is set in the Control Center).
+ */
+export function CroppedImg({ art, className, priority = false, decorative = false }: { art: ArtworkImage; className: string; priority?: boolean; decorative?: boolean }) {
+  const c = art.crop!;
+  return (
+    <span className={`${className} art-crop`} style={{ aspectRatio: String(artAspect(art)) }} role={decorative ? undefined : "img"} aria-label={decorative ? undefined : art.alt}>
+      <img
+        className="art-crop__img"
+        src={assetUrl(art.src)}
+        width={art.width}
+        height={art.height}
+        alt=""
+        loading={priority ? "eager" : "lazy"}
+        decoding={priority ? "auto" : "async"}
+        style={{ width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` }}
+      />
+    </span>
   );
 }
 
@@ -124,7 +153,7 @@ export function ProductCover({ product, sizes, eager = false, showLabel = true }
 
   if (cover) {
     return (
-      <div className="product-cover product-cover--art" style={{ ...style, aspectRatio: `${cover.width} / ${cover.height}` }}>
+      <div className="product-cover product-cover--art" style={{ ...style, aspectRatio: String(artAspect(cover)) }}>
         <ArtImg art={cover} sizes={sizes} priority={eager} className="product-cover__img" decorative />
         {showLabel && cover.kind === "concept" && <span className="art-label">Illustration</span>}
       </div>
@@ -152,10 +181,12 @@ export function ProductCover({ product, sizes, eager = false, showLabel = true }
  * shown whole at its natural 3:1 ratio. Decorative, because it repeats the heading below it.
  */
 export function ProductBanner({ product }: { product: Product }) {
-  const cover = product.artwork.cover;
+  const { heroMode, hero } = product.artwork;
+  // The hero banner set in the Control Center; otherwise the cover; or none at all when the page says so.
+  const cover = heroMode === "none" ? null : heroMode === "custom" && hero ? hero : product.artwork.cover;
   if (!cover) return null;
   return (
-    <div className="product-banner" style={{ aspectRatio: `${cover.width} / ${cover.height}` }}>
+    <div className="product-banner" style={{ aspectRatio: String(artAspect(cover)) }}>
       <ArtImg art={cover} sizes="(max-width: 1240px) calc(100vw - 32px), 1180px" priority decorative className="product-banner__img" />
       {cover.kind === "concept" && <span className="art-label">Illustration</span>}
     </div>

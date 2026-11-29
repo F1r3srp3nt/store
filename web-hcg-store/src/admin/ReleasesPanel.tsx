@@ -26,7 +26,7 @@ const OP_TEXT: Record<Op, { title: string; needsVersion: boolean; needsReason: b
   withdraw: { title: "Withdraw", needsVersion: false, needsReason: true, help: "Stops delivery and ends the release's review track (kept on record)." },
 };
 
-export function ReleasesPanel({ me, productId, initialState, onProduct }: { me: Me; productId: string | null; initialState?: string | null; onProduct: (p: string | null) => void }) {
+export function ReleasesPanel({ me, productId, initialState, onProduct, onEditPage }: { me: Me; productId: string | null; initialState?: string | null; onProduct: (p: string | null) => void; onEditPage?: (p: string) => void }) {
   const [list, setList] = useState<AdminRelease[] | null>(null);
   const [auditIntact, setAuditIntact] = useState(true);
   const [archived, setArchived] = useState(false);
@@ -80,7 +80,10 @@ export function ReleasesPanel({ me, productId, initialState, onProduct }: { me: 
       </div>
       {list === null ? (error ? null : <p className="muted" role="status">Loading releases…</p>) : groups.length === 0 ? <div className="panel"><p>No releases to show.</p></div> : groups.map(([pid, rs]) => (
         <section key={pid} className="panel" aria-label={`${rs[0]!.productTitle} releases`}>
-          <h2>{rs[0]!.productTitle}{rs[0]!.productSource === "draft" ? <span className="badge badge--muted cc-badge-gap">Draft product</span> : null}</h2>
+          <div className="cc-group-head">
+            <h2>{rs[0]!.productTitle}{rs[0]!.productSource === "draft" ? <span className="badge badge--muted cc-badge-gap">Draft product</span> : null}</h2>
+            {onEditPage && <button type="button" className="button button--ghost button--small" onClick={() => onEditPage(pid)} data-testid={`edit-page-${pid}`}>Edit product page</button>}
+          </div>
           <ol className="rm-list">{rs.map((r) => <ReleaseCard key={r.id} me={me} release={r} onChanged={() => void load()} />)}</ol>
         </section>
       ))}

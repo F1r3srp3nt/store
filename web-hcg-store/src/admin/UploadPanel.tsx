@@ -65,6 +65,8 @@ export function UploadPanel({ me, productId, initialOp, onOpenReleases }: { me: 
             <RetryNotice message={productsState.message} onRetry={retry} />
           ) : products === null ? (
             <p className="muted" role="status">Loading the products you may publish…</p>
+          ) : products.length === 0 && op !== "new-product" && op !== "continue" ? (
+            <p className="notice" role="status">No product is available to this account yet. Choose <b>Add new product</b> to create a private draft product first.</p>
           ) : op === "continue" ? (
             <ContinueDraft products={products} onOpen={setDraft} />
           ) : (

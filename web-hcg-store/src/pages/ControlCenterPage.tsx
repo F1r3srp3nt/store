@@ -4,6 +4,8 @@ import { DevelopersPanel } from "../admin/DevelopersPanel";
 import { PaymentProviderStudio } from "../admin/PaymentProviderStudio";
 import { RepoIntegrationPanel } from "../admin/RepoIntegrationPanel";
 import { ProductsPanel } from "../admin/ProductsPanel";
+import { ProductPageEditor } from "../admin/ProductPageEditor";
+import { confirmLeave } from "../admin/unsaved";
 import { ReleasesPanel } from "../admin/ReleasesPanel";
 import { UploadPanel, type Operation } from "../admin/UploadPanel";
 import { RetryNotice } from "../admin/RetryNotice";
@@ -35,7 +37,10 @@ export function ControlCenterPage() {
   // Deep links from the header, the Account page and other apps: ?tab=upload&op=continue (drafts), ?tab=releases&state=…
   const op = (["update", "new-product", "add-to-listed", "continue"] as const).find((x) => x === params.get("op")) ?? null;
   const releaseState = params.get("state");
-  const go = (next: Tab, extra: Record<string, string> = {}) => setParams({ tab: next, ...extra });
+  const view = params.get("view");
+  // Leaving an editor with unsaved changes asks first (the editor registers the guard).
+  const go = (next: Tab, extra: Record<string, string> = {}) => { if (confirmLeave()) setParams({ tab: next, ...extra }); };
+  const editPage = (p: string) => go("products", { product: p, view: "page" });
 
   return (
     <>
@@ -96,15 +101,17 @@ export function ControlCenterPage() {
               {tab === "upload" ? (
                 <UploadPanel key={op ?? "default"} me={admin.me} productId={productId} initialOp={op as Operation | null} onOpenReleases={(p) => go("releases", p ? { product: p } : {})} />
               ) : tab === "releases" ? (
-                <ReleasesPanel key={releaseState ?? "all"} me={admin.me} productId={productId} initialState={releaseState} onProduct={(p) => go("releases", p ? { product: p } : {})} />
+                <ReleasesPanel key={releaseState ?? "all"} me={admin.me} productId={productId} initialState={releaseState} onProduct={(p) => go("releases", p ? { product: p } : {})} onEditPage={editPage} />
               ) : tab === "payments" ? (
                 <PaymentProviderStudio />
               ) : tab === "repo" ? (
                 <RepoIntegrationPanel />
               ) : tab === "developers" ? (
                 <DevelopersPanel />
+              ) : view === "page" && productId ? (
+                <ProductPageEditor key={productId} productId={productId} onBack={() => go("products", { product: productId })} onReleases={(p) => go("releases", { product: p })} />
               ) : (
-                <ProductsPanel me={admin.me} productId={productId} onSelect={(p) => go("products", p ? { product: p } : {})} onUpload={(p) => go("upload", { product: p })} onReleases={(p) => go("releases", { product: p })} />
+                <ProductsPanel me={admin.me} productId={productId} onSelect={(p) => go("products", p ? { product: p } : {})} onUpload={(p) => go("upload", { product: p })} onReleases={(p) => go("releases", { product: p })} onEditPage={editPage} />
               )}
             </div>
           </>

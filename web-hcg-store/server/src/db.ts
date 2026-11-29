@@ -470,6 +470,61 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX hcg_payments_checkouts_sub ON hcg_payments_checkouts (sub);
    CREATE INDEX hcg_payments_checkouts_order ON hcg_payments_checkouts (order_id);`,
+  // 15: Product pages (Control Center): uploaded product images, a persistent draft per product, immutable published
+  // revisions, and images an app submitted with a release (kept for review, never applied automatically). Product
+  // identity stays with HCG ERP and the catalogue: these rows only present a product.
+  `CREATE TABLE media_assets (
+     id TEXT PRIMARY KEY,
+     product_id TEXT NOT NULL,
+     sha256 TEXT NOT NULL,
+     content_type TEXT NOT NULL,
+     width INTEGER NOT NULL,
+     height INTEGER NOT NULL,
+     size_bytes INTEGER NOT NULL,
+     storage_key TEXT NOT NULL,
+     file_name TEXT NOT NULL,
+     role TEXT NOT NULL,
+     source TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     public INTEGER NOT NULL DEFAULT 0,
+     UNIQUE (product_id, sha256)
+   );
+   CREATE TABLE product_page_drafts (
+     product_id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     revision INTEGER NOT NULL,
+     base_revision INTEGER,
+     updated_at INTEGER NOT NULL,
+     updated_by TEXT NOT NULL
+   );
+   CREATE TABLE product_page_revisions (
+     product_id TEXT NOT NULL,
+     revision INTEGER NOT NULL,
+     document TEXT NOT NULL,
+     published_at INTEGER NOT NULL,
+     published_by TEXT NOT NULL,
+     restored_from INTEGER,
+     PRIMARY KEY (product_id, revision)
+   );
+   CREATE TRIGGER product_page_revisions_immutable BEFORE UPDATE ON product_page_revisions
+     BEGIN SELECT RAISE(ABORT, 'published product page revisions are immutable'); END;
+   CREATE TRIGGER product_page_revisions_kept BEFORE DELETE ON product_page_revisions
+     BEGIN SELECT RAISE(ABORT, 'published product page revisions are kept'); END;
+   CREATE TABLE release_media (
+     id TEXT PRIMARY KEY,
+     release_id TEXT NOT NULL,
+     product_id TEXT NOT NULL,
+     asset_id TEXT NOT NULL,
+     role TEXT NOT NULL,
+     platform TEXT,
+     caption TEXT NOT NULL DEFAULT '',
+     alt TEXT NOT NULL DEFAULT '',
+     created_by TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     UNIQUE (release_id, asset_id, role)
+   );
+   CREATE INDEX release_media_product ON release_media (product_id);`,
 ];
 
 /**

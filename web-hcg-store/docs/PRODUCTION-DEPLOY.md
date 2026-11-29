@@ -41,7 +41,7 @@ What the server needs, and how the Fly.io setup provides it:
 | Uploads up to 2 GB per file | `HCG_STORE_UPLOAD_MAX_MB = 2048`; 3 GB volume growing by 1 GB at 80 % up to 20 GB |
 | HTTPS on the custom domain, same origin | Fly TLS certificate for `store.hakmicapitalgroup.com`, `force_https`; the server serves the storefront and its routes |
 | Health checks and restarts | `GET /api/v1/health` every 15 s; `[[restart]] policy = "always"`; SIGTERM clean stop (requests finish, database closes) |
-| Backups | Daily consistent database copies plus Fly's daily volume snapshots; see Backups |
+| Backups | Daily consistent backup sets (database + release files + product images) plus Fly's daily volume snapshots; see Backups |
 | Outbound HTTPS | HCG Connect (`qggdyzoydveafkmjgkpq.supabase.co`) and HCG's Ecosystem API (`beta.hakmicapitalgroup.com`) |
 
 ## Cost (Fly.io pricing page, read 16 Nov 2026)
@@ -92,27 +92,116 @@ approved release records. Both open the database read-only.
 
 ## Backups
 
-1. **Consistent database copies.** The server writes `VACUUM INTO` copies to `/data/backups` one minute after start and
-   then daily, mode 0600, keeping the newest 14. A copy is always a complete database, even if the volume snapshot
-   catches SQLite mid-write.
-2. **Volume snapshots.** Fly snapshots the whole volume (database, copies and private files) daily, kept 14 days
-   (`snapshot_retention = 14`). Restore: `fly volumes snapshots list <volume id>`, then
-   `fly volumes create hcg_store_data --snapshot-id <id> --region arn` and redeploy.
-3. **Off-host copy.** Fly's own guidance is that a single volume with daily snapshots is not enough for data that
-   changes often. Until an automated off-host target is approved (a cost decision), copy the newest backup to the Mac
-   weekly and before every deploy. List the copies, then fetch the newest by name:
+1. **Backup sets: the database and the private files together.** One minute after start and then daily, the server
+   writes one set to `/data/backups/hcg-store-<UTC stamp>/`, keeping the newest 14 (`HCG_STORE_BACKUP_KEEP`):
+   - `database.sqlite`: a consistent `VACUUM INTO` copy, mode 0600;
+   - `files/`: every private file under `/data/artifacts`, meaning release files (`releases/…`), product page images
+     (`media/…`) and operator imports. Uploads still in progress (`.uploads/`) are left out. Files are hard-linked: no
+     extra space on the same volume, and a file later removed from storage stays in the set;
+   - `manifest.json` (`hcg.store.backup/1`): the database's SHA-256 and schema version, and every file's size,
+     SHA-256 and the database rows that refer to it.
+
+   **Consistency.** The database copy and the file collection run in one synchronous step of the single server
+   process, so no upload, publication or media clean-up happens in between. Stored files are immutable: the names
+   come from their content and the mode is 0444. A file the database refers to but storage lacks is listed as missing,
+   the set is marked incomplete, and the server logs `Backup INCOMPLETE`.
+2. **Volume snapshots.** Fly snapshots the whole volume daily and keeps each snapshot for 14 days
+   (`snapshot_retention = 14`). To restore:
+   1. `fly volumes snapshots list <volume id>`;
+   2. `fly volumes create hcg_store_data --snapshot-id <id> --region arn`;
+   3. redeploy.
+3. **Off-host copy.** Hard links protect against deletion, not against losing the volume. Until an automated
+   off-host target is approved (a cost decision), copy the newest set to the Mac weekly and before every deploy.
+   Pack it on the server, fetch the archive, then remove the archive from the server. `tar` keeps the hard links.
 
 ```bash
 fly ssh console --app hcg-store --command "ls -1 /data/backups"
 ```
 
 ```bash
-fly ssh sftp get --app hcg-store /data/backups/<newest file name>
+fly ssh console --app hcg-store --command "tar -C /data/backups -czf /data/backups/<set name>.tgz <set name>"
 ```
 
-Before phase 3 (publishing: approved files and the audit) and phase 4 (payments), decide on automated off-host
-backups. The backup files hold account IDs, e-mail addresses, sealed tokens, purchases and the publishing audit: keep
-them private.
+```bash
+fly ssh sftp get --app hcg-store /data/backups/<set name>.tgz
+```
+
+```bash
+fly ssh console --app hcg-store --command "rm /data/backups/<set name>.tgz"
+```
+
+4. **On demand, verify and restore** (`server-dist/backup.mjs` in the image; `npm run backup --` from a checkout).
+   Use `create` for a set right now, e.g. before a migration or a risky change. It is safe while the server runs,
+   because SQLite runs in WAL mode:
+
+```bash
+node server-dist/backup.mjs create --data-dir /data --files-dir /data/artifacts --out /data/backups
+```
+
+```bash
+node server-dist/backup.mjs verify /data/backups/<set name>
+```
+
+   How `restore` behaves:
+   - it writes only into **empty** directories, never over a live Store;
+   - it verifies every hash before writing anything;
+   - it then opens the database like the server does (applying pending migrations), runs SQLite's integrity check and
+     the publishing audit-chain check, and re-hashes every file the database refers to;
+   - an incomplete set is refused unless `--allow-missing` is given knowingly.
+
+```bash
+node server-dist/backup.mjs restore <set directory> --data-dir <empty dir> --files-dir <empty dir>
+```
+
+   `server/test/backup.test.ts` rehearses a full restore in an isolated environment:
+   1. it backs up a Store with a verified release file, a published product page and a draft image;
+   2. it deletes the live files;
+   3. it restores into empty directories and starts a second, independent Store on them;
+   4. it checks that the public product-page feed is identical, images serve the same bytes, the draft and its
+      unpublished image are back, the release file's checksum verifies, and new uploads work.
+
+   Rehearse a real restore the same way, on a machine that is not production, at least monthly.
+
+The sets hold account IDs, e-mail addresses, sealed tokens, purchases, the publishing audit and private release files.
+Keep them private, and encrypt every off-host copy.
+
+## Self-hosting: persistent volume requirements
+
+These apply to any host that replaces Fly.io (planned migration). The static storefront (`dist/`) and the server
+code are part of the image. Everything below is the state that must persist.
+
+| Path (variable) | Holds | Requirements |
+| --- | --- | --- |
+| `/data` (`HCG_STORE_DATA_DIR`) | `hcg-store.sqlite` plus its `-wal` and `-shm` files | Local block storage with POSIX locking and `fsync`. **Not** NFS or SMB: SQLite WAL needs shared-memory locking on one host. |
+| `/data/artifacts` (`HCG_STORE_ARTIFACT_STORAGE_DIR`) | `releases/` (release files, up to `HCG_STORE_UPLOAD_MAX_MB`, 4 GB by default, each), `media/` (product page images, up to 10 MB each), `.uploads/` (resumable upload staging) | Private, never served by a web server; mode 0700, owned by the server user |
+| `/data/backups` (`HCG_STORE_BACKUP_DIR`) | Backup sets | On the **same filesystem** as `/data/artifacts`, so hard links work (otherwise each set copies every file). Never inside `/data/artifacts`: the server refuses that configuration. |
+
+Further requirements:
+- **One writer.** Run exactly one server process against the volume: no second instance and no horizontal scaling on
+  shared storage. A restart is safe: the server checkpoints the WAL on SIGTERM/SIGINT.
+- **Size.**
+  - The database stays small (megabytes).
+  - Plan the volume for the release files and images, plus the largest upload in progress, plus growth. Hard-linked
+    sets cost nothing extra until a file is removed from storage; the set then keeps it until that set ages out
+    (14 days).
+  - `HCG_STORE_STORAGE_QUOTA_MB` caps what uploads may use. Start with at least 3× the expected release files and alert
+    at 80 % full.
+- **Permissions.** The data, storage and backup directories are 0700 for the server user. Backup databases are 0600,
+  and stored files are 0444.
+- **Backups off the volume.** Copy each day's newest set off the host, encrypted, preserving hard links (`tar`, or
+  `rsync -aH`). Keep at least 14 daily copies, and rehearse a restore monthly.
+- **Moving from Fly.io to the new host:**
+  1. Announce a short write freeze, or stop the Fly Machine after a final set.
+  2. `node server-dist/backup.mjs create …` on Fly.
+  3. Pack and fetch the set (above).
+  4. On the new host, `node server-dist/backup.mjs restore <set> --data-dir /data --files-dir /data/artifacts` into
+     empty directories.
+  5. Start the server there with the same environment: the variables above, `HCG_STORE_SESSION_KEY`, the HCG Connect
+     client and the publishing settings.
+  6. Smoke-test: `/api/v1/health`, sign-in, the public product-page feed, one image, and *Verify checksums* on one
+     release.
+  7. Only then switch DNS.
+  8. Keep the Fly volume, read-only, until the new host's first off-host backup has been verified.
 
 ## Fastest path to working sign-in (phases 0–2 only)
 

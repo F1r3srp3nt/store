@@ -3,6 +3,7 @@ import type { Catalogue } from "../domain/catalogue";
 import type { CatalogueLoadResult, CatalogueProvider, CatalogueSource } from "../providers/types";
 import { runtimeConfig } from "../config/runtime";
 import { applyLivePublications, type LivePublications } from "../domain/live-publications";
+import { applyProductPages, type ProductPagesFeed } from "../domain/product-page";
 
 export type CatalogueState =
   | { status: "loading"; source: CatalogueSource }
@@ -29,10 +30,24 @@ export function CatalogueStateProvider({
       setState(r.ok ? { status: "ready", catalogue: r.catalogue, source: r.source, warnings: r.warnings } : { status: "error", result: r });
       // Then HCG Store's live publications (same-origin server only): pages follow a publication without a catalogue
       // edit. The catalogue shows at once; the overlay only ever adds what HCG Store has published.
+      // Then the published product pages (images and presentation from the Control Center), and in a Control Center
+      // preview (?pagePreview=<product>) that product's DRAFT, for the people allowed to review it. Applied in this
+      // order, all at once, so a page never shows half of an update.
       if (r.ok && live) {
-        void fetchLivePublications(controller.signal).then((live) => {
-          if (!live || controller.signal.aborted) return;
-          setState((s) => (s.status === "ready" ? { ...s, catalogue: applyLivePublications(s.catalogue, live) } : s));
+        const previewId = pagePreviewProduct();
+        void Promise.all([
+          fetchLivePublications(controller.signal),
+          fetchProductPages(controller.signal),
+          previewId ? fetchPagePreview(previewId, controller.signal) : Promise.resolve(null),
+        ]).then(([live, pages, preview]) => {
+          if (controller.signal.aborted || (!live && !pages && !preview)) return;
+          setState((s) => {
+            if (s.status !== "ready") return s;
+            let c = applyLivePublications(s.catalogue, live);
+            c = applyProductPages(c, pages);
+            if (preview && previewId) c = applyProductPages(c, preview, previewId);
+            return { ...s, catalogue: c };
+          });
         });
       }
     });
@@ -90,6 +105,37 @@ export async function fetchLivePublications(signal?: AbortSignal): Promise<LiveP
     const res = await fetch(`${base}/api/public/v1/published`, { signal, headers: { accept: "application/json" }, credentials: "omit" });
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
     return (await res.json()) as LivePublications;
+  } catch {
+    return null;
+  }
+}
+
+/** The product whose draft page this window previews (Control Center preview frame), if any. */
+export function pagePreviewProduct(): string | null {
+  if (typeof window === "undefined") return null;
+  const id = new URLSearchParams(window.location.search).get("pagePreview");
+  return id && /^[a-z0-9-]{1,60}$/.test(id) ? id : null;
+}
+
+/** HCG Store's published product pages (public feed); null without a same-origin server. */
+export async function fetchProductPages(signal?: AbortSignal): Promise<ProductPagesFeed | null> {
+  try {
+    const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
+    const res = await fetch(`${base}/api/public/v1/product-pages`, { signal, headers: { accept: "application/json" }, credentials: "omit" });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
+    return (await res.json()) as ProductPagesFeed;
+  } catch {
+    return null;
+  }
+}
+
+/** A product's draft page, as the storefront would render it: only for the people HCG lets review pages. */
+async function fetchPagePreview(productId: string, signal?: AbortSignal): Promise<ProductPagesFeed | null> {
+  try {
+    const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
+    const res = await fetch(`${base}/api/v1/publishing/products/${encodeURIComponent(productId)}/page/preview`, { signal, headers: { accept: "application/json" }, credentials: "same-origin" });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
+    return (await res.json()) as ProductPagesFeed;
   } catch {
     return null;
   }

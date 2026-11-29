@@ -71,7 +71,13 @@ export function EcosystemExplorer({ catalogue }: { catalogue: Catalogue }) {
               <g key={n.id} className={`eco__node eco__node--${n.kind}${on ? " eco__node--on" : ""}${near ? " eco__node--near" : ""}`} transform={`translate(${p.x} ${p.y})`}>
                 <circle r={n.kind === "system" ? 30 : 24} className="eco__halo" />
                 {icon ? (
-                  <image href={assetUrl(icon.src)} x={-18} y={-18} width={36} height={36} clipPath="inset(0 round 9px)" />
+                  icon.crop ? (
+                    <svg x={-18} y={-18} width={36} height={36} viewBox={`${icon.crop.x * icon.width} ${icon.crop.y * icon.height} ${icon.crop.w * icon.width} ${icon.crop.h * icon.height}`} preserveAspectRatio="xMidYMid slice" clipPath="inset(0 round 9px)">
+                      <image href={assetUrl(icon.src)} width={icon.width} height={icon.height} />
+                    </svg>
+                  ) : (
+                    <image href={assetUrl(icon.src)} x={-18} y={-18} width={36} height={36} clipPath="inset(0 round 9px)" />
+                  )
                 ) : (
                   <text className="eco__mono" textAnchor="middle" dy="0.35em">
                     {n.kind === "product" ? n.product.monogram : n.label.replace("HCG ", "")}

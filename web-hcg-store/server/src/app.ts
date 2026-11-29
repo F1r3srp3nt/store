@@ -40,6 +40,7 @@ import { PaymentLedger, signTestEvent, TEST_SIGNATURE_HEADER, verifyTestEvent, t
 import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, type ProtectedArtifact, type Registry } from "./registry";
 import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
+import { createProductPages } from "./product-pages";
 import { SessionStore, type Session } from "./sessions";
 import { completePackageManagerLogin, LEGACY_SILEO_BASE, packageManagersOf, revokePackageManager, SILEO_BASE, sileoRoute, type SileoCtx } from "./sileo";
 import { Commerce, majorOf } from "./commerce";
@@ -73,6 +74,7 @@ export interface AppDeps {
 export interface StoreApp {
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
   publishing: ReturnType<typeof createPublishing>;
+  productPages: ReturnType<typeof createProductPages>;
   sessions: SessionStore;
   ledger: PaymentLedger;
   commerce: Commerce;
@@ -748,17 +750,30 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     ".txt": "text/plain; charset=utf-8",
     ".xml": "application/xml",
   };
-  const staticHeaders: Record<string, string> = {};
+  const baseStaticHeaders: Record<string, string> = {};
   if (staticRoot && existsSync(join(staticRoot, "_headers"))) {
     // Reuse the security headers generated at build time for the static host.
     for (const line of readFileSync(join(staticRoot, "_headers"), "utf8").split("\n")) {
       const m = /^\s+([A-Za-z-]+):\s*(.+)$/.exec(line);
-      if (m) staticHeaders[m[1]!.toLowerCase()] = m[2]!;
+      if (m) baseStaticHeaders[m[1]!.toLowerCase()] = m[2]!;
     }
   }
 
-  function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string) {
+  /**
+   * The Control Center's product page preview frames the storefront page (`?pagePreview=<product>`). Only those
+   * responses may be framed, and only by HCG Store itself; every other page keeps refusing all framing. The draft is
+   * fetched by the page with the viewer's own session and permissions, and the preview is never indexed.
+   */
+  function previewFraming(base: Record<string, string>): Record<string, string> {
+    const h: Record<string, string> = { ...base, "x-frame-options": "SAMEORIGIN", "x-robots-tag": "noindex, nofollow" };
+    const csp = base["content-security-policy"];
+    if (csp) h["content-security-policy"] = csp.replace(/frame-ancestors[^;]*/i, "frame-ancestors 'self'");
+    return h;
+  }
+
+  function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string, preview = false) {
     if (!staticRoot) return errorJson(res, 404, "not_found", "Not found.");
+    const staticHeaders = preview ? previewFraming(baseStaticHeaders) : baseStaticHeaders;
     let rel = decodeURIComponent(pathname);
     if (rel.endsWith("/")) rel += "index.html";
     let file = resolve(staticRoot, "." + rel);
@@ -793,6 +808,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
   const repoS2s = createRepoS2s({ cfg, db, registry, sessions, accessDeps, authority, commerce, now });
   const publishing = createPublishing({ cfg, db, registry, connect, authority, now, freshSession, streamArtifact });
+  // Product pages (images and presentation) reuse the publishing module's identity, permission checks and audit chain.
+  const productPages = createProductPages({ cfg, db, registry, now, kit: publishing.admin });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
@@ -979,6 +996,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       }
       return json(res, 200, { format: "hcg.store.published/1", generatedAt: new Date(now()).toISOString(), products }, { ...cors, "cache-control": "public, max-age=60" });
     }
+    if (await productPages.route(req, res, url)) return;
     if (await publishing.route(req, res, url)) return;
     if (await repoS2s.route(req, res, url)) return;
     if (await commerceAdminRoute(commerceCtx, req, res, url)) return;
@@ -987,7 +1005,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (p.startsWith("/repo-api/v1/files/")) return errorJson(res, 410, "gone", "This download link is no longer valid. Start the download again in your package manager.");
     if (p.startsWith("/api/v1/account/")) return account(req, res, p, m);
     if (p.startsWith("/api/") || p.startsWith("/auth/") || p.startsWith("/repo-api/")) return errorJson(res, 404, "not_found", "Not found.");
-    if (m === "GET" || m === "HEAD") return serveStatic(req, res, p);
+    if (m === "GET" || m === "HEAD") return serveStatic(req, res, p, url.searchParams.has("pagePreview"));
     return errorJson(res, 405, "method_not_allowed", "Method not allowed.");
   }
 
@@ -1006,7 +1024,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     }
   }
 
-  return { handle, sessions, ledger, commerce, deps, publishing };
+  return { handle, sessions, ledger, commerce, deps, publishing, productPages };
 }
 
 export function listen(app: StoreApp, port: number, host: string) {

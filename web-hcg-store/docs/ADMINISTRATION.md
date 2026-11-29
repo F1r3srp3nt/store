@@ -29,6 +29,12 @@ How the entry points behave:
 
 ![Account publishing card](screenshots/control-center/23-account-publishing-card.webp)
 
+## 0a. Product pages
+
+**Products → Edit product page** manages a product's images (icon, cover, hero banner, screenshot gallery) and
+presentation text, separately from releases. It uses a draft, a preview, publication as one revision, and restore. See
+[PRODUCT-PAGES.md](PRODUCT-PAGES.md).
+
 ## 1. Who may do what (server-side, on every request)
 
 HCG Store keeps no roles and no permission table. On every request it asks HCG's entitlement authority

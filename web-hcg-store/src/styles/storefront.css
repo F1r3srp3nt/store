@@ -944,3 +944,10 @@
   font-size: 0.8rem;
   opacity: 0.75;
 }
+
+/* Artwork with a crop set in the Control Center: the image keeps its proportions inside a box of the crop's aspect
+   ratio (never stretched). */
+.art-crop { display: block; position: relative; overflow: hidden; width: 100%; }
+.art-crop__img { position: absolute; max-width: none; object-fit: fill; }
+.gallery-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; cursor: zoom-in; text-align: inherit; }
+.gallery-open:focus-visible { outline: 2px solid var(--cyan-glow); outline-offset: 4px; border-radius: var(--radius-sm); }

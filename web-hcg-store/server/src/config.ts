@@ -425,6 +425,13 @@ export function parseStoreConfig(env: Env): StoreConfig {
     if (!test && DEVELOPMENT_CLIENT_IDS.includes(id)) problems.push(`HCG_STORE_PUBLISHING_CLIENT_IDS: ${id} is a development client and is refused in production.`);
   }
 
+  const backupDirValue = env.HCG_STORE_BACKUP_DIR?.trim();
+  if (backupDirValue && artifactStorageDir) {
+    const b = backupDirValue.replace(/\/+$/, "");
+    const a = artifactStorageDir.replace(/\/+$/, "");
+    if (b === a || b.startsWith(a + "/")) problems.push("HCG_STORE_BACKUP_DIR must not be inside HCG_STORE_ARTIFACT_STORAGE_DIR (backups would copy themselves).");
+  }
+
   const sileoPublic = env.HCG_STORE_SILEO_PUBLIC_APPROVED || undefined;
   if (sileoPublic !== undefined && sileoPublic !== "founder-approved") problems.push(`HCG_STORE_SILEO_PUBLIC_APPROVED must be "founder-approved" or unset.`);
 
