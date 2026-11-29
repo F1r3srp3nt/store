@@ -10,6 +10,17 @@ import { signTestEvent } from "../src/payments";
 import type { TestLedgerAuthority } from "../src/entitlements";
 import { buy, enableSileoProvider, FILES, FIXTURE_PACKAGE, FIXTURE_REPO, sha, startHarness, type Client, type Harness } from "./harness";
 
+/** A complete download is recorded when the server finishes the response (just after the client has the last byte). */
+async function completionRecorded(db: { prepare: (s: string) => { get: () => unknown } }) {
+  for (let i = 0; i < 200; i++) {
+    const row = db.prepare("SELECT completed_at FROM repo_download_grants ORDER BY rowid DESC LIMIT 1").get() as { completed_at: number | null } | undefined;
+    if (row?.completed_at != null) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("The completed download was never recorded.");
+}
+
+
 const ALICE = { sub: "user-alice", email: "alice@example.test", name: "Alice" };
 const BOB = { sub: "user-bob", email: "bob@example.test", name: "Bob" };
 const FOUNDER = { sub: "user-founder", email: "founder@example.test", name: "Founder" };
@@ -315,6 +326,7 @@ describe("qualification", () => {
     const first = await fetch(g1);
     expect(first.status).toBe(200);
     await first.arrayBuffer();
+    await completionRecorded(h.db);
     expect((await fetch(g1)).status).toBe(403);
     const g2 = (await alice.authorize()).json.url as string;
     h.clock.advance(h.cfg.downloadUrlTtlSeconds + 1);
@@ -622,6 +634,7 @@ describe("package-manager retries, interrupted downloads and expired grants", ()
     expect(full.status).toBe(200);
     expect(full.headers.get("accept-ranges")).toBe("bytes");
     expect(sha(Buffer.from(await full.arrayBuffer()))).toBe(sha(DEB_BYTES));
+    await completionRecorded(h.db);
     const again = await fetch(url);
     expect(again.status).toBe(403);
     expect(await again.json()).toMatchObject({ success: false, code: "link_used" });

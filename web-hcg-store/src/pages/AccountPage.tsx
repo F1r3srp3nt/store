@@ -5,6 +5,7 @@ import { DOWNLOADS_NOT_AVAILABLE, signInUrl, storeApi, type Health } from "../ac
 import { useCatalogueState } from "../app/catalogue-context";
 import { IconInfo, IconLink, IconLock, IconShield, IconUser } from "../components/Icons";
 import { MyApps } from "../components/MyApps";
+import { PublishingCard } from "../account/PublishingCard";
 import { runtimeConfig } from "../config/runtime";
 import { listedProducts } from "../domain/model";
 import { PageMeta } from "../components/PageMeta";
@@ -58,6 +59,8 @@ export function AccountPage() {
             product page says so). Other downloads, your library and purchases use your HCG account.
           </p>
         </header>
+
+        {account.status === "signed-in" && <PublishingCard />}
 
         <div className="connections" id="store-status">
           <section className="panel connection" aria-labelledby="connect-title">
@@ -227,11 +230,6 @@ export function AccountPage() {
           </section>
         </div>
         {account.status === "signed-in" && <MyApps />}
-        {account.status === "signed-in" && (
-          <p className="fine">
-            Publishing for HCG? The <Link to="/control-center">Control Center</Link> uploads and manages releases HCG lets you publish or approve.
-          </p>
-        )}
       </div>
     </>
   );

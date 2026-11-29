@@ -171,3 +171,17 @@ html[data-theme="frost"] .cc-no { color: #b42318; }
 .ri-gates li { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
 .ri-gates li.is-ok { border-color: rgb(var(--accent-rgb) / 0.45); }
 .ri-gates li.is-bad { border-color: rgb(var(--amber-rgb) / 0.45); color: var(--amber); }
+
+/* Account & Connections: publishing shortcuts (accounts HCG grants an HCG Store publishing permission) */
+.publishing-card { margin: 0 0 24px; display: grid; gap: 12px; }
+.publishing-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.publishing-card__title { display: inline-flex; align-items: center; gap: 10px; margin: 0; }
+.publishing-card__title svg { width: 22px; height: 22px; }
+.publishing-card__shortcuts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.publishing-shortcut { display: grid; gap: 4px; height: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); color: var(--text); text-decoration: none; transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.publishing-shortcut:hover, .publishing-shortcut:focus-visible { border-color: rgb(var(--accent-rgb) / 0.6); background: rgb(var(--accent-rgb) / 0.08); }
+.publishing-shortcut__label { font-weight: 600; }
+.publishing-shortcut__detail { font-size: 13px; color: var(--muted); }
+.publishing-card__products p { margin: 0; }
+.cc-parties { margin-top: 10px; }
+.cc-signers { margin: 0; padding-left: 18px; }

@@ -4,6 +4,7 @@
  *
  * The defaults are deliberately closed: no sign-in, no payments, no protected downloads.
  */
+import { PUBLISHING_APP_IDS, type PublishingApp } from "../../src/domain/publishing-clients";
 import type { GrantSettings } from "./grants";
 import { randomBytes } from "node:crypto";
 
@@ -118,6 +119,8 @@ export interface PublishingSettings {
   enabled: boolean;
   /** HCG Connect client IDs whose access tokens may call the publishing API (e.g. HCG Executable Maker). */
   clientIds: string[];
+  /** Allow-listed client ID → the HCG desktop app it belongs to (upload source only; grants nothing). */
+  clientApps: Record<string, PublishingApp>;
   /** "uploads": private drafts, uploads and submission only; "enabled": also approval, publication and delivery. */
   mode: "disabled" | "uploads" | "enabled";
   /** Approval, publication and delivery of published releases (mode "enabled" only). */
@@ -387,7 +390,19 @@ export function parseStoreConfig(env: Env): StoreConfig {
   }
   const publicationProducts = (env.HCG_STORE_PUBLICATION_PRODUCTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (publicationProducts.some((x) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x))) problems.push("HCG_STORE_PUBLICATION_PRODUCTS must list catalogue product IDs, separated by commas.");
-  const publishingClientIds = (env.HCG_STORE_PUBLISHING_CLIENT_IDS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  // HCG_STORE_PUBLISHING_CLIENT_APPS: "<client-id>=<app>,…" names the desktop app behind an allow-listed client
+  // (hcg-executable-maker, hcg-store-manager, hcg-signing-studio), shown as the upload source. A client named here is
+  // allow-listed too. Naming grants nothing: HCG's central permissions decide every request.
+  const publishingClientApps: Record<string, PublishingApp> = {};
+  for (const pair of (env.HCG_STORE_PUBLISHING_CLIENT_APPS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const [id, app] = pair.split("=").map((x) => x.trim());
+    if (!id || !app || !(PUBLISHING_APP_IDS as string[]).includes(app)) {
+      problems.push(`HCG_STORE_PUBLISHING_CLIENT_APPS: "${pair}" must be <client-id>=<app>, with app one of ${PUBLISHING_APP_IDS.join(", ")}.`);
+      continue;
+    }
+    publishingClientApps[id] = app as PublishingApp;
+  }
+  const publishingClientIds = [...new Set([...(env.HCG_STORE_PUBLISHING_CLIENT_IDS ?? "").split(",").map((x) => x.trim()).filter(Boolean), ...Object.keys(publishingClientApps)])];
   if (publishingEnabled) {
     if (!hcgConnect) problems.push("Publishing needs HCG Connect to be configured.");
     if (authority === "none") problems.push("Publishing needs an entitlement authority (HCG decides who may publish).");
@@ -451,6 +466,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       publicationEnabled,
       publicationProducts,
       clientIds: publishingClientIds,
+      clientApps: publishingClientApps,
       publisherCentralId,
       approverCentralId,
       publicationCentralId,

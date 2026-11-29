@@ -3,6 +3,8 @@ import { StoreApiError } from "../account/api";
 import { adminApi, type AdminRelease, type Me, type SwitchResult } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
 import { ReadinessInspector } from "./ReadinessInspector";
+import { PUBLISHING_TIMEOUT_MS, withTimeout } from "./bounded";
+import { RetryNotice } from "./RetryNotice";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const date = (ms: number | null) => (ms ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") : "—");
@@ -24,13 +26,18 @@ const OP_TEXT: Record<Op, { title: string; needsVersion: boolean; needsReason: b
   withdraw: { title: "Withdraw", needsVersion: false, needsReason: true, help: "Stops delivery and ends the release's review track (kept on record)." },
 };
 
-export function ReleasesPanel({ me, productId, onProduct }: { me: Me; productId: string | null; onProduct: (p: string | null) => void }) {
+export function ReleasesPanel({ me, productId, initialState, onProduct }: { me: Me; productId: string | null; initialState?: string | null; onProduct: (p: string | null) => void }) {
   const [list, setList] = useState<AdminRelease[] | null>(null);
   const [auditIntact, setAuditIntact] = useState(true);
   const [archived, setArchived] = useState(false);
-  const [label, setLabel] = useState("all");
+  const [label, setLabel] = useState(initialState && initialState in LABEL_TONE ? initialState : "all");
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => adminApi.manager(productId ?? undefined, archived).then((r) => { setList(r.releases); setAuditIntact(r.auditIntact); }).catch((e) => setError(errorText(e))), [productId, archived]);
+  const load = useCallback(() => {
+    setError(null);
+    return withTimeout(adminApi.manager(productId ?? undefined, archived), PUBLISHING_TIMEOUT_MS, "HCG Store did not answer in time while listing releases.")
+      .then((r) => { setList(r.releases); setAuditIntact(r.auditIntact); })
+      .catch((e) => setError(errorText(e)));
+  }, [productId, archived]);
   useEffect(() => { void load(); }, [load]);
   // Synchronisation: changes made by another client (Executable Maker, Store Manager, another browser) appear here.
   useEffect(() => {
@@ -54,7 +61,7 @@ export function ReleasesPanel({ me, productId, onProduct }: { me: Me; productId:
   return (
     <div className="cc-stack">
       {!auditIntact && <p className="notice" role="alert">The publishing audit chain does not verify. Do not approve or publish until it is investigated.</p>}
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <RetryNotice message={error} onRetry={() => void load()} />}
       <div className="cc-filters">
         <label className="cc-field"><span>Product</span>
           <select aria-label="Product" value={productId ?? ""} onChange={(e) => onProduct(e.target.value || null)}>
@@ -71,7 +78,7 @@ export function ReleasesPanel({ me, productId, onProduct }: { me: Me; productId:
         </label>
         <label className="cc-check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> <span>Include archived</span></label>
       </div>
-      {list === null ? <p className="muted">Loading releases…</p> : groups.length === 0 ? <div className="panel"><p>No releases to show.</p></div> : groups.map(([pid, rs]) => (
+      {list === null ? (error ? null : <p className="muted" role="status">Loading releases…</p>) : groups.length === 0 ? <div className="panel"><p>No releases to show.</p></div> : groups.map(([pid, rs]) => (
         <section key={pid} className="panel" aria-label={`${rs[0]!.productTitle} releases`}>
           <h2>{rs[0]!.productTitle}{rs[0]!.productSource === "draft" ? <span className="badge badge--muted cc-badge-gap">Draft product</span> : null}</h2>
           <ol className="rm-list">{rs.map((r) => <ReleaseCard key={r.id} me={me} release={r} onChanged={() => void load()} />)}</ol>

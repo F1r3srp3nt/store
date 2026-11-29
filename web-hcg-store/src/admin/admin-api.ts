@@ -26,6 +26,17 @@ export interface AdminArtifact {
   validation: { problems?: string[]; signatureStructure?: string } | null; signingReported: { status: string };
   provenance: { buildProvider: string | null; sourceCommit: string | null; passport?: { provider: string | null; runId: string | null; commit: string | null } } | null;
   customerDelivery: boolean;
+  /** The certificate that signed the file, as the signing tool reported it (HCG Signing Report). Not the owner, not the publisher. */
+  signer?: { commonName: string; organization: string | null; teamId: string | null; certificateSha256: string | null; issuer: string | null; scheme: string | null; reportedBy: string } | null;
+  signingReport?: { tool: { name: string; version: string | null }; engine: { name: string; version: string | null } | null; status: string; notarization: { status: string; stapled: boolean | null }; checkedAt: string; matchesFile: boolean } | null;
+  /** HCG Store's verification, bound to these exact bytes. */
+  verification?: { sha256: string | null; sizeBytes: number; verifiedAt: number | null } | null;
+}
+export interface Parties {
+  owner: { kind: "developer" | "first-party" | "draft"; developerId: string | null; name: string };
+  publisher: { createdBy: string; submittedBy: string | null; approvedBy: string | null; publishedBy: string | null; app: { id: string; name: string } | null };
+  signers: { artifactId: string; fileName: string; platform: string; signer: AdminArtifact["signer"] }[];
+  note: string;
 }
 /** A founder-operated exception recorded for a release (no account ID). */
 export interface ReleaseExceptionView {
@@ -45,7 +56,7 @@ export interface AdminRelease {
   requestedEligibility: string; approvedEligibility: string | null; distribution: string; releaseNotes: string[]; knownLimitations: string[];
   createdAt: number; submittedAt: number | null; approvedAt: number | null; publishedAt: number | null; supersededBy: string | null; withdrawnReason: string | null;
   supersedePreviousOnPublish: boolean; uploadSource: { via: string; client: string | null } | null; reviewUrl: string;
-  artifacts?: AdminArtifact[]; files?: number; audit?: { seq: number; at: number; actor: string; action: string; detail: Record<string, unknown> }[];
+  artifacts?: AdminArtifact[]; files?: number; parties?: Parties; audit?: { seq: number; at: number; actor: string; action: string; detail: Record<string, unknown> }[];
   mayApprove?: boolean; mayPublish?: boolean; mayPublication?: boolean;
   /** Distribution Studio: what the submitter asks for at publication, and requests recorded for the publishers. */
   publicationRequest?: { makeCurrent: boolean; supersedePrevious: "none" | "compatible"; note?: string } | null;
@@ -110,7 +121,8 @@ export interface Readiness {
     readiness: { status: string; label: string }; problems: string[]; passport: { matched: boolean; provider: string | null; runId: string | null; commit: string | null } | null; buildProvider: string | null }[] };
   signing: { publicBlockers: string[]; notarized: { fileName: string; notarized: boolean }[] };
   permissions: { submit: boolean; approve: boolean; publication: boolean; required: { submit: string | null; approve: string | null; publish: string | null } };
-  governance: { sameParty: boolean; createdBy: string; submittedBy: string | null; exception: { id: string; artifactDigest: string; createdAt: number } | null; founderConfirmedByHcg: boolean | null; filesDigest: string | null; independentReview: boolean };
+  governance: { sameParty: boolean; createdBy: string; submittedBy: string | null; exception: { id: string; artifactDigest: string; createdAt: number } | null; founderConfirmedByHcg: boolean | null; filesDigest: string | null; independentReview: boolean;
+    approval?: { filesDigest: string | null; matchesCurrent: boolean | null } | null };
   steps: { submit: Gate; founderException: Gate; approve: Gate; publish: Gate; reject: Gate; requestChanges: Gate; edit: Gate };
   outstanding: string[];
   reviewNotes: { at: number; action: string; reason: string | null }[];
@@ -142,7 +154,7 @@ export const adminApi = {
   attachPassport: (artifactId: string, passport: unknown) => call<{ artifact: AdminArtifact }>("POST", `/api/v1/publishing/artifacts/${enc(artifactId)}/passport`, passport),
   removeArtifact: (artifactId: string) => call<AdminRelease>("DELETE", `/api/v1/publishing/artifacts/${enc(artifactId)}`),
   submit: (id: string, revision: number) => call<AdminRelease>("POST", `/api/v1/publishing/releases/${enc(id)}/submit`, undefined, { revision }),
-  approve: (id: string, revision: number, body: { eligibility: string; confirm: string; current: boolean }) => call<AdminRelease>("POST", `/api/v1/publishing/releases/${enc(id)}/approve`, body, { revision }),
+  approve: (id: string, revision: number, body: { eligibility: string; confirm: string; current: boolean; filesDigest?: string }) => call<AdminRelease>("POST", `/api/v1/publishing/releases/${enc(id)}/approve`, body, { revision }),
   publish: (id: string, revision: number, body: { confirm: string; supersedePrevious: boolean }) => call<AdminRelease & { switch: SwitchResult }>("POST", `/api/v1/publishing/releases/${enc(id)}/publish`, body, { revision }),
   lifecycle: (id: string, op: "disable" | "enable" | "archive" | "revoke" | "withdraw", revision: number, reason: string, confirm?: string) =>
     call<AdminRelease>("POST", `/api/v1/publishing/releases/${enc(id)}/${op}`, op === "withdraw" ? { reason } : { reason, ...(confirm ? { confirm } : {}) }, { revision }),

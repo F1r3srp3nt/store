@@ -82,6 +82,8 @@ test("an ordinary customer is not authorised: no upload controls", async ({ brow
   const page = await signIn(browser, "cc-customer");
   await expect(page.getByTestId("not-authorised")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
+  // No Control Center entry point anywhere for an account HCG grants nothing.
+  await expect(page.getByTestId("header-control-center")).toHaveCount(0);
   await shot(page, "01-not-authorised");
   // The API refuses too: the page is not the gate.
   const r = await page.evaluate(async () => (await fetch("/api/v1/publishing/releases", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
@@ -451,4 +453,39 @@ test("the Founder configures the Sileo payment provider in the Payment Provider 
   const customer = await signInAs(browser, `pp-customer-${Date.now()}`);
   const denied = await customer.evaluate(async () => (await fetch("/api/v1/commerce/overview")).status);
   expect(denied).toBe(403);
+});
+
+test("publishing entry points: Control Center in the header, the account menu, the mobile menu and the Account publishing card", async ({ browser }) => {
+  await grant("cc-owner", "store.publish");
+  const page = await signIn(browser, "cc-owner", "/account");
+  // Server-verified (GET /api/v1/publishing/me), independent of the catalogue.
+  const header = page.getByTestId("header-control-center");
+  await expect(header).toBeVisible();
+  const card = page.getByTestId("publishing-card");
+  await expect(card).toBeVisible();
+  for (const name of ["Upload application", "Drafts", "Releases", "Products"]) await expect(card.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
+  await expect(card.getByText(/product(s)? you can manage/)).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "23-account-publishing-card.png") });
+  await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
+  await expect(page.getByTestId("menu-control-center")).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "24-account-menu-control-center.png") });
+  await page.keyboard.press("Escape");
+  await card.getByRole("link", { name: /^Drafts/ }).click();
+  await expect(page.getByRole("heading", { name: "Continue a draft" })).toBeVisible();
+  await header.click();
+  await expect(page.getByRole("tab", { name: "Upload application" })).toBeVisible();
+
+  // Phone width: the entry moves into the menu sheet.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, storageState: await page.context().storageState() });
+  const m = await phone.newPage();
+  await m.goto(`${STORE}/account`);
+  await expect(m.getByTestId("publishing-card")).toBeVisible();
+  await expect(m.getByTestId("header-control-center")).toBeHidden();
+  await m.getByRole("button", { name: "Open menu" }).click();
+  const tile = m.getByRole("navigation", { name: "Primary (mobile)" }).getByRole("link", { name: /Control Center/ });
+  await expect(tile).toBeVisible();
+  await m.screenshot({ path: join(SHOTS, "25-mobile-menu-control-center.png") });
+  // No horizontal scrolling at phone width.
+  expect(await m.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await phone.close();
 });

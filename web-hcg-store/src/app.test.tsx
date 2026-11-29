@@ -20,8 +20,11 @@ type ServerStub = null | {
   access?: (slug: string) => EditionAccess[];
   library?: unknown;
   manager?: unknown;
-  /** /api/v1/publishing/me: what HCG lets this person do in HCG Store (server-decided). */
+  /** /api/v1/publishing/me: what HCG lets this person do in HCG Store (server-decided). "fail": the server errors. */
   me?: unknown;
+  /** /api/v1/publishing/products: "fail" answers 503 (the first `productsFailures` requests only, when set). */
+  products?: "fail";
+  productsFailures?: number;
 };
 let server: ServerStub = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -38,9 +41,15 @@ beforeEach(() => {
         return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled" });
       const m = /\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(path);
       if (m) return json({ productId: m[1], signedIn: server.session.signedIn, editions: server.access?.(m[1]!) ?? [] });
-      if (path.endsWith("/api/v1/publishing/me")) return server.me ? json(server.me) : json({ error: { code: "publishing_disabled", message: "Publishing is not enabled on this Store." } }, 404);
-      if (path.endsWith("/api/v1/publishing/products")) return json({ products: [{ id: "hcg-mail", title: "HCG Mail", source: "catalogue", editions: [], centralId: "hcg.mail" }] });
-      if (path.endsWith("/api/v1/publishing/manager")) return server.manager ? json(server.manager) : json({ error: { code: "publishing_disabled", message: "Publishing is not enabled on this Store." } }, 404);
+      if (path.endsWith("/api/v1/publishing/me")) {
+        if (server.me === "fail") return json({ error: { code: "hcg_unavailable", message: "HCG could not confirm your publishing permission right now." } }, 503);
+        return server.me ? json(server.me) : json({ error: { code: "publishing_disabled", message: "Publishing is not enabled on this Store." } }, 404);
+      }
+      if (/\/api\/v1\/publishing\/products(\?|$)/.test(path)) {
+        if (server.products === "fail" && (server.productsFailures === undefined || server.productsFailures-- > 0)) return json({ error: { code: "hcg_unavailable", message: "HCG could not confirm your publishing permission right now." } }, 503);
+        return json({ products: [{ id: "hcg-mail", title: "HCG Mail", source: "catalogue", editions: [], centralId: "hcg.mail" }] });
+      }
+      if (/\/api\/v1\/publishing\/manager(\?|$)/.test(path)) return server.manager ? json(server.manager) : json({ error: { code: "publishing_disabled", message: "Publishing is not enabled on this Store." } }, 404);
       if (path.endsWith("/api/v1/library")) return server.library ? json(server.library) : json({ error: { code: "sign_in_required", message: "Sign in" } }, 401);
       return json({ error: { code: "not_found", message: "Not found." } }, 404);
     }),
@@ -650,6 +659,97 @@ describe("Control Center (web administration)", () => {
   });
 });
 
+
+describe("Publishing navigation (Control Center entry points)", () => {
+  const user = { sub: "u1", email: "u1@example.test", name: "U" };
+  const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>) => ({
+    sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, ...perms },
+    administrator: Object.values(perms).some(Boolean), publishingMode: "uploads",
+    capabilities: { uploads: true, approval: false, publication: false, publicDelivery: false, offers: false }, devicePolicy: { mode: "off", note: "" }, csrfToken: "t",
+  });
+
+  it("puts Control Center in the header, the account menu, the mobile menu and a publishing card for an account HCG grants a publishing permission", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }) };
+    renderAt("/account");
+    const header = await screen.findByTestId("header-control-center");
+    expect(header.getAttribute("href")).toBe("/control-center");
+    // Account menu
+    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    expect(screen.getByTestId("menu-control-center").getAttribute("href")).toBe("/control-center");
+    // Mobile menu
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const mobile = screen.getByRole("navigation", { name: "Primary (mobile)" });
+    expect(within(mobile).getByRole("link", { name: /Control Center/ }).getAttribute("href")).toBe("/control-center");
+    // Publishing card near the top of the account page, before the account and status panels
+    const card = await screen.findByTestId("publishing-card");
+    const shortcuts = within(card).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(shortcuts).toEqual(expect.arrayContaining([
+      [expect.stringMatching(/^Upload application/), "/control-center?tab=upload"],
+      [expect.stringMatching(/^Drafts/), "/control-center?tab=upload&op=continue"],
+      [expect.stringMatching(/^Releases/), "/control-center?tab=releases"],
+      [expect.stringMatching(/^Products/), "/control-center?tab=products"],
+    ]));
+    expect(card.compareDocumentPosition(screen.getByRole("heading", { name: "Your HCG account" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await within(card).findByRole("link", { name: "HCG Mail" })).toBeTruthy();
+    // The old small hyperlink at the bottom is gone.
+    expect(screen.queryByText(/Publishing for HCG\?/)).toBeNull();
+  });
+
+  it("shows none of it to an ordinary account (the server decides; a hidden button is not the authorisation)", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({}) };
+    renderAt("/account");
+    await screen.findByRole("heading", { name: "Your HCG account" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("header-control-center")).toBeNull();
+    expect(screen.queryByTestId("publishing-card")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    expect(screen.queryByTestId("menu-control-center")).toBeNull();
+    cleanup();
+    server = { session: { configured: true, signedIn: false } };
+    renderAt("/account");
+    await screen.findAllByRole("link", { name: /Sign in/ });
+    expect(screen.queryByTestId("header-control-center")).toBeNull();
+  });
+
+  it("does not wait for the catalogue: the entry appears while the catalogue is still loading", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true }) };
+    const never = { source: staticProvider(realCatalogue()).source, load: () => new Promise<never>(() => undefined) };
+    render(
+      <CatalogueStateProvider provider={never}>
+        <AccountProvider accountService="same-origin-server">
+          <MemoryRouter initialEntries={["/"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AccountProvider>
+      </CatalogueStateProvider>,
+    );
+    expect(await screen.findByTestId("header-control-center")).toBeTruthy();
+  });
+
+  it("explains a failed permission check and retries it; a failed product list has its own retry", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: "fail" };
+    renderAt("/account");
+    const notice = await screen.findByText(/publishing permissions could not be checked/);
+    expect(screen.queryByTestId("header-control-center")).toBeNull();
+    server.me = me({ submit: true });
+    fireEvent.click(within(notice.closest(".retry-notice")! as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("header-control-center")).toBeTruthy();
+    cleanup();
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }), products: "fail", productsFailures: 1 };
+    renderAt("/account");
+    const card = await screen.findByTestId("publishing-card");
+    const failed = await within(card).findByText(/could not confirm your publishing permission/);
+    fireEvent.click(within(failed.closest(".retry-notice")! as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await within(card).findByRole("link", { name: "HCG Mail" })).toBeTruthy();
+  });
+
+  it("opens the Control Center tab a shortcut names (drafts)", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }), manager: { auditIntact: true, releases: [] } };
+    renderAt("/control-center?tab=upload&op=continue");
+    expect(await screen.findByRole("heading", { name: "Continue a draft" })).toBeTruthy();
+    expect(await screen.findByText("No drafts.")).toBeTruthy();
+  });
+});
 
 describe("Launch page (published product with landing content)", () => {
   const MAIL_RELEASE = "rel-bc6c2096b73a977f";
