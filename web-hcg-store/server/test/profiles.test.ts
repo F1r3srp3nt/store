@@ -107,6 +107,7 @@ describe("Store profiles", () => {
     const call = await desktop(FOUNDER);
     expect((await call("POST", "/api/v1/publishing/releases", RELEASE)).status).toBe(403); // profile alone: nothing
     ledger.grant(FOUNDER.sub, "hcg.store", featureEdition("store.publish"), "hcg-erp", null); // HCG's personal grant
+    ledger.grant(FOUNDER.sub, "hcg.store", "feature:store.admin", "hcg-erp", null); // HCG Store administration (browser Control Center)
     expect((await call("POST", "/api/v1/publishing/releases", RELEASE)).status).toBe(201);
     ledger.revokeAll(FOUNDER.sub); // HCG revokes
     expect((await call("POST", "/api/v1/publishing/releases", { ...RELEASE, build: "2" })).status).toBe(403);

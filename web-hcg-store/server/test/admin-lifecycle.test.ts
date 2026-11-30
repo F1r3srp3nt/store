@@ -42,7 +42,9 @@ async function start(env: Record<string, string> = {}) {
   // HCG's decisions: the owner may upload and submit; a second person reviews and publishes (separation of duties);
   // the customer owns the product's standard edition. The administrator has an HCG role but no Store permission.
   ledger.grant(OWNER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+  ledger.grant(OWNER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(REVIEWER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.publish"), "test", null);
   ledger.grant(CUSTOMER.sub, "fixture.quasar.shell", "standard", "test", null);
 }
@@ -187,11 +189,12 @@ describe("HCG Store web administration and release lifecycle", () => {
     for (const c of [customer, admin]) {
       const me = await call(c, "GET", "/api/v1/publishing/me");
       expect(me.status).toBe(200);
-      expect(me.body.permissions).toEqual({ submit: false, approve: false, publish: false, offers: false });
+      expect(me.body.permissions).toEqual({ submit: false, approve: false, publish: false, offers: false, admin: false });
       expect(me.body.administrator).toBe(false);
-      expect((await call(c, "POST", "/api/v1/publishing/releases", NEW_UPDATE("9.0.0", "1"))).body.error.code).toBe("not_publisher");
+      // In the browser, the Control Center's API answers HCG Store administrators only.
+      expect((await call(c, "POST", "/api/v1/publishing/releases", NEW_UPDATE("9.0.0", "1"))).body.error.code).toBe("not_administrator");
       expect((await call(c, "POST", "/api/v1/publishing/products", { id: "sneaky", title: "Sneaky" })).status).toBe(403);
-      expect((await call(c, "GET", "/api/v1/publishing/manager")).body.releases).toEqual([]);
+      expect((await call(c, "GET", "/api/v1/publishing/manager")).body.error.code).toBe("not_administrator");
       expect((await call(c, "GET", "/api/v1/publishing/changes")).status).toBe(403);
     }
     // Even holding the id of a real draft, they cannot add a file to it or change it.

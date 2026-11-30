@@ -5,7 +5,7 @@ import { DOWNLOADS_NOT_AVAILABLE, signInUrl, storeApi, type Health } from "../ac
 import { useCatalogueState } from "../app/catalogue-context";
 import { IconInfo, IconLink, IconLock, IconShield, IconUser } from "../components/Icons";
 import { MyApps } from "../components/MyApps";
-import { PublishingCard } from "../account/PublishingCard";
+import { StoreAdministrationCard } from "../account/StoreAdministrationCard";
 import { runtimeConfig } from "../config/runtime";
 import { listedProducts } from "../domain/model";
 import { PageMeta } from "../components/PageMeta";
@@ -60,7 +60,7 @@ export function AccountPage() {
           </p>
         </header>
 
-        {account.status === "signed-in" && <PublishingCard />}
+        {account.status === "signed-in" && <StoreAdministrationCard />}
 
         <div className="connections" id="store-status">
           <section className="panel connection" aria-labelledby="connect-title">

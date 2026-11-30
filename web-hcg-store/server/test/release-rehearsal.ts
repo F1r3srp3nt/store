@@ -100,6 +100,7 @@ if (mode === "import") {
   const s = await startStore(join(root, "catalogue"), "");
   // HCG's central grants, stood in for by the TEST ledger: the founder may submit, approve and, separately, publish.
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.publish"), "hcg-erp (TEST)", null);
+  s.authority.grant(FOUNDER.sub, "hcg.store", "feature:store.admin", "hcg-erp (TEST)", null); // HCG Store administration (browser Control Center)
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.approve"), "hcg-erp (TEST)", null);
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.publish"), "hcg-erp (TEST)", null);
 
@@ -182,6 +183,7 @@ if (mode === "import") {
   const s = await startStore(join(work, "catalogue"), resolve(arg("--static")!));
   // Same TEST identities and grants as the import phase (the database is the same).
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.publish"), "hcg-erp (TEST)", null);
+  s.authority.grant(FOUNDER.sub, "hcg.store", "feature:store.admin", "hcg-erp (TEST)", null); // HCG Store administration (browser Control Center)
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.approve"), "hcg-erp (TEST)", null);
   s.authority.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.publish"), "hcg-erp (TEST)", null);
   writeFileSync(join(work, "serve.json"), JSON.stringify({ origin: s.origin, issuer: s.idp.issuer }));

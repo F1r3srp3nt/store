@@ -36,6 +36,7 @@ export interface CommerceAdminKit {
   assertCsrf: (req: IncomingMessage, actor: Actor) => void;
   permitted: (actor: Actor, permission: "publish" | "approve" | "publication" | "offers", productId: string) => Promise<boolean>;
   centralFounder: (actor: Actor) => Promise<{ confirmed: boolean }>;
+  requireAdmin: (actor: Actor) => Promise<void>;
 }
 
 export interface CommerceAdminCtx {
@@ -108,6 +109,8 @@ export async function commerceAdminRoute(ctx: CommerceAdminCtx, req: IncomingMes
     const { kit, commerce, sileo } = ctx;
     const actor = await kit.actorOf(req);
     if (actor.via === "web" && m !== "GET") kit.assertCsrf(req, actor);
+    // In the browser this is part of the Control Center: Store administrators only (central administration grant).
+    if (actor.via === "web") await kit.requireAdmin(actor);
     const r = await rights(kit, actor);
     if (!r.read) throw new HttpError(403, "not_staff", "HCG has not granted your account access to HCG Store administration.");
     const change = () => {

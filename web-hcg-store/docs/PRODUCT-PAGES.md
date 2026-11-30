@@ -179,7 +179,7 @@ The Store side is complete and tested. These clients need their own changes:
   - follow `product-page.*` actions in the change feed.
 
   Publishing and restoring stay in the browser, so Store Manager should link to
-  `/control-center?tab=products&product=<id>&view=page`.
+  `/control-center/products/<id>/page`.
 
 ## 8. Tests
 

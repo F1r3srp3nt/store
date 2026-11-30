@@ -18,6 +18,7 @@ e-mail address or a name sent by a browser.
 | --- | --- | --- | --- |
 | Manage users, organisations, roles and permission grants | Central HCG: the platform **Owner** role (ERP Owner workflows) | ERP, signed in as the Owner | Main site (Owner-only database functions, audited) |
 | Register OAuth clients, products, features | Central HCG Owner | ERP → App integrations | Main site |
+| Administer HCG Store (`store.admin` on `hcg.store`): the Control Center | Central personal grant (**new feature; HCG must create it**) | ERP → App Integrations → HCG Store → Feature access: create `store.admin`, then grant it to each administrator | `/check` on every browser Control Center request. Ownership, purchases, the Founder policy and the publishing grants alone never open it |
 | Publish to HCG Store (`store.publish` on `hcg.store`) | Central personal grant | ERP → App Integrations → HCG Store → Feature access → Personal publishing and approval permissions | HCG Store asks HCG's `/check` on every publishing action |
 | Approve releases (`store.release.approve` on `hcg.store`) | Central personal grant | same ERP page | `/check` on every approval, **plus** Store's different-person rule for public releases: the approver is neither the release's creator nor its submitter, unless a founder-operated exception is recorded for that exact release |
 | Publish approved releases (`store.release.publish` on `hcg.store`) | Central personal grant (separate feature; HCG must create it) | same ERP page | `/check` on every publication; browser only; same different-person rule |
@@ -112,3 +113,19 @@ availability (shown separately), and the actions that actually exist:
 
 The main site's own acceptance (17 Nov 2026) covers the ERP side: an ordinary licensed member without a personal grant
 is refused, only the Owner can assign or revoke, and both are audited.
+
+## Administration grant (`store.admin`): founder action required
+
+The Control Center is for administrators only. HCG Store asks HCG's `/check` for `store.admin` on `hcg.store` for
+every browser administration request. Until HCG creates the feature and grants it, the Account page shows no
+*Store administration* card and `/control-center` answers *HCG Store administration is for administrators*, for the
+founder too.
+
+1. ERP → App Integrations → HCG Store → Feature access: create the feature `store.admin` on product `hcg.store`. Make
+   it a personal grant, like the publishing features: not included in memberships, licences or the Founder policy.
+2. Grant it to each person who administers HCG Store.
+3. Check the result: Actions → *Deploy Store server to Fly.io*, `mode=permission-diagnosis`, with the account's
+   session reference. The line `store administration (Control Center)` must read `granted`.
+
+HCG Executable Maker and HCG Store Manager do not need `store.admin`: they submit with `store.publish`.
+

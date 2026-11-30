@@ -84,6 +84,7 @@ async function main() {
       ["store.publish (submit, upload)", cfg.publishing.publisherCentralId],
       ["store.release.approve (approve)", cfg.publishing.approverCentralId],
       ["store.release.publish (publish)", cfg.publishing.publicationCentralId],
+      ["store administration (Control Center)", cfg.publishing.adminCentralId],
     ] as const;
     const checks = [];
     for (const [label, feature] of features) {

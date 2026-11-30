@@ -19,6 +19,7 @@ beforeEach(async () => {
   h = await startHarness({ env: { HCG_STORE_PUBLISHING: "uploads", HCG_STORE_PUBLISHING_CLIENT_IDS: MAKER, HCG_STORE_PUBLISHER_CENTRAL_ID: "store.publish", HCG_STORE_UPLOAD_CHUNK_MB: "1" } });
   h.idp.otherClients.add(MAKER);
   (h.authority as TestLedgerAuthority).grant(FOUNDER.sub, "hcg.store", featureEdition("store.publish"), "hcg-erp", null);
+  (h.authority as TestLedgerAuthority).grant(FOUNDER.sub, "hcg.store", "feature:store.admin", "hcg-erp", null); // HCG Store administration (browser Control Center)
 });
 afterEach(async () => h.stop());
 

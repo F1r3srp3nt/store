@@ -36,6 +36,8 @@ beforeEach(async () => {
     ledger.grant(STAFF.sub, "hcg.store", featureEdition(f), "test", null);
   }
   for (const f of ALL.slice(1)) ledger.grant(REVIEWER.sub, "hcg.store", featureEdition(f), "test", null);
+  // HCG Store administration (browser Control Center) is its own central grant.
+  for (const u of [FOUNDER, STAFF, REVIEWER]) ledger.grant(u.sub, "hcg.store", featureEdition("store.admin"), "test", null);
   // HCG's central Founder policy (founder_owner_all_products) for the Founder only.
   ledger.setFounderPolicy(FOUNDER.sub, true);
 });

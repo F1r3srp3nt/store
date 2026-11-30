@@ -149,6 +149,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     HCG_STORE_ARTIFACTS_FILE: join(fixtures, "artifacts.json"),
     HCG_STORE_DATA_DIR: ":memory:",
     HCG_STORE_SILEO_PUBLIC_APPROVED: "founder-approved",
+    // HCG Store administration (the browser Control Center) needs its own central grant; tests grant it explicitly.
+    HCG_STORE_ADMIN_CENTRAL_ID: "store.admin",
     ...opts.env,
   });
   const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: true });

@@ -129,7 +129,7 @@ async function start(env: Record<string, string> = {}) {
   writeFileSync(join(reg, "artifacts.json"), JSON.stringify({ artifacts: [] }));
   h = await startHarness({ env: { ...ENV, HCG_STORE_OFFERS_FILE: join(reg, "offers.json"), HCG_STORE_ARTIFACTS_FILE: join(reg, "artifacts.json"), ...env } });
   const ledger = h.authority as TestLedgerAuthority;
-  for (const f of ["store.publish", "store.release.approve", "store.release.publish"]) ledger.grant(FOUNDER.sub, "hcg.store", featureEdition(f), "hcg-erp", null);
+  for (const f of ["store.publish", "store.release.approve", "store.release.publish", "store.admin"]) ledger.grant(FOUNDER.sub, "hcg.store", featureEdition(f), "hcg-erp", null);
 }
 afterEach(async () => {
   await h?.stop();

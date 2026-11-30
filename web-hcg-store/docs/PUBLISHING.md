@@ -195,6 +195,7 @@ The Store-held package contract with HCG Repo (HCG Repo `docs/STORE_RELEASES.md`
 | `HCG_STORE_PUBLISHER_CENTRAL_ID` | Central feature checked per product for publishing: `store.publish` |
 | `HCG_STORE_RELEASE_APPROVER_CENTRAL_ID` | Central feature checked per product for approval: `store.release.approve` |
 | `HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID` | Central feature checked for publication of an approved release: `store.release.publish`. The three IDs must all differ; all three are required when publishing is enabled |
+| `HCG_STORE_ADMIN_CENTRAL_ID` | Central feature that opens HCG Store administration (the browser Control Center): `store.admin`. It must differ from the other permission IDs. Unset: nobody administers HCG Store in the browser. Desktop submission does not need it ([ADMINISTRATION.md](ADMINISTRATION.md) §0–1) |
 | `HCG_STORE_PROTECTED_DOWNLOADS` | `disabled` (default) · `free-testing-only`: only files of releases published as public and free, during an open free testing window (needs `HCG_STORE_FREE_TESTING_APPROVED=founder-approved` in production) · `enabled`: also licensed and paid downloads (needs `HCG_STORE_LAUNCH_APPROVED=founder-approved`) |
 | `HCG_STORE_ARTIFACT_STORAGE_DIR` | Private directory on the data volume (`/data/artifacts`), outside the static root |
 | `HCG_STORE_UPLOAD_MAX_MB` (4096), `HCG_STORE_UPLOAD_CHUNK_MB` (8), `HCG_STORE_UPLOAD_URL_TTL_SECONDS` (900) | Limits |

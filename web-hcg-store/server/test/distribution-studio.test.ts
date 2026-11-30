@@ -40,7 +40,9 @@ async function start(mode: "uploads" | "enabled", extra: Record<string, string> 
   h.idp.otherClients.add(MAKER);
   const ledger = h.authority as TestLedgerAuthority;
   ledger.grant(PUBLISHER.sub, "*", featureEdition("store.publish"), "test", null);
+  ledger.grant(PUBLISHER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(APPROVER.sub, "*", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(APPROVER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(APPROVER.sub, "*", featureEdition("store.release.publish"), "test", null);
   return h;
 }

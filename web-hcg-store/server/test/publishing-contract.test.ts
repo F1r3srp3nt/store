@@ -36,7 +36,9 @@ beforeEach(async () => {
   h.idp.otherClients.add(SIGNING_STUDIO);
   const ledger = h.authority as TestLedgerAuthority;
   ledger.grant(OWNER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+  ledger.grant(OWNER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(REVIEWER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.publish"), "test", null);
   ledger.grant(CUSTOMER.sub, "fixture.quasar.shell", "standard", "test", null);
 });

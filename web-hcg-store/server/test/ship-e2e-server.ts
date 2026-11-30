@@ -83,6 +83,7 @@ const cfg = parseStoreConfig({
   HCG_STORE_PUBLISHING_CLIENT_IDS: `${MAKER_CLIENT},${STORE_MANAGER_CLIENT}`,
   HCG_STORE_PUBLISHER_CENTRAL_ID: "store.publish",
   HCG_STORE_RELEASE_APPROVER_CENTRAL_ID: "store.release.approve",
+  HCG_STORE_ADMIN_CENTRAL_ID: "store.admin",
   HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID: "store.release.publish",
   // TEST only: a stand-in key for the Pricing and Offers permission HCG has not issued yet.
   ...(process.env.SHIP_E2E_OFFERS_ID ? { HCG_STORE_OFFERS_CENTRAL_ID: process.env.SHIP_E2E_OFFERS_ID } : {}),

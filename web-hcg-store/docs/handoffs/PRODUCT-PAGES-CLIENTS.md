@@ -39,8 +39,8 @@ and neither re-implements publishing: HCG Store's server decides and records eve
 >    422 `too_small`/`sha256_mismatch`, 403 `not_publisher`/`another_publisher`, 404 `unknown_product`. A failed image
 >    must not fail the binary upload or the release: report it, and let the user retry or skip.
 > 6. **Copy:** after shipping, tell the user that the images were attached to the release for review and that a Store
->    curator adds them to the product page in the Control Center. Link to
->    `<store origin>/control-center?tab=products&product=<productId>&view=page`.
+>    curator (an HCG Store administrator) adds them to the product page in the Control Center. Link to
+>    `<store origin>/control-center/products/<productId>/page`.
 >
 > **Do not:** edit or publish product pages (`…/page/draft`, `…/page/publish`; publishing is browser-only and would
 > be refused), keep a local product registry, or resize, re-encode or crop images: send the originals.
@@ -84,7 +84,8 @@ and neither re-implements publishing: HCG Store's server decides and records eve
 >    - Support reordering screenshots, platform, caption, alt text, remove/restore default, and the 1:1 / 3:1 crop
 >      rectangles (`crop: {x, y, w, h}` in the image's 0–1 coordinates; the server refuses other aspect ratios).
 >    - Discard with `DELETE …/page/draft` and the same `If-Match`.
-> 3. **Preview and publish:** open `<origin>/control-center?tab=products&product=<id>&view=page` in the browser.
+> 3. **Preview and publish:** open `<origin>/control-center/products/<id>/page` in the browser (HCG Store
+>    administrators only: the browser Control Center needs HCG's `store.admin` grant; the app's bearer API does not).
 >    Preview, publish and restore happen there; `…/page/publish` and `…/page/restore` refuse app tokens.
 > 4. **Sync:** follow `GET /api/v1/publishing/changes?since=<seq>` and refresh a product's page state on
 >    `product-page.media-uploaded`, `product-page.draft-saved`, `product-page.draft-discarded`,

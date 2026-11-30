@@ -46,7 +46,9 @@ function exe(size = 300_000): Buffer {
 async function populate(h: Harness) {
   const ledger = h.authority as TestLedgerAuthority;
   ledger.grant(OWNER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+  ledger.grant(OWNER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(REVIEWER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.publish"), "test", null);
   const owner = await h.signIn(OWNER);
   const reviewer = await h.signIn(REVIEWER);

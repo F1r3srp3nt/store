@@ -59,7 +59,7 @@ export function usePublishingAccess(): Ctx {
   return ctx;
 }
 
-/** True when HCG grants this account a publishing or administration permission (submit, approve or publish). */
+/** True only when HCG grants this account HCG Store administration (the central administration permission). Publishing permissions alone do not. */
 export function canAdminister(state: AdminState): state is { status: "ok"; me: Me } {
   return state.status === "ok" && state.me.administrator;
 }

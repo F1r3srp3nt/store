@@ -170,7 +170,9 @@ describe("temporary free testing through HCG Store's release lifecycle", () => {
     });
     h!.idp.otherClients.add(MAKER);
     ledger().grant("pub", "hcg.store", featureEdition("store.publish"), "t", null);
+    ledger().grant("pub", "hcg.store", "feature:store.admin", "t", null); // HCG Store administration (browser Control Center)
     ledger().grant("rev", "hcg.store", featureEdition("store.release.approve"), "t", null);
+    ledger().grant("rev", "hcg.store", "feature:store.admin", "t", null); // HCG Store administration (browser Control Center)
     ledger().grant("rev", "hcg.store", featureEdition("store.release.publish"), "t", null);
     const deb = debPackage(PKG, "1.1.0", "iphoneos-arm64");
     const token = await h!.idp.accessToken({ sub: "pub", email: "pub@example.test", name: "Pub" }, MAKER);

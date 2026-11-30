@@ -64,6 +64,10 @@ kill_timeout = 10
   HCG_STORE_RELEASE_APPROVER_CENTRAL_ID = "store.release.approve"
   # Publication of approved releases ("enabled"). The feature must exist on hcg.store in HCG ERP and be granted.
   HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID = "store.release.publish"
+  # Store administration (the browser Control Center): its own personal grant on hcg.store. Publishing, approval,
+  # publication, product ownership, purchases and the Founder policy never imply it. HCG must create the feature in
+  # ERP (App Integrations → HCG Store → Feature access) and grant it to each administrator.
+  HCG_STORE_ADMIN_CENTRAL_ID = "store.admin"
 
 [[mounts]]
   source = "hcg_store_data"
