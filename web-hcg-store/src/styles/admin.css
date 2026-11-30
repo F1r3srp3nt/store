@@ -306,6 +306,7 @@ html[data-theme="frost"] .cc-no { color: #b42318; }
 .adm-perms li { padding: 3px 10px; font-size: 12.5px; color: var(--text-faint); }
 .adm-perms li.is-on { color: var(--text-muted); }
 .adm-scrim { display: none; }
+.adm-side__close { display: none; }
 
 .adm-main { min-width: 0; padding: 22px clamp(16px, 3vw, 36px) 64px; outline: none; }
 .adm-gate { max-width: 720px; margin: 48px auto; padding: 0 16px; outline: none; }
@@ -351,12 +352,13 @@ html[data-theme="frost"] .cc-no { color: #b42318; }
   .adm-top__who { display: none; }
   .adm { grid-template-columns: minmax(0, 1fr); }
   .adm-side {
-    position: fixed; z-index: 45; top: 60px; left: 0; bottom: 0; height: auto; width: min(300px, 86vw);
+    position: fixed; z-index: 60; top: 0; left: 0; bottom: auto; height: 100vh; height: 100dvh; max-height: none; width: min(300px, 86vw); padding-top: 12px;
     transform: translateX(-102%); visibility: hidden; transition: transform var(--t-fast) var(--ease), visibility 0s linear var(--t-fast);
     background: rgb(var(--deep-rgb) / 0.98); box-shadow: 0 20px 50px rgb(0 0 0 / 0.4);
   }
   .adm.is-drawer-open .adm-side { transform: none; visibility: visible; transition: transform var(--t-fast) var(--ease); }
-  .adm.is-drawer-open .adm-scrim { display: block; position: fixed; inset: 60px 0 0; z-index: 44; border: 0; background: rgb(0 0 0 / 0.45); }
+  .adm.is-drawer-open .adm-scrim { display: block; position: fixed; inset: 0; z-index: 55; border: 0; background: rgb(0 0 0 / 0.5); }
+  .adm-side__close { display: inline-flex; align-self: flex-end; }
 }
 @media (max-width: 560px) {
   .adm-top__back span { display: none; }

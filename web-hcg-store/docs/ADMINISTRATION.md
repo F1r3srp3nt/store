@@ -49,6 +49,15 @@ Nothing on these pages is estimated. An empty list says what was checked.
 
 ![Store administration card](screenshots/control-center/23-account-store-administration-card.webp)
 
+![Overview](screenshots/control-center/24c-admin-overview.webp)
+
+![System status](screenshots/control-center/24-admin-system-status.webp)
+
+On a phone the sidebar is a drawer (menu button in the top bar). A publisher without the administration grant is
+refused and told that submission from the apps does not need it:
+
+![Mobile drawer](screenshots/control-center/25-admin-mobile-drawer.webp) ![Publisher refused](screenshots/control-center/22-publisher-not-administrator.webp)
+
 ## 0a. Product pages
 
 **Products → Edit product page** manages a product's images (icon, cover, hero banner, screenshot gallery) and

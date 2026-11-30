@@ -26,7 +26,7 @@ function exeFile(name: string, env: string | undefined): string {
   if (env && existsSync(env)) copyFileSync(env, out);
   else {
     const b = Buffer.concat([Buffer.alloc(512), randomBytes(150_000)]);
-    b.write("MZ", 0, "latin1"); b.writeUInt32LE(128, 60); b.write("PE\0\0", 128, "latin1"); b.writeUInt16LE(0x20b, 152);
+    b.write("MZ", 0, "latin1"); b.writeUInt32LE(128, 60); b.write("PE\0\0", 128, "latin1"); b.writeUInt16LE(0x8664, 132); b.writeUInt16LE(0x20b, 152);
     writeFileSync(out, b);
   }
   return out;
@@ -177,7 +177,7 @@ test("a second person approves and publishes in the browser; a Windows update su
   await expect(card.getByTestId("lifecycle")).toHaveText("current");
 
   // Owner prepares 1.1.0 for Windows x64, set to supersede the previous compatible release once published.
-  const owner = await signIn(browser, "cc-owner");
+  const owner = await signIn(browser, "cc-owner", "/control-center/releases/upload");
   await owner.getByLabel("Product", { exact: true }).selectOption("fixture-quasar-shell");
   await owner.getByLabel("Version", { exact: true }).fill("1.1.0");
   await owner.getByLabel("Build", { exact: true }).fill("110");
@@ -264,7 +264,7 @@ const REVIEWER = `rx-reviewer-${Date.now()}`;
 
 function rxExe(name: string): string {
   const b = Buffer.concat([Buffer.alloc(512), randomBytes(120_000)]);
-  b.write("MZ", 0, "latin1"); b.writeUInt32LE(128, 60); b.write("PE\0\0", 128, "latin1"); b.writeUInt16LE(0x20b, 152);
+  b.write("MZ", 0, "latin1"); b.writeUInt32LE(128, 60); b.write("PE\0\0", 128, "latin1"); b.writeUInt16LE(0x8664, 132); b.writeUInt16LE(0x20b, 152);
   const out = join(dir, name);
   writeFileSync(out, b);
   return out;
@@ -471,6 +471,8 @@ test("administration entry: only the Account page's Store administration card (a
   await pub.screenshot({ path: join(SHOTS, "22-publisher-not-administrator.png") });
 
   // An administrator: the card sits near the top of Account, before the account panels.
+  await grant("cc-owner", "store.publish");
+  await grant("cc-owner", "store.admin");
   const page = await signIn(browser, "cc-owner", "/account");
   const card = page.getByTestId("store-admin-card");
   await expect(card).toBeVisible();
@@ -510,7 +512,11 @@ test("administration entry: only the Account page's Store administration card (a
   await expect(m.getByTestId("admin-sidebar")).toBeHidden();
   await m.getByTestId("admin-menu-toggle").click();
   await expect(m.getByTestId("admin-sidebar")).toBeVisible();
+  await m.waitForTimeout(400); // let the drawer finish sliding in
   await m.screenshot({ path: join(SHOTS, "25-admin-mobile-drawer.png") });
+  await m.getByTestId("admin-menu-close").click();
+  await expect(m.getByTestId("admin-sidebar")).toBeHidden();
+  await m.getByTestId("admin-menu-toggle").click();
   await m.getByTestId("nav-review").click();
   await expect(m.getByRole("heading", { level: 1, name: "Review queue" })).toBeVisible();
   await expect(m.getByTestId("admin-sidebar")).toBeHidden();

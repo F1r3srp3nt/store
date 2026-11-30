@@ -195,6 +195,9 @@ function Workspace({ me }: { me: Me }) {
       <AdminTopBar onMenu={() => setOpen((o) => !o)} menuOpen={open} menuId={drawerId} />
       <div className={`adm${open ? " is-drawer-open" : ""}`}>
         <aside id={drawerId} className="adm-side" aria-label="Administration sections" data-testid="admin-sidebar">
+          <button type="button" className="tool-button adm-side__close" onClick={() => setOpen(false)} data-testid="admin-menu-close">
+            <IconClose /><span className="visually-hidden">Close administration menu</span>
+          </button>
           <nav aria-label="Administration">
             {NAV.map((g) => (
               <div key={g.group} className="adm-side__group">
