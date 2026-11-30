@@ -667,6 +667,24 @@ describe("HCG Store administration (Control Center)", () => {
     expect(within(side).getByText(/Approve —/)).toBeTruthy();
   });
 
+  it("brands the top bar with the official HCG STORE wordmark (alt \"HCG Store\"), the Administration badge apart, linking to the overview", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({}, true) };
+    renderAt("/control-center/system");
+    const logo = (await screen.findByTestId("admin-logo")) as HTMLImageElement;
+    expect(logo.getAttribute("alt")).toBe("HCG Store");
+    expect(logo.getAttribute("src")).toMatch(/brand\/hcg-store-wordmark-dark-720\.webp$/);
+    expect(logo.getAttribute("srcset")).toMatch(/hcg-store-wordmark-dark-1440\.webp 1440w/);
+    // Intrinsic size of the artwork, so the browser keeps its aspect ratio.
+    expect([logo.getAttribute("width"), logo.getAttribute("height")]).toEqual(["1440", "282"]);
+    const link = screen.getByTestId("admin-logo-link");
+    expect(link.getAttribute("href")).toBe("/control-center");
+    expect(screen.getByRole("link", { name: "HCG Store" })).toBe(link);
+    // The badge is its own element, outside the logo link; the old small mark and separate text are gone.
+    const badge = screen.getByText("Administration", { selector: ".adm-top__tag" });
+    expect(link.contains(badge)).toBe(false);
+    expect(document.querySelector('.adm-top img[src*="hcg-mark-"]')).toBeNull();
+  });
+
   it("keeps action permissions: an administrator without the publishing permission cannot open the upload form", async () => {
     server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true }, true), manager: { auditIntact: true, releases: [] } };
     renderAt("/control-center/releases/upload");

@@ -271,6 +271,42 @@ test("the Control Center renders in all six HCG Store themes", async ({ browser 
   }
 });
 
+test("the top bar shows the official HCG STORE wordmark at its own aspect ratio, readable on desktop and phones; the badge stays separate", async ({ browser }) => {
+  const page = await signIn(browser, "cc-reviewer", "/control-center/releases");
+  for (const [theme, file, ratio] of [["sovereign", "dark", 1440 / 282], ["frost", "light", 1440 / 276]] as const) {
+    await page.evaluate((t) => localStorage.setItem("hcg-store.theme", t), theme);
+    for (const width of [1360, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${STORE}/control-center/releases`);
+      const logo = page.getByTestId("admin-logo");
+      await expect(logo).toBeVisible();
+      await expect(logo).toHaveAttribute("alt", "HCG Store");
+      await expect(logo).toHaveAttribute("src", new RegExp(`hcg-store-wordmark-${file}-720\\.webp$`));
+      // Wait until the theme's own rendition is decoded (the source follows the theme after it is applied).
+      await expect.poll(() => logo.evaluate((img: HTMLImageElement) => (img.complete && img.naturalWidth > 0 ? img.currentSrc : ""))).toMatch(new RegExp(`hcg-store-wordmark-${file}-(720|1440)\\.webp$`));
+      const m = await logo.evaluate((img: HTMLImageElement) => {
+        const r = img.getBoundingClientRect();
+        const tag = document.querySelector(".adm-top__tag")!.getBoundingClientRect();
+        return { w: r.width, h: r.height, loaded: img.complete && img.naturalWidth > 0, inView: r.left >= 0 && r.right <= window.innerWidth,
+          // Beside the wordmark, or (narrow phones) below it: never on top of it.
+          tagVisible: tag.width > 0, overlap: tag.left < r.right && tag.top < r.bottom, overflow: document.documentElement.scrollWidth > window.innerWidth };
+      });
+      expect(m.loaded, `${theme} ${width}`).toBe(true);
+      // Never stretched: the rendered box has the artwork's own proportions (the files' own: 1440×282 dark, 1440×276 light).
+      expect(Math.abs(m.w / m.h - ratio), `${theme} ${width}`).toBeLessThan(0.05);
+      // Readable (at least ~24 px tall), never cropped by the viewport, and the badge beside it, not over it.
+      expect(m.h, `${theme} ${width}`).toBeGreaterThanOrEqual(24);
+      expect([m.inView, m.tagVisible, m.overlap, m.overflow], `${theme} ${width}`).toEqual([true, true, false, false]);
+      await page.locator(".adm-top").screenshot({ path: join(SHOTS, `08-admin-logo-${theme}-${width}.png`) });
+    }
+  }
+  // The logo keeps the existing destination: the administration overview.
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.evaluate(() => localStorage.setItem("hcg-store.theme", "sovereign"));
+  await page.getByRole("link", { name: "HCG Store" }).first().click();
+  await expect(page).toHaveURL(`${STORE}/control-center`);
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Complete website release lifecycle (founder exception, readiness, signing, review decisions). Same serial chain as
 // above: one mock HCG Connect, one TEST Store, never two sign-ins at once.
@@ -430,10 +466,19 @@ test("a reviewer requests changes and rejects with recorded reasons; an ordinary
   expect(r).toEqual([403, "not_administrator"]);
 });
 
-// Payment Provider Studio (Sileo / Zebra). Same serial chain: the Founder (HCG's Founder policy) manages it; an
-// administrator without Pricing and Offers or the Founder policy can only view it; customers cannot reach it.
-test("the Founder configures the Sileo payment provider in the Payment Provider Studio; health and the Sileo preview follow", async ({ browser }) => {
+// Payment Provider Studio (Sileo / Zebra). Same serial chain: the Founder manages it once HCG grants store.offers; an
+// administrator without Pricing and Offers (store.offers, a personal grant) can only view it, the Founder included;
+// customers cannot reach it.
+test("the Founder configures the Sileo payment provider in the Payment Provider Studio once HCG grants Pricing and Offers; health and the Sileo preview follow", async ({ browser }) => {
+  // The Founder policy alone is product ownership, not a commerce grant: the Studio is read-only without store.offers.
+  const before = await signInAs(browser, FOUNDER, "/control-center/payments");
+  const readOnly = before.getByTestId("payment-provider-studio");
+  await expect(readOnly).toContainText("Changing them needs HCG Store's Pricing and Offers permission (store.offers");
+  await expect(readOnly.getByTestId("studio-save")).toBeDisabled();
+  await expect(before.getByTestId("admin-sidebar")).toContainText("Offers and prices —");
+  await control(`/__e2e/grant/${FOUNDER}/store.offers`);
   const page = await signInAs(browser, FOUNDER, "/control-center/payments");
+  await expect(page.getByTestId("admin-sidebar")).toContainText("Offers and prices ✓");
   const studio = page.getByTestId("payment-provider-studio");
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("studio-availability")).toHaveText("Disabled");

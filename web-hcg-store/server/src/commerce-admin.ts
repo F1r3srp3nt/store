@@ -17,8 +17,8 @@
  *   GET  /api/v1/repo/packages                     HCG Repo: what HCG Store distributes, per package and version
  *   POST /api/v1/repo/packages/verify              HCG Repo: does this exact .deb belong to an approved release?
  *
- * Who: reading needs one of HCG Store's staff permissions (HCG decides) or the Founder policy confirmed by HCG.
- * Changes need the Pricing and Offers permission (HCG_STORE_OFFERS_CENTRAL_ID) or the confirmed Founder policy. Browser
+ * Who: reading needs one of HCG Store's staff permissions (HCG's personal grants). Changes need the Pricing and Offers
+ * permission (HCG_STORE_OFFERS_CENTRAL_ID); the Founder all-products policy never authorises them. Browser
  * changes carry the session's CSRF token. Nothing here can grant an entitlement, change a price or record a payment.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -47,11 +47,17 @@ export interface CommerceAdminCtx {
   repoFetch?: typeof fetch;
 }
 
+/**
+ * Who may read and change commerce settings: HCG's personal operational grants on hcg.store only. Changing them needs
+ * the Pricing and Offers permission (HCG_STORE_OFFERS_CENTRAL_ID, e.g. store.offers). The Founder all-products policy
+ * is product ownership, not an administration grant, so it never authorises a change here (it is still reported).
+ * Nothing here activates payments or changes a price: payments are switched separately on the server.
+ */
 async function rights(kit: CommerceAdminKit, actor: Actor) {
   const offers = await kit.permitted(actor, "offers", "hcg.store");
   const founder = (await kit.centralFounder(actor)).confirmed;
-  const staff = offers || founder || (await kit.permitted(actor, "publication", "hcg.store")) || (await kit.permitted(actor, "approve", "hcg.store")) || (await kit.permitted(actor, "publish", "hcg.store"));
-  return { read: staff, manage: offers || founder, offersPermission: offers, founder };
+  const staff = offers || (await kit.permitted(actor, "publication", "hcg.store")) || (await kit.permitted(actor, "approve", "hcg.store")) || (await kit.permitted(actor, "publish", "hcg.store"));
+  return { read: staff, manage: offers, offersPermission: offers, founder };
 }
 
 /** Facts about every channel, used by the Studio, the health inspector and HCG Repo. */
@@ -114,7 +120,7 @@ export async function commerceAdminRoute(ctx: CommerceAdminCtx, req: IncomingMes
     const r = await rights(kit, actor);
     if (!r.read) throw new HttpError(403, "not_staff", "HCG has not granted your account access to HCG Store administration.");
     const change = () => {
-      if (!r.manage) throw new HttpError(403, "not_commerce_manager", "Changing commerce settings needs HCG Store's Pricing and Offers permission or HCG's Founder policy.");
+      if (!r.manage) throw new HttpError(403, "not_commerce_manager", "Changing commerce settings needs HCG Store's Pricing and Offers permission (a personal grant from HCG). The Founder policy does not grant it.");
     };
     let match: RegExpExecArray | null;
 

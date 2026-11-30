@@ -85,6 +85,7 @@ async function main() {
       ["store.release.approve (approve)", cfg.publishing.approverCentralId],
       ["store.release.publish (publish)", cfg.publishing.publicationCentralId],
       ["store administration (Control Center)", cfg.publishing.adminCentralId],
+      ["Pricing and Offers (offers, prices, commerce settings)", cfg.publishing.offersCentralId],
     ] as const;
     const checks = [];
     for (const [label, feature] of features) {
@@ -105,14 +106,19 @@ async function main() {
           answer: sanitize(j),
         });
       }
-      // Administration counts only HCG's personal operational grant (as the server decides it).
-      const personalOnly = feature === cfg.publishing.adminCentralId;
+      // Administration and Pricing and Offers count only HCG's personal operational grant (as the server decides it).
+      const personalOnly = feature === cfg.publishing.adminCentralId || feature === cfg.publishing.offersCentralId;
       const counts = (x: { allowed: unknown; echoes: boolean; source: unknown }) => x.allowed === true && x.echoes && (!personalOnly || x.source === "personal_operational_grant");
       checks.push({ permission: label, feature, product: STORE_CENTRAL_PRODUCT_ID, personalGrantRequired: personalOnly, storeDecision: perOrg.some(counts) ? "granted" : "not granted", perOrg });
     }
     process.stdout.write(JSON.stringify({
       sessionRef: ref,
       accountRef: short(s.sub),
+      // The same one-way reference release-diagnosis prints (acct-…), so it can be compared with one computed centrally
+      // from the account ID, without printing the ID (this repository's logs are public).
+      account: `acct-${createHash("sha256").update(`hcg-store-diagnosis:${s.sub}`).digest("hex").slice(0, 10)}`,
+      // HCG's own /me answer for this session names the same immutable account ID as the session.
+      centralAccountMatchesSession: typeof (meJson as { user?: { id?: unknown } }).user?.id === "string" ? (meJson as { user: { id: string } }).user.id === s.sub : null,
       signInMatchedWithMe: rows[0]!.account_confirmed_at !== null,
       storeClient: cfg.hcgConnect.clientId,
       token: claims,

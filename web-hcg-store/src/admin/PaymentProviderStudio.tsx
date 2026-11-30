@@ -43,7 +43,7 @@ export function PaymentProviderStudio() {
           <div><dt>HCG Repo advertises it</dt><dd>Only when HCG Repo sets <code>[access] payment_endpoint</code> to the endpoint (after public launch approval).</dd></div>
           <div><dt>Protocol</dt><dd>{eff.protocols.join(", ")}</dd></div>
         </dl>
-        {!o.rights.manage && <p className="notice" role="note">You can view these settings. Changing them needs HCG Store's Pricing and Offers permission or HCG's Founder policy.</p>}
+        {!o.rights.manage && <p className="notice" role="note">You can view these settings. Changing them needs HCG Store's Pricing and Offers permission (store.offers, a personal grant from HCG). The Founder policy does not grant it.</p>}
       </section>
       <ProfileEditor o={o} onSaved={load} />
       <PreviewAndHealth o={o} />
@@ -101,7 +101,7 @@ function ProfileEditor({ o, onSaved }: { o: Overview; onSaved: () => void }) {
       <p className="fine">Live payments are not offered here: HCG Store has no approved live payment integration. Public availability also needs <code>HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved</code> on the server.</p>
       <div className="cc-actions">
         <button type="button" className="button button--primary button--small" disabled={disabled} onClick={() => void save()} data-testid="studio-save">{busy ? "Saving…" : "Save profile"}</button>
-        {!o.rights.manage && <span className="fine">Needs the Pricing and Offers permission or HCG's Founder policy.</span>}
+        {!o.rights.manage && <span className="fine">Needs the Pricing and Offers permission (store.offers).</span>}
       </div>
       {msg && <p className={`notice${msg.ok ? " notice--ok" : ""}`} role={msg.ok ? "status" : "alert"} data-testid="studio-message">{msg.text}</p>}
     </section>

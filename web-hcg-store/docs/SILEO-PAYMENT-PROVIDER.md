@@ -111,7 +111,7 @@ Client behaviour the implementation relies on:
 
 | Gate | Default | Who changes it |
 |---|---|---|
-| Provider availability (Studio): `disabled` / `internal` / `public` | `disabled` | Pricing and Offers permission or HCG's Founder policy |
+| Provider availability (Studio): `disabled` / `internal` / `public` | `disabled` | Pricing and Offers permission (`store.offers`, personal grant) |
 | `public` really public | Runs as `internal` | Also needs `HCG_STORE_SILEO_PUBLIC_APPROVED=founder-approved` on the server |
 | Internal testing | — | Only the Founder (confirmed by HCG's `/me` and `/access`) and people HCG grants an HCG Store permission can sign in |
 | Payments (Studio): `off` / `test` (sandbox) | `off` | Sandbox needs `HCG_STORE_PAYMENT_PROVIDER=test` or `hcg-payments`, both test mode only. Live: not implemented |
@@ -210,7 +210,8 @@ Not mapped, reported by the integration studio:
 
 Permissions:
 - Reading: any HCG Store staff permission, or the Founder policy.
-- Changes: the Pricing and Offers permission (`HCG_STORE_OFFERS_CENTRAL_ID`) or the Founder policy, plus the session's
+- Changes: the Pricing and Offers permission (`HCG_STORE_OFFERS_CENTRAL_ID` = `store.offers`, HCG's personal grant only;
+  never the Founder policy), plus the session's
   CSRF token.
 - Customers get 403.
 

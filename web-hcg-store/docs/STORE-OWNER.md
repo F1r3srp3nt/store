@@ -129,6 +129,31 @@ HCG Store → Feature access.
 
 HCG Executable Maker and HCG Store Manager do not need `store.admin`: they submit with `store.publish`.
 
+## The Owner's full HCG Store access (30 Nov 2026)
+
+Requested by the Owner for their existing central account (resolved by its verified e-mail address to its immutable
+account ID, centrally; HCG Store's one-way reference for that account is `acct-1b78745122`). HCG Store itself grants
+nothing: every permission below is HCG's personal operational grant on `hcg.store`, checked live on every action.
+
+| Central authority | What it allows in HCG Store | State |
+| --- | --- | --- |
+| Owner role (`user_roles`) | required for `store.admin` | live |
+| `store.admin` | Control Center: administration, media library, product pages, system status | live, granted |
+| `store.publish` | drafts, uploads, submission, product and page edits | live, granted |
+| `store.release.approve` | approve, reject, request changes | live, granted |
+| `store.release.publish` | publish, supersede, roll back, publish product pages | live, granted |
+| `store.offers` | offers, listed prices, free testing periods, commerce and payment-provider settings | **pending**: registered by main-site migration 0088 (F1r3srp3nt/hakmicapitalgroup#4), then granted by the Owner in ERP |
+| Founder policy (`founder_owner_all_products`) | the audited founder exception for releases the Founder submits personally | live; never waives artifact verification, signing or notarization, never an administration or pricing grant |
+
+"Offers and prices —" in the Control Center: HCG Store asks HCG for `HCG_STORE_OFFERS_CENTRAL_ID` (now `store.offers`).
+The feature does not exist centrally yet, so the answer is "not permitted" for everyone. The exact central operations
+(resolve the account, apply 0088, grant by account ID, confirm) are in the main site's
+`docs/hcg-store/store-offers-permission.md`. Verify afterwards with `mode=permission-diagnosis`: `account` =
+`acct-1b78745122`, `centralAccountMatchesSession` = true, "Pricing and Offers" = `granted`.
+
+Pricing and Offers never activates payments or changes a price: payments stay off (`HCG_STORE_PAYMENT_PROVIDER = "none"`)
+until separately approved.
+
 ## "HCG could not confirm everything you own right now" (My Library)
 
 Investigated 30 Nov 2026; **not** the administration problem. My Library asks HCG about each product edition. HCG's

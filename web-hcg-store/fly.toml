@@ -68,6 +68,11 @@ kill_timeout = 10
   # publication, product ownership, purchases and the Founder policy never imply it. HCG must create the feature in
   # ERP (App Integrations → HCG Store → Feature access) and grant it to each administrator.
   HCG_STORE_ADMIN_CENTRAL_ID = "store.admin"
+  # Pricing and Offers (offers, free testing periods, commerce and payment-provider settings): its own personal grant
+  # on hcg.store. The Founder policy, licences and purchases never imply it. Until HCG registers store.offers, /check
+  # answers feature_unavailable and nobody has it. It never activates payments or changes a price: payments stay off
+  # (HCG_STORE_PAYMENT_PROVIDER = "none" above) until separately approved.
+  HCG_STORE_OFFERS_CENTRAL_ID = "store.offers"
 
 [[mounts]]
   source = "hcg_store_data"
