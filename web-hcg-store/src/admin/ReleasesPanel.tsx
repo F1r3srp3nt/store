@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StoreApiError } from "../account/api";
 import { adminApi, type AdminRelease, type Me, type SwitchResult } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
-import { ReadinessInspector } from "./ReadinessInspector";
+import { notarizationText, ReadinessInspector, signingText } from "./ReadinessInspector";
 import { PUBLISHING_TIMEOUT_MS, withTimeout } from "./bounded";
 import { RetryNotice } from "./RetryNotice";
 
@@ -232,7 +232,7 @@ function ReleaseDetails({ release: r, onMessage }: { release: AdminRelease; onMe
             <td>{a.architectures.join(", ") || "any"}</td>
             <td>{a.sizeBytes.toLocaleString("en")} bytes</td>
             <td><code className="cc-hash">{a.sha256 ?? a.declaredSha256}</code></td>
-            <td>{a.validation?.signatureStructure ?? "—"} (structure) · {a.signingReported.status} (reported)</td>
+            <td>{a.evidence ? <>{signingText(a.evidence).text}{notarizationText(a.evidence) ? <><br />Notarization: {notarizationText(a.evidence)!.text}</> : null}<br /><span className="muted">Structure {a.validation?.signatureStructure ?? "—"} · reported {a.signingReported.status} (not verified)</span></> : <>{a.validation?.signatureStructure ?? "—"} (structure) · {a.signingReported.status} (reported, not verified)</>}</td>
             <td>{a.validation ? (a.validation.problems?.length ? a.validation.problems.join(" ") : `HCG Store: hash, format and archive checks passed. ${a.readiness.label}`) : "—"}</td>
             <td>{a.provenance?.passport ? `Matched${a.provenance.passport.provider ? ` (${a.provenance.passport.provider}${a.provenance.passport.runId ? ` run ${a.provenance.passport.runId}` : ""})` : ""}` : a.provenance?.buildProvider === "manual-upload" ? "None (manual upload)" : "—"}</td>
             <td>{a.status}</td>

@@ -66,6 +66,7 @@ import { isSemver } from "../../src/domain/version";
 import { BUILD_PROVIDER_IDS } from "../../src/domain/taxonomy";
 import { PUBLISHING_APPS, type PublishingApp } from "../../src/domain/publishing-clients";
 import { REJECTED_SHA256 } from "./release-import-request";
+import { latestVerification, meetsPublicMacosRequirement, type StoredVerification } from "./signing-verification";
 
 export interface Actor {
   sub: string;
@@ -283,6 +284,11 @@ type ArtifactRow = {
 };
 
 type Provenance = { sourceCommit: string | null; buildProvider: string | null; toolchain: string | null; validationReport: { tool: string; passed: boolean; summary: string } | null };
+type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration";
+/** Why an action is refused now, in the dimension it belongs to (account, release state, files, signing, ...). */
+type Blocker = { category: BlockerCategory; message: string };
+/** The code_signing section of an HCG Executable Maker Release Passport: Maker's own measurement, kept as REPORTED. */
+type PassportCodeSigning = { status: string | null; authority: string | null; teamId: string | null; signatureValid: boolean | null; gatekeeper: string | null; notarization: string | null; notarized: boolean | null };
 
 const ELIGIBILITY_RANK = { private: 0, "internal-testing": 1, public: 2 } as const;
 
@@ -338,14 +344,41 @@ export function createPublishing(deps: PublishingDeps) {
 
   /**
    * Mandatory signing for public delivery, which no exception changes: every macOS file customers would receive must be
-   * Developer ID signed and notarized (Gatekeeper blocks anything else on other Macs), and every iOS/Android device
-   * build must be installable. Returns the problems (empty: none).
+   * Developer ID signed and notarized AS VERIFIED BY HCG STORE for these exact bytes (signing-verification.ts; Gatekeeper
+   * blocks anything else on other Macs), and every iOS/Android device build must be installable. Returns the problems
+   * (empty: none).
    */
   function publicSigningProblems(releaseId: string): string[] {
-    const out: string[] = [];
+    return publicSigningBlockers(releaseId).map((b) => b.message);
+  }
+
+  /**
+   * The same requirements, each as a blocker in its own dimension (signing or notarization), worded so that "not
+   * checked" (no verification of these bytes) is never presented as a finding that the file fails.
+   */
+  function publicSigningBlockers(releaseId: string): Blocker[] {
+    const out: Blocker[] = [];
     for (const a of artifactsOf(releaseId).filter((x) => x.status === "verified" && !STAFF_ONLY_FORMATS.has(x.format)).map(artifactView)) {
-      if (a.platform === "macos" && a.readiness.status !== "ready") out.push(`${a.fileName}: ${a.readiness.label} Public macOS files must be Developer ID signed and notarized.`);
-      if ((a.kind === "device-build" || a.kind === "android-app") && ["unsigned", "not-installable"].includes(a.readiness.status)) out.push(`${a.fileName}: ${a.readiness.label}`);
+      if (a.platform === "macos") {
+        const ev = a.evidence;
+        const run = ev.signing.verifiedBy ? ` (HCG Store's macOS check, run ${ev.signing.verifiedBy.runId})` : "";
+        const verify = ` Verify it with HCG Store's macOS verification (Actions → "Verify macOS signing (HCG Store)", file ${a.id}).`;
+        switch (ev.signing.state) {
+          case "verified-valid": break;
+          case "not-checked": out.push({ category: "signing", message: `${a.fileName}: signature NOT CHECKED. HCG Store has no verification of these bytes${ev.signing.structure === "present" ? " (a signature structure is present, which is not a verification)" : ""}; reports from the uploader do not count.${verify}` }); break;
+          case "measured-unsigned": out.push({ category: "signing", message: `${a.fileName}: no code signature in the file (found by HCG Store). Public macOS files must be Developer ID signed and notarized; sign and notarize it, then upload the new file.` }); break;
+          case "verified-unsigned": out.push({ category: "signing", message: `${a.fileName}: unsigned${run}. Sign and notarize it, then upload the new file.` }); break;
+          case "verified-invalid": out.push({ category: "signing", message: `${a.fileName}: signature INVALID${run}. Sign it again, notarize it, then upload the new file.` }); break;
+          default: out.push({ category: "signing", message: `${a.fileName}: not signed with a Developer ID certificate${run}. Public macOS files must be Developer ID signed and notarized.` });
+        }
+        switch (ev.notarization.state) {
+          case "verified-notarized": case "measured-unsigned": break;
+          case "not-checked": out.push({ category: "notarization", message: `${a.fileName}: notarization NOT CHECKED: no verification of these bytes yet. This is not a finding that it is not notarized.${verify}` }); break;
+          case "verified-not-notarized": out.push({ category: "notarization", message: `${a.fileName}: NOT notarized${run}${ev.notarization.verified ? `: Gatekeeper ${ev.notarization.verified.gatekeeper}${ev.notarization.verified.source ? `, source ${ev.notarization.verified.source}` : ""}` : ""}. Notarize it (Executable Maker, notarytool), staple the ticket, then upload the notarized file: new bytes need a new review.` }); break;
+          default: out.push({ category: "notarization", message: `${a.fileName}: notarization could not be determined${run} (Gatekeeper gave no definite answer). Verify it again.` });
+        }
+      }
+      if ((a.kind === "device-build" || a.kind === "android-app") && ["unsigned", "not-installable"].includes(a.readiness.status)) out.push({ category: "signing", message: `${a.fileName}: ${a.readiness.label}` });
     }
     return out;
   }
@@ -362,8 +395,10 @@ export function createPublishing(deps: PublishingDeps) {
     return { confirmed: a.founderPolicy && store?.kind === "founder_owner", displayName: a.displayName };
   }
 
-  type Gate = { allowed: boolean; reasons: string[]; resolution: { action: string; label: string } | null };
-  const gate = (reasons: string[], resolution: Gate["resolution"] = null): Gate => ({ allowed: reasons.length === 0, reasons, resolution: reasons.length ? resolution : null });
+  type Gate = { allowed: boolean; reasons: string[]; blockers: Blocker[]; resolution: { action: string; label: string } | null };
+  const gate = (blockers: Blocker[], resolution: Gate["resolution"] = null): Gate => ({ allowed: blockers.length === 0, reasons: blockers.map((b) => b.message), blockers, resolution: blockers.length ? resolution : null });
+  const tag = (category: BlockerCategory) => (messages: string[]): Blocker[] => messages.map((message) => ({ category, message }));
+  const AUTH = tag("authorization"), STATE = tag("state"), INTEGRITY = tag("integrity"), SEPARATION = tag("separation"), CONFIG = tag("configuration");
 
   /**
    * Release Readiness Inspector: for this person and this release, what is ready, what is missing, and for each step
@@ -379,7 +414,7 @@ export function createPublishing(deps: PublishingDeps) {
     const rejected = views.filter((a) => a.status === "rejected");
     const notes = JSON.parse(r.release_notes) as string[];
     const provenanceMissing = verified.filter((a) => a.provenance?.buildProvider !== "manual-upload" && (!a.provenance?.sourceCommit || !a.provenance?.buildProvider || !a.provenance?.toolchain));
-    const signing = publicSigningProblems(r.id);
+    const signing = publicSigningBlockers(r.id);
     const sameParty = isSameParty(r, actor.sub);
     const exception = activeException(db, r.id, actor.sub);
     const open = ["draft", "submitted", "approved"].includes(r.status);
@@ -390,57 +425,59 @@ export function createPublishing(deps: PublishingDeps) {
     const pubOn = P.publicationEnabled && publicationOn(r.product_id);
 
     const submit = gate([
-      ...(!may.submit ? [`HCG has not granted your account ${P.publisherCentralId} for HCG Store.`] : []),
-      ...(r.status !== "draft" ? [`The release is ${r.status}; only a draft is submitted.`] : []),
-      ...(r.status === "draft" && !verified.length ? ["No verified file yet: upload at least one file and let HCG Store verify it."] : []),
-      ...(r.status === "draft" && pending.length ? [`Uploads in progress: ${pending.map((a) => a.fileName).join(", ")}. Finish or remove them.`] : []),
-      ...(r.status === "draft" && !notes.length ? ["Release notes are empty."] : []),
-      ...(r.status === "draft" && provenanceMissing.length ? [`Build provenance (source commit, build provider, toolchain) is missing for ${provenanceMissing.map((a) => a.fileName).join(", ")}; upload them again with it, or as a manual upload.`] : []),
-      ...(r.imported_from && actor.via !== "web" ? ["An imported release is submitted in the browser."] : []),
+      ...AUTH(!may.submit ? [`HCG has not granted your account ${P.publisherCentralId} for HCG Store.`] : []),
+      ...STATE(r.status !== "draft" ? [`The release is ${r.status}; only a draft is submitted.`] : []),
+      ...INTEGRITY(r.status === "draft" && !verified.length ? ["No verified file yet: upload at least one file and let HCG Store verify it."] : []),
+      ...INTEGRITY(r.status === "draft" && pending.length ? [`Uploads in progress: ${pending.map((a) => a.fileName).join(", ")}. Finish or remove them.`] : []),
+      ...STATE(r.status === "draft" && !notes.length ? ["Release notes are empty."] : []),
+      ...INTEGRITY(r.status === "draft" && provenanceMissing.length ? [`Build provenance (source commit, build provider, toolchain) is missing for ${provenanceMissing.map((a) => a.fileName).join(", ")}; upload them again with it, or as a manual upload.`] : []),
+      ...STATE(r.imported_from && actor.via !== "web" ? ["An imported release is submitted in the browser."] : []),
     ], r.status === "draft" && !notes.length ? { action: "edit", label: "Add release notes" } : r.status === "draft" && !verified.length ? { action: "upload", label: "Upload files" } : null);
 
     const founderGate = gate([
-      ...(P.founderWebExceptions === "off" ? ["Founder exceptions on the website are switched off on this Store (HCG_STORE_FOUNDER_WEB_EXCEPTIONS=off)."] : []),
-      ...(!sameParty ? ["Not needed: you neither created nor submitted this release, so you may approve or publish it normally."] : []),
-      ...(exception ? [`Already recorded (${exception.id}) for these exact files.`] : []),
-      ...(!open ? [`The release is ${r.status}; an exception is only for a release not yet published.`] : []),
-      ...(open && !verified.length ? ["The release has no verified files to bind the exception to."] : []),
-      ...(pending.length ? ["Uploads are still in progress."] : []),
-      ...(!(may.submit && may.approve && may.publication) ? ["HCG must grant you store.publish, store.release.approve and store.release.publish for HCG Store."] : []),
-      ...(founder?.unavailable ? [`HCG could not confirm the Founder policy right now (${founder.unavailable}). Try again shortly.`] : []),
-      ...(founder && !founder.unavailable && !founder.confirmed ? ["HCG does not confirm the Founder policy (founder_owner_all_products) for your account and HCG Store, so you cannot record a founder exception. Ask another person to approve."] : []),
-      ...(publicRequested && signing.length ? ["The files do not meet the mandatory signing requirements for public delivery; an exception never changes them.", ...signing] : []),
-      ...(actor.via !== "web" ? ["A founder exception is recorded in the browser."] : []),
+      ...CONFIG(P.founderWebExceptions === "off" ? ["Founder exceptions on the website are switched off on this Store (HCG_STORE_FOUNDER_WEB_EXCEPTIONS=off)."] : []),
+      ...SEPARATION(!sameParty ? ["Not needed: you neither created nor submitted this release, so you may approve or publish it normally."] : []),
+      ...SEPARATION(exception ? [`Already recorded (${exception.id}) for these exact files.`] : []),
+      ...STATE(!open ? [`The release is ${r.status}; an exception is only for a release not yet published.`] : []),
+      ...INTEGRITY(open && !verified.length ? ["The release has no verified files to bind the exception to."] : []),
+      ...INTEGRITY(pending.length ? ["Uploads are still in progress."] : []),
+      ...AUTH(!(may.submit && may.approve && may.publication) ? ["HCG must grant you store.publish, store.release.approve and store.release.publish for HCG Store."] : []),
+      ...AUTH(founder?.unavailable ? [`HCG could not confirm the Founder policy right now (${founder.unavailable}). Try again shortly.`] : []),
+      ...AUTH(founder && !founder.unavailable && !founder.confirmed ? ["HCG does not confirm the Founder policy (founder_owner_all_products) for your account and HCG Store, so you cannot record a founder exception. Ask another person to approve."] : []),
+      // An exception resolves only the self-approval restriction: the files must already meet the signing and
+      // notarization requirements, which it never waives.
+      ...(publicRequested ? signing : []),
+      ...STATE(actor.via !== "web" ? ["A founder exception is recorded in the browser."] : []),
     ]);
 
     const approve = gate([
-      ...(!pubOn ? ["Approval and publication are switched off for this product on this Store."] : []),
-      ...(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
-      ...(r.status !== "submitted" && r.status !== "approved" ? [r.status === "draft" ? "The release is a draft: submit it for review first." : `The release is ${r.status}.`] : []),
-      ...(actor.via !== "web" ? ["Releases are approved in the browser."] : []),
-      ...separation("approval"),
-      ...(publicRequested && signing.length ? signing : []),
-      ...(publicRequested && !centralOk ? ["Public release needs the product in HCG's catalogue with a confirmed central product ID."] : []),
+      ...CONFIG(!pubOn ? ["Approval and publication are switched off for this product on this Store."] : []),
+      ...AUTH(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
+      ...STATE(r.status !== "submitted" && r.status !== "approved" ? [r.status === "draft" ? "The release is a draft: submit it for review first." : `The release is ${r.status}.`] : []),
+      ...STATE(actor.via !== "web" ? ["Releases are approved in the browser."] : []),
+      ...SEPARATION(separation("approval")),
+      ...(publicRequested ? signing : []),
+      ...CONFIG(publicRequested && !centralOk ? ["Public release needs the product in HCG's catalogue with a confirmed central product ID."] : []),
     ], r.status === "draft" && submit.allowed ? { action: "submit", label: "Submit for review" } : sameParty && !exception && publicRequested && founderGate.allowed ? { action: "founder-exception", label: "Record founder exception" } : null);
 
     const publish = gate([
-      ...(!pubOn ? ["Approval and publication are switched off for this product on this Store."] : []),
-      ...(!may.publication ? [`HCG has not granted your account ${P.publicationCentralId} for HCG Store.`] : []),
-      ...(r.status !== "approved" ? [r.status === "published" ? "Already published." : "Only an approved release is published: approve it first."] : []),
-      ...(r.status === "approved" && r.approved_eligibility !== "public" ? [`Approved for ${r.approved_eligibility} only; publication is for public releases.`] : []),
-      ...(r.availability !== "available" ? [`The release is ${r.availability}.`] : []),
-      ...(actor.via !== "web" ? ["Releases are published in the browser."] : []),
-      ...(r.status === "approved" ? separation("publication") : []),
+      ...CONFIG(!pubOn ? ["Approval and publication are switched off for this product on this Store."] : []),
+      ...AUTH(!may.publication ? [`HCG has not granted your account ${P.publicationCentralId} for HCG Store.`] : []),
+      ...STATE(r.status !== "approved" ? [r.status === "published" ? "Already published." : "Only an approved release is published: approve it first."] : []),
+      ...STATE(r.status === "approved" && r.approved_eligibility !== "public" ? [`Approved for ${r.approved_eligibility} only; publication is for public releases.`] : []),
+      ...STATE(r.availability !== "available" ? [`The release is ${r.availability}.`] : []),
+      ...STATE(actor.via !== "web" ? ["Releases are published in the browser."] : []),
+      ...SEPARATION(r.status === "approved" ? separation("publication") : []),
       ...(r.status === "approved" && r.approved_eligibility === "public" ? signing : []),
-      ...(r.status === "approved" && approvalBinding(r.id)?.matchesCurrent === false ? ["The approval covers different files than the release has now: submit and approve it again."] : []),
+      ...INTEGRITY(r.status === "approved" && approvalBinding(r.id)?.matchesCurrent === false ? ["The approval covers different files than the release has now: submit and approve it again."] : []),
     ]);
     const review = (what: string) => gate([
-      ...(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
-      ...(!["submitted", "approved"].includes(r.status) ? [`Only a submitted or approved (unpublished) release can be ${what}.`] : []),
+      ...AUTH(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
+      ...STATE(!["submitted", "approved"].includes(r.status) ? [`Only a submitted or approved (unpublished) release can be ${what}.`] : []),
     ]);
     const edit = gate([
-      ...(!may.submit ? [`HCG has not granted your account ${P.publisherCentralId} for HCG Store.`] : []),
-      ...(!open ? [`The release is ${r.status}; its record is final. Create a new build instead.`] : []),
+      ...AUTH(!may.submit ? [`HCG has not granted your account ${P.publisherCentralId} for HCG Store.`] : []),
+      ...STATE(!open ? [`The release is ${r.status}; its record is final. Create a new build instead.`] : []),
     ]);
     const steps = { submit, founderException: founderGate, approve, publish, reject: review("rejected"), requestChanges: review("returned for changes"), edit };
     const next = r.status === "draft" ? submit : r.status === "submitted" ? approve : r.status === "approved" ? publish : null;
@@ -452,10 +489,22 @@ export function createPublishing(deps: PublishingDeps) {
       files: {
         verified: verified.length, pending: pending.length, rejected: rejected.length,
         list: views.map((a) => ({ id: a.id, fileName: a.fileName, platform: a.platform, status: a.status, sha256: a.sha256, signingReported: a.signingReported.status,
-          readiness: a.readiness, problems: (a.validation as { problems?: string[] } | null)?.problems ?? [], passport: (() => { const pp = (a.provenance as (Provenance & { passport?: { provider: string | null; runId: string | null; commit: string | null } }) | null)?.passport; return pp ? { matched: true, provider: pp.provider ?? null, runId: pp.runId ?? null, commit: pp.commit ?? null } : null; })(),
+          readiness: a.readiness, evidence: a.evidence, problems: (a.validation as { problems?: string[] } | null)?.problems ?? [], passport: (() => { const pp = (a.provenance as (Provenance & { passport?: { provider: string | null; runId: string | null; commit: string | null } }) | null)?.passport; return pp ? { matched: true, provider: pp.provider ?? null, runId: pp.runId ?? null, commit: pp.commit ?? null } : null; })(),
           buildProvider: a.provenance?.buildProvider ?? null })),
       },
-      signing: { publicBlockers: signing, notarized: verified.filter((a) => a.platform === "macos").map((a) => ({ fileName: a.fileName, notarized: a.readiness.status === "ready" })) },
+      signing: {
+        publicBlockers: signing.map((b) => b.message),
+        // Per macOS file: true = notarized, false = verified NOT notarized, null = not checked / undetermined.
+        notarized: verified.filter((a) => a.platform === "macos").map((a) => ({ fileName: a.fileName, artifactId: a.id, state: a.evidence.notarization.state, notarized: a.evidence.notarization.state === "verified-notarized" ? true : a.evidence.notarization.state === "verified-not-notarized" ? false : null })),
+      },
+      // Each requirement on its own, for the files as they are now (what an action needs is in steps.*.blockers).
+      requirements: {
+        authorization: { submit: may.submit, approve: may.approve, publication: may.publication },
+        integrity: { verifiedFiles: verified.length, pending: pending.length, rejected: rejected.length, filesDigest: artifactSetDigest(db, r.id), approvalMatchesFiles: ["approved", "published"].includes(r.status) ? approvalBinding(r.id)?.matchesCurrent ?? null : null },
+        signing: { required: publicRequested, met: !signing.some((b) => b.category === "signing"), blockers: signing.filter((b) => b.category === "signing").map((b) => b.message) },
+        notarization: { required: publicRequested && verified.some((a) => a.platform === "macos" && a.customerDelivery), met: !signing.some((b) => b.category === "notarization"), blockers: signing.filter((b) => b.category === "notarization").map((b) => b.message) },
+        separation: { required: publicRequested, sameParty, resolvedBy: !sameParty ? "independent-review" : exception ? "founder-exception" : null },
+      },
       permissions: { ...may, required: { submit: P.publisherCentralId, approve: P.approverCentralId, publish: P.publicationCentralId } },
       governance: {
         sameParty, createdBy: r.created_by === actor.sub ? "you" : r.created_by.startsWith("import:") ? r.created_by : "another account",
@@ -689,9 +738,11 @@ export function createPublishing(deps: PublishingDeps) {
     const reported = (JSON.parse(a.signing_reported) as { status: string }).status;
     // The Store's own finding wins; before the upload is complete only the declaration (or the format) is known.
     const kind = (validation?.content?.kind ?? a.declared_kind ?? kindFromFormat(a.platform, a.format) ?? undefined) as ArtifactKind | undefined;
-    const readiness = installReadiness(a.platform, kind, validation?.signatureStructure ?? "not-checked", reported, validation?.content?.ios);
+    const verified = a.platform === "macos" && a.status === "verified" ? latestVerification(db, a.id, a.sha256) : null;
+    const readiness = installReadiness(a.platform, kind, validation?.signatureStructure ?? "not-checked", reported, validation?.content?.ios, verified);
     return {
       kind, declaredKind: a.declared_kind, kindCheckedByStore: Boolean(validation?.content?.kind), readiness,
+      evidence: evidenceOf(a, validation?.signatureStructure ?? "not-checked", verified),
       id: a.id, fileName: a.file_name, platform: a.platform, format: a.format, architectures: JSON.parse(a.architectures), minimumOs: a.minimum_os,
       sizeBytes: a.size_bytes, declaredSha256: a.declared_sha256, sha256: a.sha256, status: a.status, receivedBytes: up?.received_bytes ?? (a.status === "verified" ? a.size_bytes : 0),
       validation: a.validation ? JSON.parse(a.validation) : null, signingReported: JSON.parse(a.signing_reported), package: a.package ? JSON.parse(a.package) : null,
@@ -702,6 +753,44 @@ export function createPublishing(deps: PublishingDeps) {
       // What HCG Store's own verification is bound to: these exact bytes. Replacing them is a new file that HCG Store
       // verifies again, and takes a submitted or approved release back to draft.
       verification: a.status === "verified" ? { sha256: a.sha256, sizeBytes: a.size_bytes, verifiedAt: a.completed_at } : null,
+    };
+  }
+
+  /**
+   * The evidence for one file, kept in separate dimensions and levels (signing-verification.ts):
+   *   integrity: HCG Store's own hash of the stored bytes, and a Release Passport matched to them (or none);
+   *   signing / notarization: what HCG Store VERIFIED (macOS: its macOS verification of these bytes), what it MEASURED
+   *   (a signature structure, present or absent) and what uploaders REPORTED (shown, never deciding anything).
+   * "not-checked" means there is no verification of these bytes: it is never a finding that the file fails.
+   */
+  function evidenceOf(a: ArtifactRow, structure: string, verified: StoredVerification | null) {
+    const declared = JSON.parse(a.signing_reported) as { status: string; tool?: string | null; evidence?: string | null; report?: SigningReport; reportedBy?: string };
+    const pv = a.provenance ? (JSON.parse(a.provenance) as Provenance & { passport?: { provider: string | null; runId: string | null; commit: string | null; sha512: string; codeSigning?: PassportCodeSigning | null } }) : null;
+    const reported: { source: string; signature: string | null; notarization: string | null; detail: string | null }[] = [];
+    if (declared.report) {
+      reported.push({ source: `HCG Signing Report (${declared.report.tool.name})`, signature: declared.report.signature.status, notarization: declared.report.notarization.status, detail: declared.report.signature.signer?.commonName ?? null });
+    } else if (declared.status !== "not-checked") {
+      reported.push({ source: declared.tool ? `Uploader's check (${declared.tool})` : "Uploader's declaration", signature: declared.status === "notarized" ? "signed" : declared.status, notarization: declared.status === "notarized" ? "notarized" : declared.status === "signed" ? "not-notarized" : null, detail: declared.evidence ? declared.evidence.slice(0, 300) : null });
+    }
+    const cs = pv?.passport?.codeSigning;
+    if (cs) reported.push({ source: "Release Passport code_signing (HCG Executable Maker)", signature: cs.signatureValid === true ? "signed" : cs.signatureValid === false ? "invalid" : cs.status ?? null, notarization: cs.notarized === true ? "notarized" : cs.notarized === false ? "not-notarized" : null, detail: [cs.authority, cs.teamId ? `team ${cs.teamId}` : null, cs.gatekeeper ? `Gatekeeper ${cs.gatekeeper}` : null].filter(Boolean).join(" · ") || null });
+    const mac = a.platform === "macos";
+    const verifiedBy = verified ? { id: verified.id, runId: verified.runId, runUrl: verified.runUrl, checkedAt: verified.checkedAt } : null;
+    const signingState = !mac ? (a.platform === "linux" ? "not-required" : "reported-only")
+      : verified ? (verified.signature.status === "valid" ? (verified.signature.developerId ? "verified-valid" : "verified-not-developer-id") : `verified-${verified.signature.status}`)
+      : structure === "absent" ? "measured-unsigned" : "not-checked";
+    const notarizationState = !mac ? "not-applicable" : verified ? (verified.signature.status !== "valid" ? "verified-not-notarized" : `verified-${verified.notarization.status}`) : structure === "absent" ? "measured-unsigned" : "not-checked";
+    return {
+      integrity: {
+        state: a.status === "verified" ? "verified" : a.status === "rejected" ? "failed" : a.status === "removed" ? "removed" : "pending",
+        sha256: a.sha256, sizeBytes: a.size_bytes, verifiedAt: a.completed_at,
+        passport: pv?.passport ? { state: "matched", provider: pv.passport.provider, runId: pv.passport.runId, commit: pv.passport.commit } : { state: "none" },
+        buildProvider: pv?.buildProvider ?? null,
+      },
+      signing: { state: signingState, structure, verifiedBy, verified: verified?.signature ?? null },
+      notarization: { state: notarizationState, verifiedBy, verified: verified ? verified.notarization : null },
+      reported,
+      publicRequirementMet: mac ? meetsPublicMacosRequirement(verified) : null,
     };
   }
 
@@ -905,7 +994,7 @@ export function createPublishing(deps: PublishingDeps) {
     const validation = {
       sha256Matches: sha256 === a.declared_sha256, receivedSha256: sha256, content: content ?? null, problems,
       signatureStructure: content?.signature ?? "not-checked",
-      note: "HCG Store checks the hash, the format and archive safety. Signature and notarisation results are reported by the uploading tool and are not verified by the Store.",
+      note: "HCG Store checks the hash, the format and archive safety, and whether a signature structure is present. Signature and notarisation results from the uploader are reported, not verified; for macOS only HCG Store's own macOS check (Apple's tools on these bytes) verifies them.",
     };
     if (problems.length) {
       transaction(db, () => {
@@ -1978,11 +2067,13 @@ export function createPublishing(deps: PublishingDeps) {
         return send(json(res, 200, { artifact: artifactView(artifact(a.id)!) }));
       }
       if (action === "/passport" && m === "POST") {
-        // Build evidence for a file already verified in a DRAFT: an HCG Release Passport v1 that describes exactly these
-        // bytes (name, size, SHA-256 and SHA-512 of the stored file). It never changes the file; it changes what reviewers
-        // see, so it is accepted only before submission. Nothing in it is trusted beyond the match.
+        // Build evidence for a verified file: an HCG Release Passport v1 that describes exactly these bytes (name, size,
+        // SHA-256 and SHA-512 of the stored file). It never changes the file. Its build half (source, provider, run) and
+        // its code_signing section (HCG Executable Maker's own measurement) are kept as REPORTED evidence: they are shown
+        // to reviewers and never satisfy a requirement, so they may be attached until approval. Nothing in it is trusted
+        // beyond the match; signing and notarization are decided only by HCG Store's own verification.
         await requirePermission(actor, "publish", r.product_id);
-        if (r.status !== "draft") throw new HttpError(409, "not_draft", "Evidence can be attached only while the release is a draft.");
+        if (r.status !== "draft" && r.status !== "submitted") throw new HttpError(409, "not_draft", "A Release Passport can be attached only before the release is approved.");
         if (a.status !== "verified" || !a.storage_key) throw new HttpError(409, "not_verified", "Attach a passport after HCG Store has verified the file.");
         const body = z.object({
           format: z.literal("hcg.release-passport"), formatVersion: z.literal(1),
@@ -1998,11 +2089,17 @@ export function createPublishing(deps: PublishingDeps) {
         if (body.artifact.sha256 !== a.sha256) wrong.push("SHA-256 differs");
         if (body.artifact.sha512 !== sha512) wrong.push("SHA-512 differs");
         if (wrong.length) throw new HttpError(422, "passport_mismatch", `The Release Passport does not describe this file: ${wrong.join("; ")}.`);
-        const passport = { commit: body.source?.commit ?? null, repository: body.source?.repository ?? null, provider: body.build?.provider ?? null, runId: body.build?.run_id != null ? String(body.build.run_id) : null, sha512 };
+        const cs = (body as { code_signing?: Record<string, unknown> }).code_signing;
+        const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+        const bool = (v: unknown) => (typeof v === "boolean" ? v : null);
+        const codeSigning: PassportCodeSigning | null = cs && typeof cs === "object"
+          ? { status: str(cs.status, 80), authority: str(cs.authority), teamId: typeof cs.team_id === "string" && /^[A-Z0-9]{10}$/.test(cs.team_id) ? cs.team_id : null, signatureValid: bool(cs.signature_valid), gatekeeper: str(cs.gatekeeper, 120), notarization: str(cs.notarization, 200), notarized: bool(cs.notarized) }
+          : null;
+        const passport = { commit: body.source?.commit ?? null, repository: body.source?.repository ?? null, provider: body.build?.provider ?? null, runId: body.build?.run_id != null ? String(body.build.run_id) : null, sha512, codeSigning };
         const prov = { ...(a.provenance ? (JSON.parse(a.provenance) as Provenance) : {}), passport } as Provenance & { passport: typeof passport };
         transaction(db, () => {
           db.prepare("UPDATE pub_artifacts SET provenance = ? WHERE id = ?").run(JSON.stringify(prov), a.id);
-          audit(actor.sub, "artifact.passport-attached", r.id, a.id, { passport });
+          audit(actor.sub, "artifact.passport-attached", r.id, a.id, { passport, releaseStatus: r.status, note: "Reported evidence bound to these bytes; it decides nothing." });
         });
         return send(json(res, 200, { artifact: artifactView(artifact(a.id)!) }));
       }
@@ -2102,7 +2199,7 @@ export function createPublishing(deps: PublishingDeps) {
       ${r.publicationRequest ? `<p>At publication, the submitter asks: ${r.publicationRequest.makeCurrent ? "make this the catalogue's current release" : "do not make it the catalogue's current release"}; ${r.publicationRequest.supersedePrevious === "compatible" ? "supersede the previous compatible release (same platform, architecture and channel)" : "supersede nothing"}.${r.publicationRequest.note ? ` Note: ${e(String(r.publicationRequest.note))}` : ""}</p>` : ""}
       <h2>Compatibility</h2><pre>${e(JSON.stringify(r.compatibility, null, 2))}</pre>
       <h2>Files</h2><table><tr><th>File</th><th>Platform</th><th>Kind</th><th>Bytes</th><th>SHA-256</th><th>Status</th><th>Signature (structure / reported)</th><th>Installation</th><th>Provenance (reported)</th><th></th></tr>${rows}</table>
-      <p>Signature and notarisation results are reported by the uploading tool; HCG Store checks hashes, formats and archive safety only. A draft is visible only to the people HCG allows to publish or approve this product; uploading never makes a file public.</p>${download}
+      <p>Signature and notarisation results from the uploading tool are reported, not verified; HCG Store checks hashes, formats and archive safety, and verifies macOS signing and notarisation only with its own macOS check of the stored bytes. A draft is visible only to the people HCG allows to publish or approve this product; uploading never makes a file public.</p>${download}
       ${submit}
       ${approve}
       ${canPublishRelease && r.status === "approved" && r.approvedEligibility === "public"

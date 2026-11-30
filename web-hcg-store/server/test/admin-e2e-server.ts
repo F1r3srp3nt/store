@@ -9,6 +9,9 @@
  *   POST /__e2e/desktop-token/:sub         an access token HCG Connect issued to the TEST desktop client for :sub
  *   POST /__e2e/founder/:sub              HCG's Founder policy (founder_owner_all_products) for :sub
  *   POST /__e2e/slow/:ms                   slow every upload chunk down (to interrupt an upload half-way)
+ *   POST /__e2e/verify-signing/:sha256/:notarization
+ *                                          record HCG Store's own macOS check for the stored file with that SHA-256, as the
+ *                                          verify-macos-signing workflow and operator CLI do (notarized | not-notarized)
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -22,6 +25,7 @@ import { HcgConnectClient } from "../src/hcg-connect";
 import { loadRegistry } from "../src/registry";
 import { FIXTURE_CATALOGUE, ROOT } from "./harness";
 import { MockHcgConnect } from "./mock-hcg-connect";
+import { storeVerifyMacos } from "./signing-helpers";
 
 const STORE_PORT = Number(process.env.ADMIN_E2E_PORT ?? 4177);
 const IDP_PORT = STORE_PORT + 1;
@@ -86,6 +90,12 @@ createServer(async (req, res) => {
   // TEST stand-in for HCG's Owner activating the Founder policy (founder_owner_all_products) for a subject.
   if (req.method === "POST" && (m = /^\/__e2e\/founder\/([^/]+)$/.exec(url))) { authority.setFounderPolicy(decodeURIComponent(m[1]!), true); return void res.writeHead(204).end(); }
   if (req.method === "POST" && (m = /^\/__e2e\/slow\/(\d+)$/.exec(url))) { slowMs = Number(m[1]); return void res.writeHead(204).end(); }
+  if (req.method === "POST" && (m = /^\/__e2e\/verify-signing\/([a-f0-9]{64})\/(notarized|not-notarized)$/.exec(url))) {
+    const a = db.prepare("SELECT id FROM pub_artifacts WHERE sha256 = ? AND status = 'verified' AND platform = 'macos'").get(m[1]!) as { id: string } | undefined;
+    if (!a) return void res.writeHead(404).end();
+    storeVerifyMacos(db, a.id, { notarization: m[2] as "notarized" | "not-notarized", now: Date.now() });
+    return void res.writeHead(204).end();
+  }
   if (req.method === "PUT" && url.startsWith("/publishing-upload/") && slowMs > 0) return void setTimeout(() => void app.handle(req, res), slowMs);
   void app.handle(req, res);
 }).listen(STORE_PORT, "127.0.0.1", () => console.log(`TEST HCG Store (Control Center) on ${origin}, mock HCG Connect on ${idp.origin}`));

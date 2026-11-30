@@ -27,7 +27,7 @@ export interface Lifecycle { review: string; availability: string; currency: "cu
 export interface AdminArtifact {
   id: string; fileName: string; platform: string; format: string; architectures: string[]; sizeBytes: number; declaredSha256: string; sha256: string | null;
   status: string; receivedBytes: number; kind?: string; readiness: { label: string; status: string; ordinaryInstall: boolean };
-  validation: { problems?: string[]; signatureStructure?: string } | null; signingReported: { status: string };
+  validation: { problems?: string[]; signatureStructure?: string } | null; signingReported: { status: string }; evidence?: FileEvidence;
   provenance: { buildProvider: string | null; sourceCommit: string | null; passport?: { provider: string | null; runId: string | null; commit: string | null } } | null;
   customerDelivery: boolean;
   /** The certificate that signed the file, as the signing tool reported it (HCG Signing Report). Not the owner, not the publisher. */
@@ -118,12 +118,30 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
 
 const enc = encodeURIComponent;
 /** One step of the Release Readiness Inspector: allowed now, or exactly why not and what resolves it. */
-export interface Gate { allowed: boolean; reasons: string[]; resolution: { action: string; label: string } | null }
+export type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration";
+export interface Blocker { category: BlockerCategory; message: string }
+export interface Gate { allowed: boolean; reasons: string[]; blockers?: Blocker[]; resolution: { action: string; label: string } | null }
+/** Evidence for one file, kept in levels: MEASURED by HCG Store, REPORTED by the uploader (never proof), VERIFIED by HCG Store's macOS check. */
+export interface FileEvidence {
+  integrity: { state: string; sha256: string | null; sizeBytes: number | null; verifiedAt: number | null; passport: { state: "matched" | "none"; provider?: string | null; runId?: string | null; commit?: string | null }; buildProvider: string | null };
+  signing: { state: string; structure: string; verifiedBy: VerifiedBy | null; verified: { status: string; developerId: boolean; authority: string[]; teamId: string | null } | null };
+  notarization: { state: string; verifiedBy: VerifiedBy | null; verified: { status: string; gatekeeper: string; source: string | null; stapled: boolean | null } | null };
+  reported: { source: string; signature: string | null; notarization: string | null; detail: string | null }[];
+  publicRequirementMet: boolean | null;
+}
+export interface VerifiedBy { id: string; runId: string; runUrl: string; checkedAt: number }
 export interface Readiness {
   releaseId: string; version: string; status: string; stage: string; availability: string; revision: number; requestedEligibility: string; approvedEligibility: string | null;
   files: { verified: number; pending: number; rejected: number; list: { id: string; fileName: string; platform: string; status: string; sha256: string | null; signingReported: string;
-    readiness: { status: string; label: string }; problems: string[]; passport: { matched: boolean; provider: string | null; runId: string | null; commit: string | null } | null; buildProvider: string | null }[] };
-  signing: { publicBlockers: string[]; notarized: { fileName: string; notarized: boolean }[] };
+    readiness: { status: string; label: string }; evidence?: FileEvidence; problems: string[]; passport: { matched: boolean; provider: string | null; runId: string | null; commit: string | null } | null; buildProvider: string | null }[] };
+  signing: { publicBlockers: string[]; notarized: { fileName: string; artifactId?: string; state?: string; notarized: boolean | null }[] };
+  requirements?: {
+    authorization: { submit: boolean; approve: boolean; publication: boolean };
+    integrity: { verifiedFiles: number; pending: number; rejected: number; filesDigest: string | null; approvalMatchesFiles: boolean | null };
+    signing: { required: boolean; met: boolean; blockers: string[] };
+    notarization: { required: boolean; met: boolean; blockers: string[] };
+    separation: { required: boolean; sameParty: boolean; resolvedBy: "independent-review" | "founder-exception" | null };
+  };
   permissions: { submit: boolean; approve: boolean; publication: boolean; required: { submit: string | null; approve: string | null; publish: string | null } };
   governance: { sameParty: boolean; createdBy: string; submittedBy: string | null; exception: { id: string; artifactDigest: string; createdAt: number } | null; founderConfirmedByHcg: boolean | null; filesDigest: string | null; independentReview: boolean;
     approval?: { filesDigest: string | null; matchesCurrent: boolean | null } | null };

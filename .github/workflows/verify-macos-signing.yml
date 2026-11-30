@@ -1,0 +1,90 @@
+# HCG Store's own verification of a stored macOS file's code signature and notarization.
+#
+# The HCG Store server runs Linux and cannot run Apple's tools, so this runs them on a GitHub-hosted macOS runner:
+#   1. ask the server (Fly SSH, operator CLI) for the stored file's name, size, SHA-256 and storage path;
+#   2. fetch exactly those bytes from the server (never from the uploader) and check size and SHA-256;
+#   3. run codesign --verify --deep --strict, codesign --display, spctl --assess (Gatekeeper) and stapler validate;
+#   4. record the result on the server with the operator CLI, which refuses it unless it describes exactly the stored
+#      bytes. There is no HTTP route that writes a verification.
+# Only a recorded result that says "valid Developer ID signature" AND "notarized" meets the public macOS requirement.
+# Nothing here approves, publishes or changes a release or its files. Logs show the verdict, never the file.
+name: Verify macOS signing (HCG Store)
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: "The stored macOS file to verify (art-… ID, shown in the Control Center's readiness panel)"
+        required: true
+      record:
+        description: "Record the result in HCG Store (yes), or only show it (no)"
+        type: choice
+        options: ["yes", "no"]
+        default: "yes"
+
+concurrency:
+  group: verify-macos-signing
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: production
+    defaults:
+      run:
+        working-directory: web-hcg-store
+        shell: bash
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      ARTIFACT: ${{ inputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Input and app
+        run: |
+          case "$ARTIFACT" in art-*) ;; *) echo "::error::artifact must be an art-… ID"; exit 1;; esac
+          echo "$ARTIFACT" | grep -Eq '^art-[a-f0-9]{16}$' || { echo "::error::artifact must be art- followed by 16 hex characters"; exit 1; }
+          echo "APP=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)" >> "$GITHUB_ENV"
+          [ -n "$FLY_API_TOKEN" ] || { echo "::error::FLY_API_TOKEN is not set."; exit 1; }
+      - run: npm ci
+      - name: Build the macOS verifier
+        run: npx esbuild server/src/macos-signing-verify-cli.ts --bundle --platform=node --format=esm --target=node22 --outfile="$RUNNER_TEMP/macos-signing-verify.mjs" --log-level=warning
+      - name: Describe the stored file (server)
+        run: |
+          out=$(flyctl ssh console --app "$APP" --command "node --no-warnings server-dist/with-machine-env.mjs server-dist/signing-verification.mjs describe --artifact $ARTIFACT" | grep '^{' | tail -1)
+          echo "$out" > "$RUNNER_TEMP/describe.json"
+          if jq -e '.error' "$RUNNER_TEMP/describe.json" >/dev/null; then echo "::error::$(jq -r .error "$RUNNER_TEMP/describe.json")"; exit 1; fi
+          jq '{artifactId, releaseId, productId, version, build, releaseStatus, fileName, sizeBytes, sha256, format}' "$RUNNER_TEMP/describe.json"
+      - name: Fetch exactly the stored bytes (server)
+        run: |
+          remote=$(jq -r .storagePath "$RUNNER_TEMP/describe.json")
+          rm -f "$RUNNER_TEMP/artifact.bin"
+          flyctl ssh sftp get --app "$APP" "$remote" "$RUNNER_TEMP/artifact.bin"
+          echo "Fetched $(stat -f%z "$RUNNER_TEMP/artifact.bin") bytes; SHA-256 $(shasum -a 256 "$RUNNER_TEMP/artifact.bin" | cut -d' ' -f1)"
+      - name: Verify with Apple's tools (codesign, spctl, stapler)
+        run: |
+          node "$RUNNER_TEMP/macos-signing-verify.mjs" --describe "$RUNNER_TEMP/describe.json" --file "$RUNNER_TEMP/artifact.bin" > "$RUNNER_TEMP/result.json"
+          {
+            echo "## HCG Store macOS signing verification"
+            echo '```json'
+            jq '{artifact, fetchedSha256, signature, notarization, verifier: {runId: .verifier.runId, os: .verifier.os}, checks: [.checks[] | {name, exitCode, output: (.output | .[0:600])}]}' "$RUNNER_TEMP/result.json"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record the result in HCG Store (server)
+        if: inputs.record == 'yes'
+        run: |
+          printf 'put %s /tmp/signing-verification-%s.json\n' "$RUNNER_TEMP/result.json" "$ARTIFACT" | flyctl ssh sftp shell --app "$APP"
+          by=$(printf '%s via GitHub Actions run %s' "$GITHUB_ACTOR" "$GITHUB_RUN_ID" | base64 | tr -d '\n')
+          out=$(flyctl ssh console --app "$APP" --command "sh -c 'node --no-warnings server-dist/with-machine-env.mjs server-dist/signing-verification.mjs record --artifact $ARTIFACT --file /tmp/signing-verification-$ARTIFACT.json --recorded-by-b64 $by; rm -f /tmp/signing-verification-$ARTIFACT.json'" | grep '^{' | tail -1)
+          echo "$out" | jq .
+          if echo "$out" | jq -e '.error' >/dev/null; then echo "::error::$(echo "$out" | jq -r .error)"; exit 1; fi
+      - name: Remove the fetched copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/artifact.bin" "$RUNNER_TEMP/result.json"

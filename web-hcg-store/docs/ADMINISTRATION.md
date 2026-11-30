@@ -259,10 +259,16 @@ there is no second approval database. Every step is checked again on the server,
 | Current version per platform · supersede · roll back · disable · withdraw · revoke | Release card actions | `/supersede`, `/restore`, `/disable`, `/withdraw`, `/revoke` |
 | History and audit | Details and history | `GET /releases/:id` (audit) |
 
-**Release Readiness Inspector.** For each release under review it shows the status, artifact verification, signing,
-notarization, the three HCG permissions of the person looking, separation of duties, and every step with
-*Available*, *Done* or *Not available*. A step that cannot run is shown disabled **with its reasons** and, where one
-exists, the action that resolves it (e.g. *Submit for review*, *Record founder exception*, *Add release notes*).
+**Release Readiness Inspector.** For each release under review it shows the status, artifact verification, code
+signature, notarization, the three HCG permissions of the person looking, separation of duties, and every step with
+*Available*, *Done* or *Not available*. A step that cannot run is shown disabled **with its reasons, each labelled with
+its dimension** (Account authorization, Release state, Artifact integrity, Code signature, Notarization, Separation of
+duties, Configuration) and, where one exists, the action that resolves it (e.g. *Submit for review*, *Record founder
+exception*, *Add release notes*). Each file lists its ID (`art-…`), integrity, signature and notarization state, and
+anything **reported, not verified** (uploader's check, Signing Report, Release Passport `code_signing`).
+
+"Not checked" (amber) means HCG Store has no verification of these bytes; it is never shown as "not notarized".
+"Verified: NOT notarized (run N)" (red) is a definite finding from HCG Store's own macOS check.
 
 **The Founder's own exception (website).** The person who created or submitted a release may approve and publish it
 for the public only with a founder-operated exception for that exact release and those exact files. On the website,
@@ -281,10 +287,23 @@ Everyone else (including staff holding all three permissions) keeps separation o
 `HCG_STORE_FOUNDER_WEB_EXCEPTIONS=off` limits exceptions to the operator path (`mode=release-exception`).
 
 **Mandatory signing for public delivery (never changed by an exception).** Every macOS file customers would receive
-must be Developer ID signed and notarized (HCG Store sees the signature seal in the file; notarization is reported by
-the uploader's check — HCG Executable Maker, a CI import verified by HCG Store, or the website uploader with
-evidence); iOS and Android device builds must be installable. Unsigned files can still be approved for private or
-internal testing.
+must be Developer ID signed **and** notarized **as verified by HCG Store's own macOS check of those exact bytes**
+(PUBLISHING-CONTRACT.md §4a). What the uploader, HCG Executable Maker, a Signing Report or a Release Passport reports
+is shown, and never satisfies it. iOS and Android device builds must be installable. Unsigned or unverified files can
+still be approved for private or internal testing.
+
+**Verify macOS signing (HCG Store).** GitHub Actions → *Verify macOS signing (HCG Store)* →
+`artifact = art-…` (the file ID from the readiness panel), `record = yes`. The workflow (macOS runner, production
+environment, Fly deploy token):
+1. asks the server (operator CLI over Fly SSH) for the stored file's name, size, SHA-256 and path;
+2. fetches exactly those bytes from the server and checks size and SHA-256;
+3. runs `codesign --verify --deep --strict`, `codesign -d`, `spctl --assess` and `stapler validate` (ZIP: the top-level
+   `.app` after `ditto -x -k`; DMG: `--type open`; PKG: `pkgutil --check-signature`, `--type install`);
+4. records the result on the server with the operator CLI, which refuses it unless it names exactly the stored file
+   (ID, name, size, SHA-256, and the SHA-256 the runner computed itself).
+
+It never approves, publishes or changes a release or a file, and the logs show only the verdict. `record = no` only
+shows the result. A Gatekeeper "undetermined" (e.g. no network to Apple) is recorded as such; run it again.
 
 **Diagnosis.** `mode=release-diagnosis` (deploy workflow) prints every release, its files, exceptions, current targets
 and the recent audit from the production database, opened read-only; accounts appear only as one-way references.

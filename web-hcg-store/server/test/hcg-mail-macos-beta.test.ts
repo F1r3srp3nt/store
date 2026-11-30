@@ -19,6 +19,7 @@ import { featureEdition, type TestLedgerAuthority } from "../src/entitlements";
 import { grantFounderException as grantException } from "../src/release-exceptions";
 import { draftFromRequest, ImportRequestSchema, REJECTED_SHA256, refuseRejected, withReviewedChanges, type ImportDraft } from "../src/release-import-request";
 import { startHarness, type Harness } from "./harness";
+import { storeVerifyMacos } from "./signing-helpers";
 
 const FOUNDER = { sub: "user-founder-test", email: "founder@example.test", name: "Founder" };
 const sha = (b: Buffer, algo = "sha256") => createHash(algo).update(b).digest("hex");
@@ -145,6 +146,15 @@ async function publish(id: string) {
   const founder = await h.signIn(FOUNDER);
   expect((await post(founder, `/api/v1/publishing/releases/${id}/submit`)).status).toBe(200);
   grantException(h.db, { releaseId: id, subject: FOUNDER.sub, reason: "HCG Mail 1.0.0-beta.1, founder-operated (test)", authorisedBy: "founder (test)", performedBy: "operator (test)" }, h.clock.now());
+  // The founder exception covers separation of duties only. The run's own "notarized" (its Signing Report and Release
+  // Passport) is reported evidence: public approval waits for HCG Store's own macOS check of the stored bytes.
+  const mac = h.db.prepare("SELECT id FROM pub_artifacts WHERE release_id = ? AND platform = 'macos' AND status = 'verified'").all(id) as { id: string }[];
+  if (mac.length) {
+    const refused = await post(founder, `/api/v1/publishing/releases/${id}/approve`, { eligibility: "public", confirm: "1.0.0-beta.1", current: true });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toMatch(/notarization NOT CHECKED/);
+    for (const a of mac) storeVerifyMacos(h.db, a.id);
+  }
   expect((await post(founder, `/api/v1/publishing/releases/${id}/approve`, { eligibility: "public", confirm: "1.0.0-beta.1", current: true })).status).toBe(200);
   expect((await post(founder, `/api/v1/publishing/releases/${id}/publish`, { confirm: "1.0.0-beta.1", current: true })).status).toBe(200);
 }

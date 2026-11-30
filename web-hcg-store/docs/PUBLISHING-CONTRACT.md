@@ -125,8 +125,41 @@ private keys never leave the signing machine; HCG Store never receives them.
   - `notarized` if the file is signed and notarized;
   - otherwise `signed` or `unsigned`.
 
-  This status feeds install readiness and the public signing requirements. For example, public macOS files must be
-  Developer ID signed and notarized; no exception changes that.
+  This status is **reported** evidence. It is shown to reviewers and never satisfies the public macOS requirement
+  (section 4a). No exception changes that requirement.
+
+## 4a. Evidence levels: measured, reported, verified
+
+HCG Store keeps three levels of signing evidence apart, everywhere (API `files[].evidence`, Control Center, audit):
+
+| Level | What | Satisfies the public macOS requirement? |
+| --- | --- | --- |
+| **Measured** by HCG Store | Kind of file; whether a signature **structure** is present (`_CodeSignature`, a code-signing blob). Presence is not validity. | No (but "no structure" is a definite "unsigned") |
+| **Reported** by the uploader | The upload form's "signing, as you checked it"; Executable Maker's local `codesign`/`spctl`/`stapler` result (Ship to Store `signing`); an HCG Signing Report; a Release Passport's `code_signing`. Each is bound to the bytes by SHA-256, which anyone holding the file can compute, so it is a claim, not proof. | **No** |
+| **Verified** by HCG Store | Apple's own `codesign --verify --deep --strict`, `codesign --display`, `spctl --assess` and `stapler validate`, run by HCG Store's **Verify macOS signing (HCG Store)** workflow on a macOS runner, on bytes it fetched from HCG Store's own server, then recorded by the operator CLI on the server. There is **no HTTP route** that writes a verification. | **Yes**, when it says "valid Developer ID signature" **and** "notarized" |
+
+The HCG Store server runs Linux and cannot run Apple's tools; a file name, a checksum or a signature structure never
+stands in for them. Classification is conservative: `notarized` only when Gatekeeper accepts with source
+`Notarized Developer ID`; `not-notarized` only on a definite answer (rejected, or accepted from another source);
+anything else (tool error, no network) is `undetermined`.
+
+States per file (`evidence.signing.state` / `evidence.notarization.state`):
+
+| State | Meaning |
+| --- | --- |
+| `not-checked` | No verification of these bytes yet. **Not** a finding that the file fails. |
+| `measured-unsigned` | HCG Store found no signature structure: unsigned, hence not notarized. |
+| `verified-valid` · `verified-not-developer-id` · `verified-invalid` · `verified-unsigned` | Signature as HCG Store's macOS check found it (run ID shown). |
+| `verified-notarized` · `verified-not-notarized` · `verified-undetermined` | Notarization as HCG Store's macOS check found it. |
+
+A verification belongs to one stored file (ID **and** SHA-256). Replacement bytes are a new file with no verification;
+verifications are append-only (database triggers refuse UPDATE and DELETE) and each is in the hash-chained audit as
+`artifact.signing-verified`.
+
+Readiness (`GET /releases/:id/readiness`) gives every blocker a **category** — `authorization`, `state`, `integrity`,
+`signing`, `notarization`, `separation`, `configuration` — in `steps.*.blockers`, and each requirement on its own in
+`requirements`. A founder exception resolves `separation` only; the exception, approval and publication steps each
+still require `signing` and `notarization`.
 
 ## 5. Owner, publisher and signer are shown separately
 
@@ -147,7 +180,10 @@ release's readiness panel.
   trigger refuses any change to their hash, size, name, storage key or release.
 - **Replacing bytes** creates a new file that HCG Store verifies again. The replaced file leaves the release. A
   submitted or approved release returns to **draft** (`release.approval-invalidated`).
-- **Release Passports and signing reports** must match the stored file exactly. They are attached only to drafts.
+- **Release Passports and signing reports** must match the stored file exactly (name, size, SHA-256; a passport also
+  SHA-512). A signing report is attached only to a draft; a Release Passport may be attached until the release is
+  approved (it is reported evidence and decides nothing). File names are unique within a release: a replacement
+  (`replaces`) needs a new file name.
 - **Submission** records the digest of the exact file set (SHA-256 of the sorted `sha256  fileName` lines).
 - **Approval:**
   - Approval records the digest and every file's SHA-256 in the audit chain.
