@@ -63,6 +63,7 @@ const cfg = parseStoreConfig({
   HCG_STORE_PUBLISHER_CENTRAL_ID: "store.publish",
   HCG_STORE_RELEASE_APPROVER_CENTRAL_ID: "store.release.approve",
   HCG_STORE_ADMIN_CENTRAL_ID: "store.admin",
+  HCG_STORE_OFFERS_CENTRAL_ID: "store.offers",
   ...(process.env.E2E_PUBLISHING === "uploads" ? {} : { HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID: "store.release.publish" }),
   HCG_STORE_UPLOAD_CHUNK_MB: "1",
 });

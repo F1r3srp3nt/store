@@ -329,8 +329,16 @@ Control Center has two more tabs:
 - **Developers & sales:** third-party developers, product ownership, commission agreements, and a sales report built
   from the purchase records. Payouts are off.
 
-Reading needs an HCG Store staff permission or HCG's Founder policy. Changes need the Pricing and Offers permission or
-the Founder policy. See [SILEO-PAYMENT-PROVIDER.md](SILEO-PAYMENT-PROVIDER.md).
+Reading needs one of HCG Store's staff permissions (HCG's personal grants). Changes need the **Pricing and Offers**
+permission, `store.offers` on `hcg.store` (`HCG_STORE_OFFERS_CENTRAL_ID`), counted only as HCG's personal operational
+grant. The Founder all-products policy is product ownership, not an administration grant: it never authorises a
+commerce change. Pricing and Offers never activates payments or changes a price; payments are switched separately
+(`HCG_STORE_PAYMENT_PROVIDER`). The sidebar's "Offers and prices ✓/—" shows the signed-in person's answer. See
+[SILEO-PAYMENT-PROVIDER.md](SILEO-PAYMENT-PROVIDER.md).
+
+**Top bar.** The official HCG STORE wordmark (the storefront's own artwork, `public/brand/hcg-store-wordmark-*`, see
+[ASSETS.md](ASSETS.md)) links to the Control Center overview; alt text "HCG Store". The *Administration* badge is a
+separate element beside it (below it on phones narrower than 420 px).
 
 ## 7. Security
 

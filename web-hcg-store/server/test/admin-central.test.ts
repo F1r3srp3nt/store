@@ -21,7 +21,7 @@ const CUSTOMER = { sub: "55555555-5555-4555-8555-555555555555", email: "customer
  * (the Founder policy answers "allowed" for every enabled feature, store.admin included); without it, store.admin is
  * personal-only as the central migration makes it.
  */
-function mockHcg(opts: { founderShortCircuit: boolean; grants: Record<string, string[]>; founders: string[] }) {
+function mockHcg(opts: { founderShortCircuit: boolean; grants: Record<string, string[]>; founders: string[]; personalFeatures?: string[] }) {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -42,7 +42,8 @@ function mockHcg(opts: { founderShortCircuit: boolean; grants: Record<string, st
       const b = JSON.parse(String(init?.body)) as { org_id: string; product_id: string; feature_key: string };
       const echo = { api_version: "v1", org_id: b.org_id, product_id: b.product_id, feature_key: b.feature_key, verified_at: "2026-11-30T00:00:00Z" };
       const personal = (opts.grants[sub] ?? []).includes(b.feature_key);
-      const personalOnly = b.product_id === "hcg.store" && b.feature_key === "store.admin";
+      // Central's operational features are decided by the personal grant before (never through) the Founder policy.
+      const personalOnly = b.product_id === "hcg.store" && (opts.personalFeatures ?? ["store.admin"]).includes(b.feature_key);
       if (founder && (opts.founderShortCircuit || !personalOnly)) return json(200, { ...echo, allowed: true, layer: null, reason: null, entitlement_source: FOUNDER_POLICY });
       if (personal) return json(200, { ...echo, allowed: true, layer: null, reason: null, entitlement_source: "personal_operational_grant" });
       return json(200, { ...echo, allowed: false, layer: "identity", reason: "user_not_permitted", entitlement_source: null });
@@ -107,5 +108,68 @@ describe("HCG Store administration with HCG's central /check", () => {
     expect((await get(founder, "/api/v1/admin/status")).status).toBe(403);
     // A personal grant still works in the same deployment.
     expect((await get(await s.signIn(ADMIN), "/api/v1/admin/status")).status).toBe(200);
+  });
+});
+
+describe("Pricing and Offers (store.offers) with HCG's central /check", () => {
+  const OWNER = { sub: "66666666-6666-4666-8666-666666666666", email: "owner@example.test", name: "Owner" };
+  const ALL_STORE = ["store.admin", "store.publish", "store.release.approve", "store.release.publish", "store.offers"];
+  /** `personalFeatures`: the hcg.store features central registers as operational (personal grant first). */
+  async function startWith(personalFeatures: string[], grants: Record<string, string[]>) {
+    h = await startHarness({
+      authority: "hcg-ecosystem",
+      ecosystemFetch: mockHcg({ founderShortCircuit: false, founders: [FOUNDER.sub, OWNER.sub], grants, personalFeatures }),
+      env: {
+        HCG_ECOSYSTEM_API_URL: BASE,
+        HCG_STORE_PUBLISHING: "enabled",
+        HCG_STORE_PUBLISHER_CENTRAL_ID: "store.publish",
+        HCG_STORE_RELEASE_APPROVER_CENTRAL_ID: "store.release.approve",
+        HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID: "store.release.publish",
+        HCG_STORE_OFFERS_CENTRAL_ID: "store.offers",
+      },
+    });
+    return h;
+  }
+  /** A commerce change in the browser (the Control Center): CSRF token from the overview, then PUT the provider profile. */
+  async function changeProvider(c: Client) {
+    const o = await get(c, "/api/v1/commerce/overview");
+    if (o.status !== 200) return { status: o.status, code: o.body.error?.code as string | undefined };
+    const r = await c.request("/api/v1/commerce/provider", { method: "PUT", headers: { "x-hcg-csrf": String(o.body.csrfToken) }, json: { revision: o.body.profile.revision, profile: { ...o.body.profile.value, bannerMessage: "TEST change by an offers manager." } } });
+    const body = (await r.json().catch(() => ({}))) as Record<string, any>;
+    return { status: r.status, code: body.error?.code as string | undefined, rights: o.body.rights };
+  }
+
+  it("the Owner with every personal Store grant has administration, submit, approve, publish and offers; commerce changes are allowed and change no payment state", async () => {
+    // Central with store.offers registered as an operational permission (main-site migration) and granted personally.
+    const s = await startWith(ALL_STORE, { [OWNER.sub]: ALL_STORE });
+    const owner = await s.signIn(OWNER);
+    const me = await get(owner, "/api/v1/publishing/me");
+    expect(me.body).toMatchObject({ administrator: true, permissions: { admin: true, submit: true, approve: true, publish: true, offers: true } });
+    const paymentsBefore = (await get(owner, "/api/v1/health")).body.payments;
+    const ch = await changeProvider(owner);
+    expect(ch.rights).toMatchObject({ read: true, manage: true, offersPermission: true });
+    expect([ch.status, ch.code]).toEqual([200, undefined]);
+    // Access to commerce settings changes no payment state and no price.
+    expect((await get(owner, "/api/v1/health")).body.payments).toBe(paymentsBefore);
+  });
+
+  it("the Founder policy alone never grants offers or commerce changes, even if HCG answers 'allowed' through it; an ordinary account is denied", async () => {
+    // store.offers answered through the Founder policy (as if it were not an operational permission centrally): the
+    // Store counts only HCG's personal grant for it, so the Founder all-products policy never makes anyone a commerce manager.
+    const RELEASE = ["store.admin", "store.publish", "store.release.approve", "store.release.publish"];
+    const s = await startWith(RELEASE, { [FOUNDER.sub]: RELEASE });
+    const founder = await s.signIn(FOUNDER);
+    const me = await get(founder, "/api/v1/publishing/me");
+    expect(me.body.permissions.offers).toBe(false);
+    const ch = await changeProvider(founder);
+    expect(ch.rights).toMatchObject({ read: true, manage: false, offersPermission: false });
+    expect([ch.status, ch.code]).toEqual([403, "not_commerce_manager"]);
+    // Free testing periods (offers) are refused too.
+    const fw = await founder.request("/api/v1/publishing/offers/windows", { method: "POST", json: { productId: "hcg-mail", starts: "now", days: 7 } });
+    expect(fw.status).toBe(403);
+    // An ordinary customer: no administration, no offers, no commerce.
+    const customer = await s.signIn(CUSTOMER);
+    expect((await get(customer, "/api/v1/publishing/me")).body.permissions).toMatchObject({ admin: false, offers: false, submit: false });
+    expect((await get(customer, "/api/v1/commerce/overview")).status).toBe(403);
   });
 });

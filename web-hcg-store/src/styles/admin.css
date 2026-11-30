@@ -282,11 +282,15 @@ html[data-theme="frost"] .cc-unknown { color: #8a5a00; }
   position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px;
   border-bottom: 1px solid var(--line); background: rgb(var(--deep-rgb) / 0.92); backdrop-filter: blur(12px);
 }
-.adm-top__brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; min-width: 0; }
-.adm-top__brand img { width: 54px; height: auto; }
+.adm-top__brand { display: inline-flex; align-items: center; gap: 12px; min-width: 0; flex-shrink: 1; }
+.adm-top__logo-link { display: inline-flex; align-items: center; flex-shrink: 0; border-radius: 6px; line-height: 0; }
+.adm-top__logo-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* Height-led sizing keeps the wordmark's own aspect ratio (1440 × 282): never stretched, never cropped. */
+.adm-top__logo { display: block; height: 33px; width: auto; max-width: none; object-fit: contain; }
 .adm-top__tag {
+  flex-shrink: 0; white-space: nowrap;
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent);
-  padding: 2px 8px; border: 1px solid rgb(var(--accent-rgb) / 0.45); border-radius: 999px; margin-left: 6px;
+  padding: 2px 8px; border: 1px solid rgb(var(--accent-rgb) / 0.45); border-radius: 999px;
 }
 .adm-top__tools { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .adm-top__who { font-size: 13px; color: var(--text-muted); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -369,7 +373,15 @@ html[data-theme="frost"] .cc-unknown { color: #8a5a00; }
 }
 @media (max-width: 560px) {
   .adm-top__back span { display: none; }
-  .adm-top__tag { display: none; }
+  .adm-top__logo { height: 25px; }
+  .adm-top__brand { gap: 8px; }
+  .adm-top__tag { font-size: 10px; letter-spacing: 0.1em; padding: 2px 6px; }
   .adm-checks li { grid-template-columns: minmax(0, 1fr); }
   .adm-checks .badge { grid-row: auto; }
+}
+/* Narrow phones: the Administration badge sits under the wordmark (still its own element), so nothing overflows. */
+@media (max-width: 420px) {
+  .adm-top__brand { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .adm-top__logo { height: 24px; }
+  .adm-top__tag { font-size: 9px; padding: 1px 6px; }
 }

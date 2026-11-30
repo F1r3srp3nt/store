@@ -21,7 +21,7 @@ import { PageMeta } from "../components/PageMeta";
 import { RouteFocus } from "../components/RouteFocus";
 import { runtimeConfig } from "../config/runtime";
 import { assetUrl } from "../lib/format";
-import { ThemeProvider } from "../theme/ThemeContext";
+import { ThemeProvider, useThemeId } from "../theme/ThemeContext";
 import { ThemeMenu } from "../theme/ThemeMenu";
 
 const ROOT = "/control-center";
@@ -135,6 +135,7 @@ function NotAdministrator({ me }: { me: Me }) {
 }
 
 function AdminTopBar({ onMenu, menuOpen, menuId }: { onMenu?: () => void; menuOpen?: boolean; menuId?: string }) {
+  const variant = useThemeId() === "frost" ? "light" : "dark";
   const { state } = useAccount();
   const who = state.status === "signed-in" ? state.profile?.displayName ?? state.user.name ?? state.user.email ?? "Signed in" : null;
   return (
@@ -150,10 +151,23 @@ function AdminTopBar({ onMenu, menuOpen, menuId }: { onMenu?: () => void; menuOp
             <span className="visually-hidden">{menuOpen ? "Close administration menu" : "Open administration menu"}</span>
           </button>
         )}
-        <Link to={ROOT} className="adm-top__brand" aria-label="HCG Store administration">
-          <img src={assetUrl("brand/hcg-mark-240.webp")} width={240} height={109} alt="" />
-          <span><b>HCG Store</b> <span className="adm-top__tag">Administration</span></span>
-        </Link>
+        <div className="adm-top__brand">
+          {/* The official HCG STORE wordmark the storefront uses (docs/ASSETS.md), transparent, in its own proportions. */}
+          <Link to={ROOT} className="adm-top__logo-link" data-testid="admin-logo-link">
+            <img
+              className="adm-top__logo"
+              src={assetUrl(`brand/hcg-store-wordmark-${variant}-720.webp`)}
+              srcSet={`${assetUrl(`brand/hcg-store-wordmark-${variant}-720.webp`)} 720w, ${assetUrl(`brand/hcg-store-wordmark-${variant}-1440.webp`)} 1440w`}
+              sizes="(max-width: 560px) 128px, 168px"
+              width={1440}
+              height={variant === "light" ? 276 : 282}
+              alt="HCG Store"
+              decoding="async"
+              data-testid="admin-logo"
+            />
+          </Link>
+          <span className="adm-top__tag">Administration</span>
+        </div>
         <div className="adm-top__tools">
           <ThemeMenu />
           {who && <span className="adm-top__who" title={`Signed in as ${who}`}>{who}</span>}
