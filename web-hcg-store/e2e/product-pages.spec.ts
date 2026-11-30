@@ -37,7 +37,7 @@ async function signIn(browser: Browser, sub: string, returnTo: string, viewport 
   return page;
 }
 const shot = async (page: Page, name: string, full = true) => {
-  await page.evaluate(() => document.querySelector<HTMLElement>(".site-header")?.style.setProperty("position", "static", "important"));
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".site-header, .adm-top").forEach((e) => e.style.setProperty("position", "static", "important")));
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: full });
 };
 
@@ -46,7 +46,8 @@ test.setTimeout(180_000);
 
 test("an editor uploads an icon, a cover, a banner and platform screenshots; reorders, captions, removes; saves; it persists after reload", async ({ browser }) => {
   await grant("pp-owner", "store.publish");
-  const page = await signIn(browser, "pp-owner", "/control-center?tab=products");
+  await grant("pp-owner", "store.admin");
+  const page = await signIn(browser, "pp-owner", "/control-center/products");
   // Find the product and open its page editor.
   await page.getByLabel("Search products").fill("orbit");
   await expect(page.getByRole("button", { name: "Edit product page: Fixture Orbit Notes" })).toBeVisible();
@@ -104,7 +105,7 @@ test("an editor uploads an icon, a cover, a banner and platform screenshots; reo
 
   // Leaving with unsaved changes asks first (dismissed: stay).
   page.once("dialog", (d) => d.dismiss());
-  await page.getByRole("tab", { name: "Releases" }).click();
+  await page.getByTestId("nav-releases").click();
   await expect(page.getByTestId("product-page-editor")).toBeVisible();
 
   await page.getByRole("button", { name: "Save draft" }).first().click();
@@ -120,7 +121,7 @@ test("an editor uploads an icon, a cover, a banner and platform screenshots; reo
 });
 
 test("the preview shows the real page on desktop and mobile; the public page is unchanged until publication", async ({ browser }) => {
-  const page = await signIn(browser, "pp-owner", `/control-center?tab=products&product=${PRODUCT}&view=page`);
+  const page = await signIn(browser, "pp-owner", `/control-center/products/${PRODUCT}/page`);
   const frame = page.frameLocator("[data-testid=page-preview]");
   await expect(frame.getByTestId("page-preview-banner")).toBeVisible();
   await expect(frame.getByRole("heading", { level: 1, name: "Fixture Orbit Notes" })).toBeVisible();
@@ -155,7 +156,8 @@ test("the preview shows the real page on desktop and mobile; the public page is 
 test("a publisher publishes the page (all at once), edits it again, and restores the previous revision", async ({ browser }) => {
   await grant("pp-publisher", "store.publish");
   await grant("pp-publisher", "store.release.publish");
-  const page = await signIn(browser, "pp-publisher", `/control-center?tab=products&product=${PRODUCT}&view=page`);
+  await grant("pp-publisher", "store.admin");
+  const page = await signIn(browser, "pp-publisher", `/control-center/products/${PRODUCT}/page`);
   await expect(page.getByTestId("publish-page")).toBeDisabled();
   await page.getByLabel(/I reviewed the preview/).check();
   await page.getByTestId("publish-page").click();
@@ -208,12 +210,13 @@ test("unauthorised accounts cannot edit or publish pages or media, and phones ge
   expect(status.every((s) => s === 403)).toBe(true);
   // Another publisher's draft product.
   await grant("pp-other", "store.publish");
-  const owner = await signIn(browser, "pp-owner", "/control-center?tab=products");
+  await grant("pp-other", "store.admin");
+  const owner = await signIn(browser, "pp-owner", "/control-center/products");
   expect(await owner.evaluate(async () => {
     const csrf = ((await (await fetch("/api/v1/publishing/me")).json()) as { csrfToken: string }).csrfToken;
     return (await fetch("/api/v1/publishing/products", { method: "POST", headers: { "content-type": "application/json", "x-hcg-csrf": csrf }, body: JSON.stringify({ id: "pp-owner-draft", title: "PP Owner Draft" }) })).status;
   })).toBe(201);
-  const other = await signIn(browser, "pp-other", "/control-center?tab=products&product=pp-owner-draft&view=page");
+  const other = await signIn(browser, "pp-other", "/control-center/products/pp-owner-draft/page");
   await expect(other.getByText(/You can review this page, but not edit it/)).toBeVisible();
   await expect(other.getByTestId("upload-icon")).toHaveCount(0);
   expect(await other.evaluate(async () => {
@@ -221,7 +224,7 @@ test("unauthorised accounts cannot edit or publish pages or media, and phones ge
     return (await fetch("/api/v1/publishing/products/pp-owner-draft/page/draft", { method: "PUT", headers: { "content-type": "application/json", "x-hcg-csrf": csrf }, body: JSON.stringify({ document: { format: "hcg.store.product-page/1" } }) })).status;
   })).toBe(403);
   // Phone width: the editor stacks, nothing scrolls sideways.
-  const phone = await signIn(browser, "pp-owner", `/control-center?tab=products&product=${PRODUCT}&view=page`, { width: 390, height: 844 });
+  const phone = await signIn(browser, "pp-owner", `/control-center/products/${PRODUCT}/page`, { width: 390, height: 844 });
   await expect(phone.getByTestId("product-page-editor")).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(phone, "31-product-page-editor-mobile");

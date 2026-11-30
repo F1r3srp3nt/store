@@ -145,12 +145,14 @@ beforeEach(async () => {
   ledger = h.authority as TestLedgerAuthority;
   // HCG's central grants to the founder: submission, approval and publication (three separate permissions).
   ledger.grant(FOUNDER.sub, "hcg.store", featureEdition("store.publish"), "hcg-erp", null);
+  ledger.grant(FOUNDER.sub, "hcg.store", "feature:store.admin", "hcg-erp", null); // HCG Store administration (browser Control Center)
   ledger.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.approve"), "hcg-erp", null);
   ledger.grant(FOUNDER.sub, "hcg.store", featureEdition("store.release.publish"), "hcg-erp", null);
   // The founder also owns every product (Founder/Owner grant): it must not open anything beyond the free files.
   ledger.grant(FOUNDER.sub, "hcg.mail", "*", "founder-owner", null);
   // Someone who may approve but not publish.
   ledger.grant(OPERATOR_ONLY.sub, "hcg.store", featureEdition("store.release.approve"), "hcg-erp", null);
+  ledger.grant(OPERATOR_ONLY.sub, "hcg.store", "feature:store.admin", "hcg-erp", null); // HCG Store administration (browser Control Center)
 });
 afterEach(async () => h.stop());
 
@@ -217,7 +219,8 @@ describe("HCG Mail for Windows: operator import, separate approval and publicati
     // The founder (the submitter) may not publish either, without an exception.
     expect((await post(founder, `/api/v1/publishing/releases/${r.id}/publish`, { confirm: "0.1.0-beta.1" })).body.error?.code).toBe("separation_of_duties");
     ledger.revokeAll(OPERATOR_ONLY.sub);
-    expect((await approverOnly.get(`/api/v1/publishing/manager`)).status).toBe(200);
+    // Without any HCG grant (administration included) the browser workspace refuses the account.
+    expect((await approverOnly.get(`/api/v1/publishing/manager`)).status).toBe(403);
   });
 
   it("a founder-operated exception covers one person, one release and one exact set of files, is audited, and can be revoked", async () => {
@@ -396,6 +399,7 @@ describe("HCG Mail for Windows: operator import, separate approval and publicati
 
   it("review fixes: publication-only may review; imports are submitted in the browser; free testing announced only where delivered", async () => {
     ledger.grant(PUBLISHER_ONLY.sub, "hcg.store", featureEdition("store.release.publish"), "hcg-erp", null);
+    ledger.grant(PUBLISHER_ONLY.sub, "hcg.store", "feature:store.admin", "hcg-erp", null); // HCG Store administration (browser Control Center)
     const r = await doImport(importFolder());
     // A person holding only store.release.publish can open what they would publish.
     const pubOnly = await h.signIn(PUBLISHER_ONLY);

@@ -71,7 +71,7 @@ async function signIn(browser: Browser, sub: string, returnTo = "/control-center
 }
 const shot = async (page: Page, name: string) => {
   // Full-page captures: keep the sticky site header at the top instead of floating mid-page.
-  await page.evaluate(() => document.querySelector<HTMLElement>(".site-header")?.style.setProperty("position", "static", "important"));
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".site-header, .adm-top").forEach((e) => e.style.setProperty("position", "static", "important")));
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 };
 
@@ -81,9 +81,8 @@ test.setTimeout(180_000);
 test("an ordinary customer is not authorised: no upload controls", async ({ browser }) => {
   const page = await signIn(browser, "cc-customer");
   await expect(page.getByTestId("not-authorised")).toBeVisible();
-  await expect(page.getByRole("tab")).toHaveCount(0);
-  // No Control Center entry point anywhere for an account HCG grants nothing.
-  await expect(page.getByTestId("header-control-center")).toHaveCount(0);
+  await expect(page.getByTestId("admin-sidebar")).toHaveCount(0);
+  await expect(page.getByTestId("not-authorised")).toContainText("store.admin");
   await shot(page, "01-not-authorised");
   // The API refuses too: the page is not the gate.
   const r = await page.evaluate(async () => (await fetch("/api/v1/publishing/releases", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
@@ -93,8 +92,9 @@ test("an ordinary customer is not authorised: no upload controls", async ({ brow
 let draftReleaseId = "";
 test("the owner uploads a genuine EXE and a macOS ZIP through the website; the ZIP upload is interrupted, the page reloaded, and the upload resumed", async ({ browser }) => {
   await grant("cc-owner", "store.publish");
-  const page = await signIn(browser, "cc-owner");
-  await expect(page.getByRole("tab", { name: "Upload application" })).toBeVisible();
+  await grant("cc-owner", "store.admin");
+  const page = await signIn(browser, "cc-owner", "/control-center/releases/upload");
+  await expect(page.getByRole("heading", { level: 1, name: "Upload application" })).toBeVisible();
   await expect(page.getByText("Private uploads only")).toHaveCount(0);
   await shot(page, "02-upload-operations");
 
@@ -155,14 +155,15 @@ test("the owner uploads a genuine EXE and a macOS ZIP through the website; the Z
   expect(manager.artifacts.filter((a) => a.status === "verified").map((a) => a.sha256).sort()).toEqual([sha(WIN_X64), sha(MAC)].sort());
 
   await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByRole("tab", { name: "Releases", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Releases" })).toBeVisible();
   await expect(page.getByTestId("release-1.0.0-100").getByTestId("lifecycle")).toHaveText("submitted");
 });
 
 test("a second person approves and publishes in the browser; a Windows update supersedes only Windows; a rollback restores 1.0.0", async ({ browser }) => {
   await grant("cc-reviewer", "store.release.approve");
   await grant("cc-reviewer", "store.release.publish");
-  const reviewer = await signIn(browser, "cc-reviewer", "/control-center?tab=releases");
+  await grant("cc-reviewer", "store.admin");
+  const reviewer = await signIn(browser, "cc-reviewer", "/control-center/releases");
   const card = reviewer.getByTestId("release-1.0.0-100");
   await card.getByTestId("step-approve").click();
   await card.getByLabel("Approve for").selectOption("public");
@@ -210,13 +211,13 @@ test("a second person approves and publishes in the browser; a Windows update su
   await shot(reviewer, "05-releases-per-platform-current");
 
   // Products: the current release of each platform.
-  await reviewer.getByRole("tab", { name: "Products" }).click();
+  await reviewer.getByTestId("nav-products").click();
   await reviewer.getByRole("button", { name: /^Fixture Quasar Shell/ }).click();
   await expect(reviewer.getByRole("cell", { name: "1.1.0 build 110" })).toBeVisible();
   await shot(reviewer, "06-product-manager");
 
   // Rollback: disable 1.1.0, then restore 1.0.0 on every platform it serves.
-  await reviewer.getByRole("tab", { name: "Releases" }).click();
+  await reviewer.getByTestId("nav-releases").click();
   const bad = reviewer.getByTestId("release-1.1.0-110");
   await bad.getByRole("button", { name: "Disable" }).click();
   await bad.getByLabel("Reason (recorded)").fill("Crashes on start (TEST).");
@@ -245,7 +246,7 @@ test("a second person approves and publishes in the browser; a Windows update su
 });
 
 test("the Control Center renders in all six HCG Store themes", async ({ browser }) => {
-  const page = await signIn(browser, "cc-reviewer", "/control-center?tab=releases");
+  const page = await signIn(browser, "cc-reviewer", "/control-center/releases");
   for (const theme of ["sovereign", "cyberpunk", "crimson", "founder", "frost", "horizon"]) {
     await page.evaluate((t) => localStorage.setItem("hcg-store.theme", t), theme);
     await page.reload();
@@ -297,12 +298,13 @@ async function signInAs(browser: Browser, sub: string, returnTo = "/control-cent
   return page;
 }
 const shotOf = async (page: Page, name: string, el?: ReturnType<Page["getByTestId"]>) => {
-  await page.evaluate(() => document.querySelector<HTMLElement>(".site-header")?.style.setProperty("position", "static", "important"));
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".site-header, .adm-top").forEach((e) => e.style.setProperty("position", "static", "important")));
   if (el) await el.screenshot({ path: join(SHOTS, `${name}.png`) });
   else await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 };
 async function createDraft(page: Page, version: string, build: string, file: string, mac = false) {
-  await page.getByRole("tab", { name: "Upload application" }).click();
+  await page.getByTestId("nav-releases").click();
+  await page.getByTestId("open-upload").click();
   await page.getByLabel("Product", { exact: true }).selectOption("fixture-quasar-shell");
   await page.getByLabel("Version", { exact: true }).fill(version);
   await page.getByLabel("Build", { exact: true }).fill(build);
@@ -314,12 +316,12 @@ async function createDraft(page: Page, version: string, build: string, file: str
   await row.getByRole("button", { name: "Upload" }).click();
   await expect(row.getByTestId("upload-phase")).toHaveText("Verified", { timeout: 60_000 });
   await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByRole("tab", { name: "Releases", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Releases" })).toBeVisible();
 }
 
 
 test("the Founder submits their own release; the inspector explains why approval waits, and resolves it with the audited founder exception", async ({ browser }) => {
-  for (const p of ["store.publish", "store.release.approve", "store.release.publish"]) await control(`/__e2e/grant/${FOUNDER}/${p}`);
+  for (const p of ["store.publish", "store.release.approve", "store.release.publish", "store.admin"]) await control(`/__e2e/grant/${FOUNDER}/${p}`);
   await control(`/__e2e/founder/${FOUNDER}`);
   const page = await signInAs(browser, FOUNDER);
   await createDraft(page, "7.0.0", "700", rxExe("Quasar-7.0.0-x64.exe"));
@@ -373,10 +375,10 @@ test("unsigned macOS files are never approved for the public, not even with a fo
 });
 
 test("a reviewer requests changes and rejects with recorded reasons; an ordinary customer gets no administration", async ({ browser }) => {
-  for (const p of ["store.release.approve", "store.release.publish"]) await control(`/__e2e/grant/${REVIEWER}/${p}`);
+  for (const p of ["store.release.approve", "store.release.publish", "store.admin"]) await control(`/__e2e/grant/${REVIEWER}/${p}`);
   const founder = await signInAs(browser, FOUNDER, "/control-center");
   await createDraft(founder, "7.2.0", "720", rxExe("Quasar-7.2.0-x64.exe"));
-  const reviewer = await signInAs(browser, REVIEWER, "/control-center?tab=releases");
+  const reviewer = await signInAs(browser, REVIEWER, "/control-center/releases");
   const card = reviewer.getByTestId("release-7.2.0-720");
   const inspector = card.getByTestId("readiness");
   // An independent reviewer: approval is available, no exception is involved.
@@ -389,7 +391,7 @@ test("a reviewer requests changes and rejects with recorded reasons; an ordinary
   await expect(inspector).toContainText("TEST: add known limitations");
 
   // The Founder edits and resubmits; the reviewer rejects.
-  await founder.goto(`${STORE}/control-center?tab=releases`);
+  await founder.goto(`${STORE}/control-center/releases`);
   const fi = founder.getByTestId("release-7.2.0-720").getByTestId("readiness");
   await fi.getByTestId("step-edit").click();
   await fi.getByLabel("Known limitations (one per line)").fill("TEST: none known.");
@@ -407,14 +409,14 @@ test("a reviewer requests changes and rejects with recorded reasons; an ordinary
 
   const customer = await signInAs(browser, `rx-customer-${Date.now()}`);
   await expect(customer.getByTestId("not-authorised")).toBeVisible();
-  const r = await customer.evaluate(async () => (await fetch("/api/v1/publishing/manager")).json());
-  expect(r.releases).toEqual([]);
+  const r = await customer.evaluate(async () => { const x = await fetch("/api/v1/publishing/manager"); return [x.status, ((await x.json()) as { error: { code: string } }).error.code]; });
+  expect(r).toEqual([403, "not_administrator"]);
 });
 
 // Payment Provider Studio (Sileo / Zebra). Same serial chain: the Founder (HCG's Founder policy) manages it; an
 // administrator without Pricing and Offers or the Founder policy can only view it; customers cannot reach it.
 test("the Founder configures the Sileo payment provider in the Payment Provider Studio; health and the Sileo preview follow", async ({ browser }) => {
-  const page = await signInAs(browser, FOUNDER, "/control-center?tab=payments");
+  const page = await signInAs(browser, FOUNDER, "/control-center/payments");
   const studio = page.getByTestId("payment-provider-studio");
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("studio-availability")).toHaveText("Disabled");
@@ -439,14 +441,14 @@ test("the Founder configures the Sileo payment provider in the Payment Provider 
   const info = await (await fetch(`${STORE}/api/sileo/v1/info`)).json();
   expect(info).toMatchObject({ name: "HCG Store", authentication_banner: { button: "Sign in with HCG Connect" } });
   // HCG Repo integration studio: live sources (none reachable from the TEST environment), packages, readiness, remedies.
-  await page.getByRole("tab", { name: "HCG Repo integration" }).click();
+  await page.getByTestId("nav-repo").click();
   const ri = page.getByTestId("repo-integration");
   await expect(ri).toBeVisible({ timeout: 20_000 });
   await expect(ri.getByTestId("integration-sources")).toBeVisible();
   await expect(ri.getByTestId("ri-com.example.fixture.quasar.unleashed")).toContainText("com.example.fixture.quasar.unleashed");
   await expect(ri.getByTestId("integration-findings")).toContainText("Fix:");
   await shotOf(page, "22-hcg-repo-integration", ri);
-  await page.getByRole("tab", { name: "Developers & sales" }).click();
+  await page.getByTestId("nav-developers").click();
   await expect(page.getByTestId("developers-panel")).toContainText("payouts off");
   await shotOf(page, "21-developers-and-sales", page.getByTestId("developers-panel"));
 
@@ -455,37 +457,64 @@ test("the Founder configures the Sileo payment provider in the Payment Provider 
   expect(denied).toBe(403);
 });
 
-test("publishing entry points: Control Center in the header, the account menu, the mobile menu and the Account publishing card", async ({ browser }) => {
-  await grant("cc-owner", "store.publish");
-  const page = await signIn(browser, "cc-owner", "/account");
-  // Server-verified (GET /api/v1/publishing/me), independent of the catalogue.
-  const header = page.getByTestId("header-control-center");
-  await expect(header).toBeVisible();
-  const card = page.getByTestId("publishing-card");
-  await expect(card).toBeVisible();
-  for (const name of ["Upload application", "Drafts", "Releases", "Products"]) await expect(card.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
-  await expect(card.getByText(/product(s)? you can manage/)).toBeVisible();
-  await page.screenshot({ path: join(SHOTS, "23-account-publishing-card.png") });
-  await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
-  await expect(page.getByTestId("menu-control-center")).toBeVisible();
-  await page.screenshot({ path: join(SHOTS, "24-account-menu-control-center.png") });
-  await page.keyboard.press("Escape");
-  await card.getByRole("link", { name: /^Drafts/ }).click();
-  await expect(page.getByRole("heading", { name: "Continue a draft" })).toBeVisible();
-  await header.click();
-  await expect(page.getByRole("tab", { name: "Upload application" })).toBeVisible();
+test("administration entry: only the Account page's Store administration card (administrators); never the storefront header; a publisher without the grant sees nothing", async ({ browser }) => {
+  // A publisher (every publishing permission) without HCG Store administration: no card, no header entry, refused.
+  for (const p of ["store.publish", "store.release.approve", "store.release.publish"]) await grant("cc-publisher-only", p);
+  const pub = await signIn(browser, "cc-publisher-only", "/account");
+  await expect(pub.getByRole("heading", { name: "Your HCG account" })).toBeVisible();
+  await expect(pub.getByTestId("store-admin-card")).toHaveCount(0);
+  await expect(pub.locator(".site-header").getByText(/Control Center/)).toHaveCount(0);
+  await pub.goto(`${STORE}/control-center`);
+  await expect(pub.getByTestId("not-authorised")).toBeVisible();
+  await expect(pub.getByTestId("publisher-note")).toBeVisible();
+  expect(await pub.evaluate(async () => (await fetch("/api/v1/admin/overview")).status)).toBe(403);
+  await pub.screenshot({ path: join(SHOTS, "22-publisher-not-administrator.png") });
 
-  // Phone width: the entry moves into the menu sheet.
+  // An administrator: the card sits near the top of Account, before the account panels.
+  const page = await signIn(browser, "cc-owner", "/account");
+  const card = page.getByTestId("store-admin-card");
+  await expect(card).toBeVisible();
+  const cardTop = (await card.boundingBox())!.y;
+  const accountTop = (await page.getByRole("heading", { name: "Your HCG account" }).boundingBox())!.y;
+  expect(cardTop).toBeLessThan(accountTop);
+  await expect(page.locator(".site-header").getByText(/Control Center/)).toHaveCount(0);
+  await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
+  await expect(page.locator(".account-menu__panel").getByText(/Control Center/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: join(SHOTS, "23-account-store-administration-card.png") });
+  await card.getByTestId("open-control-center").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByTestId("admin-sidebar")).toBeVisible();
+  for (const [id, title] of [["nav-products", "Products"], ["nav-media", "Media"], ["nav-releases", "Releases"], ["nav-review", "Review queue"], ["nav-activity", "Activity"], ["nav-system", "System status"]] as const) {
+    await page.getByTestId(id).click();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Store administration");
+  }
+  await expect(page.getByTestId("system-status").locator('[data-check="schema"]')).toHaveAttribute("data-state", "ok");
+  await page.screenshot({ path: join(SHOTS, "24-admin-system-status.png"), fullPage: true });
+  await page.getByTestId("nav-activity").click();
+  await expect(page.getByTestId("publishing-activity")).toContainText("The audit chain verifies.");
+  await page.screenshot({ path: join(SHOTS, "24b-admin-activity.png"), fullPage: true });
+  await page.getByTestId("nav-overview").click();
+  await expect(page.getByTestId("admin-overview")).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "24c-admin-overview.png"), fullPage: true });
+
+  // Phone width: the sidebar becomes a drawer; nothing scrolls sideways; the storefront menu has no administration link.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, storageState: await page.context().storageState() });
   const m = await phone.newPage();
   await m.goto(`${STORE}/account`);
-  await expect(m.getByTestId("publishing-card")).toBeVisible();
-  await expect(m.getByTestId("header-control-center")).toBeHidden();
+  await expect(m.getByTestId("store-admin-card")).toBeVisible();
   await m.getByRole("button", { name: "Open menu" }).click();
-  const tile = m.getByRole("navigation", { name: "Primary (mobile)" }).getByRole("link", { name: /Control Center/ });
-  await expect(tile).toBeVisible();
-  await m.screenshot({ path: join(SHOTS, "25-mobile-menu-control-center.png") });
-  // No horizontal scrolling at phone width.
+  await expect(m.getByRole("navigation", { name: "Primary (mobile)" }).getByText(/Control Center/)).toHaveCount(0);
+  await m.goto(`${STORE}/control-center`);
+  await expect(m.getByTestId("admin-sidebar")).toBeHidden();
+  await m.getByTestId("admin-menu-toggle").click();
+  await expect(m.getByTestId("admin-sidebar")).toBeVisible();
+  await m.screenshot({ path: join(SHOTS, "25-admin-mobile-drawer.png") });
+  await m.getByTestId("nav-review").click();
+  await expect(m.getByRole("heading", { level: 1, name: "Review queue" })).toBeVisible();
+  await expect(m.getByTestId("admin-sidebar")).toBeHidden();
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await m.screenshot({ path: join(SHOTS, "26-admin-mobile-review.png"), fullPage: true });
   await phone.close();
 });

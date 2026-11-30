@@ -370,15 +370,15 @@ function ProductResources({
 }
 
 /**
- * "Manage product" for the people HCG grants an HCG Store permission. Shown only when the server says so; the Control
- * Center authorises every action again on the server, so this button grants nothing by itself.
+ * "Manage product" for HCG Store administrators (HCG's central administration grant; publishing permissions alone do not
+ * show it). The Control Center authorises every action again on the server, so this button grants nothing by itself.
  */
 function ManageProductButton({ productId }: { productId: string }) {
   const admin = useAdminMe();
   if (admin.status !== "ok" || !admin.me.administrator) return null;
   return (
     <div className="manage-product">
-      <Link className="button button--ghost button--small" to={`/control-center?tab=products&product=${encodeURIComponent(productId)}`} data-testid="manage-product">
+      <Link className="button button--ghost button--small" to={`/control-center/products/${encodeURIComponent(productId)}`} data-testid="manage-product">
         Manage product
       </Link>
     </div>

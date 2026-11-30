@@ -41,6 +41,7 @@ import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, type Protec
 import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
 import { createProductPages } from "./product-pages";
+import { createAdminWorkspace } from "./admin-workspace";
 import { SessionStore, type Session } from "./sessions";
 import { completePackageManagerLogin, LEGACY_SILEO_BASE, packageManagersOf, revokePackageManager, SILEO_BASE, sileoRoute, type SileoCtx } from "./sileo";
 import { Commerce, majorOf } from "./commerce";
@@ -810,6 +811,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   const publishing = createPublishing({ cfg, db, registry, connect, authority, now, freshSession, streamArtifact });
   // Product pages (images and presentation) reuse the publishing module's identity, permission checks and audit chain.
   const productPages = createProductPages({ cfg, db, registry, now, kit: publishing.admin });
+  // The administration workspace's read-only sections (overview, activity, media, system status): administrators only.
+  const adminWorkspace = createAdminWorkspace({ cfg, db, registry, now, kit: publishing.admin, staticRoot: staticRoot || null });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
@@ -996,6 +999,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       }
       return json(res, 200, { format: "hcg.store.published/1", generatedAt: new Date(now()).toISOString(), products }, { ...cors, "cache-control": "public, max-age=60" });
     }
+    if (await adminWorkspace.route(req, res, url)) return;
     if (await productPages.route(req, res, url)) return;
     if (await publishing.route(req, res, url)) return;
     if (await repoS2s.route(req, res, url)) return;

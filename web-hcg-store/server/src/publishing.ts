@@ -572,10 +572,10 @@ export function createPublishing(deps: PublishingDeps) {
     return STORE_CENTRAL_PRODUCT_ID;
   }
 
-  async function permitted(actor: Actor, permission: "publish" | "approve" | "publication" | "offers", productId: string): Promise<boolean> {
+  async function permitted(actor: Actor, permission: "publish" | "approve" | "publication" | "offers" | "admin", productId: string): Promise<boolean> {
     // A permission whose central key is not configured is never granted (offers until HCG issues it; approval and
-    // publication in "uploads" mode).
-    const feature = permission === "publish" ? P.publisherCentralId : permission === "approve" ? P.approverCentralId : permission === "publication" ? P.publicationCentralId : P.offersCentralId;
+    // publication in "uploads" mode; administration until HCG_STORE_ADMIN_CENTRAL_ID is set).
+    const feature = permission === "publish" ? P.publisherCentralId : permission === "approve" ? P.approverCentralId : permission === "publication" ? P.publicationCentralId : permission === "admin" ? P.adminCentralId : P.offersCentralId;
     if (!feature) return false;
     const subject: Subject = { sub: actor.sub, accessToken: actor.accessToken };
     // A central feature of the product (HCG's planned staff permissions `store.publish` and `store.release.approve`),
@@ -585,6 +585,17 @@ export function createPublishing(deps: PublishingDeps) {
     const r = await authority.checkFeature(subject, permissionScope(productId), feature);
     if (r.status === "unavailable") throw new HttpError(503, "hcg_unavailable", "HCG could not confirm your publishing permission right now. Nothing was changed.");
     return r.status === "granted";
+  }
+
+  /** Store administration: HCG's central administration grant on hcg.store, checked live. Nothing else implies it. */
+  async function isAdministrator(actor: Actor): Promise<boolean> {
+    return !!P.adminCentralId && (await permitted(actor, "admin", STORE_CENTRAL_PRODUCT_ID));
+  }
+  async function requireAdmin(actor: Actor) {
+    if (await isAdministrator(actor)) return;
+    throw new HttpError(403, "not_administrator", P.adminCentralId
+      ? `HCG Store administration needs HCG's administration permission (${P.adminCentralId} on ${STORE_CENTRAL_PRODUCT_ID}). Publishing permissions, product ownership and purchases do not grant it.`
+      : "HCG Store administration is not configured on this Store (HCG_STORE_ADMIN_CENTRAL_ID).");
   }
 
   async function requirePermission(actor: Actor, permission: "publish" | "approve" | "publication" | "offers", productId: string) {
@@ -922,17 +933,19 @@ export function createPublishing(deps: PublishingDeps) {
 
   type Decision = { ok: true; basis: string } | { ok: false; status: number; code: string; message: string };
 
-  async function authorizeDownload(subject: Subject & { via?: Actor["via"] }, a: ArtifactRow): Promise<Decision> {
+  async function authorizeDownload(subject: Subject & { via?: Actor["via"]; staff?: boolean }, a: ArtifactRow): Promise<Decision> {
     const r = release(a.release_id);
     if (!r || a.status !== "verified") return { ok: false, status: 404, code: "not_found", message: "Not found." };
     if (r.status === "withdrawn") return { ok: false, status: 410, code: "withdrawn", message: "This release was withdrawn." };
     // Revoked: stopped for everyone, staff included (the files are kept for the record, never served).
     if (r.availability === "revoked") return { ok: false, status: 410, code: "revoked", message: "This release was revoked." };
     const actor: Actor = { sub: subject.sub, accessToken: subject.accessToken, via: subject.via ?? "web" };
-    if (await permitted(actor, "publish", r.product_id)) return { ok: true, basis: "publisher" };
-    // Draft review: the people HCG allows to approve or publish this product may download it to check it first.
-    if (await permitted(actor, "approve", r.product_id)) return { ok: true, basis: "approver-review" };
-    if (await permitted(actor, "publication", r.product_id)) return { ok: true, basis: "publisher-review" };
+    if (subject.staff !== false) {
+      if (await permitted(actor, "publish", r.product_id)) return { ok: true, basis: "publisher" };
+      // Draft review: the people HCG allows to approve or publish this product may download it to check it first.
+      if (await permitted(actor, "approve", r.product_id)) return { ok: true, basis: "approver-review" };
+      if (await permitted(actor, "publication", r.product_id)) return { ok: true, basis: "publisher-review" };
+    }
     // Private uploads only: nothing is delivered to anyone but the staff above.
     if (!publicationOn(r.product_id)) return { ok: false, status: 403, code: "publication_disabled", message: "This release is not available." };
     if (STAFF_ONLY_FORMATS.has(a.format)) return { ok: false, status: 403, code: "staff_only", message: "This file is for authorised distribution only and is never delivered to customers." };
@@ -1159,7 +1172,7 @@ export function createPublishing(deps: PublishingDeps) {
     if (!P.enabled) {
       // The website asks /me on product pages to decide whether to show "Manage product": answer plainly (no data).
       if (p === "/api/v1/publishing/me" && m === "GET") {
-        json(res, 200, { administrator: false, permissions: { submit: false, approve: false, publish: false, offers: false }, publishingMode: "disabled" });
+        json(res, 200, { administrator: false, permissions: { submit: false, approve: false, publish: false, offers: false, admin: false }, publishingMode: "disabled" });
         return true;
       }
       errorJson(res, 404, "publishing_disabled", "Publishing is not enabled on this Store.");
@@ -1175,6 +1188,13 @@ export function createPublishing(deps: PublishingDeps) {
     // carry no cookie.
     if (actor.via === "web" && m !== "GET") assertCsrf(req, actor);
     rateLimit(`person:${actor.sub}`, P.adminRatePerMinute);
+    // In the browser, publishing is the Control Center: Store administrators only (HCG's central administration grant).
+    // Each action inside still needs its own permission. Desktop apps (external publishers' submissions) keep their
+    // per-action permissions. /me answers everyone signed in (it says what HCG allows, to show or hide controls).
+    // The one customer route here, a file's download URL, decides below: customers' deliveries pass, staff review
+    // downloads in the browser need administration too.
+    const customerRoute = m === "POST" && /^\/api\/v1\/publishing\/artifacts\/art-[a-f0-9]{16}\/download-url$/.test(p);
+    if (actor.via === "web" && p !== "/api/v1/publishing/me" && !customerRoute) await requireAdmin(actor);
 
     if (p === "/api/v1/repo/releases" && m === "GET") { send(json(res, 200, await repoReleases(actor, url))); return true; }
 
@@ -1189,10 +1209,14 @@ export function createPublishing(deps: PublishingDeps) {
         approve: await permitted(actor, "approve", STORE_CENTRAL_PRODUCT_ID),
         publish: await permitted(actor, "publication", STORE_CENTRAL_PRODUCT_ID),
         offers: await permitted(actor, "offers", STORE_CENTRAL_PRODUCT_ID),
+        admin: await isAdministrator(actor),
       };
       return send(json(res, 200, {
         sub: actor.sub, email: actor.email ?? null, via: actor.via, permissions,
-        administrator: permissions.submit || permissions.approve || permissions.publish,
+        // Store administration (the Control Center) only with HCG's administration grant; the action permissions
+        // above apply inside it. A publisher without it submits from the desktop apps.
+        administrator: permissions.admin,
+        adminPermission: P.adminCentralId,
         publishingMode: P.mode, capabilities: capabilityFlags(),
         devicePolicy: { mode: P.devicePolicy, note: "Device-aware authorisation (HCG UEM) is not active." },
         ...(actor.via === "web" ? { csrfToken: actor.csrf } : {}),
@@ -1907,7 +1931,10 @@ export function createPublishing(deps: PublishingDeps) {
       if (!a || !r) throw new HttpError(404, "not_found", "Not found.");
       const action = match[2] ?? "";
       if (action === "/download-url" && m === "POST") {
-        const d = await authorizeDownload({ sub: actor.sub, accessToken: actor.accessToken, via: actor.via }, a);
+        // A staff download (an unpublished file, for review) from the browser is administration: without HCG Store's
+        // administration grant, a browser session is decided as a customer's.
+        const staff = actor.via !== "web" || (await isAdministrator(actor));
+        const d = await authorizeDownload({ sub: actor.sub, accessToken: actor.accessToken, via: actor.via, staff }, a);
         if (!d.ok) throw new HttpError(d.status, d.code, d.message);
         const token = randomToken(32);
         const exp = now() + cfg.downloadUrlTtlSeconds * 1000;
@@ -2230,7 +2257,7 @@ export function createPublishing(deps: PublishingDeps) {
 
   // The same identity, CSRF and HCG permission checks for HCG Store's other administration areas (commerce-admin.ts).
   /** Shared with other Control Center modules (commerce, product pages): one identity, one permission check, one audit chain. */
-  const admin = { actorOf, assertCsrf, permitted, centralFounder, rateLimit, productInfo, audit, release, uploadSourceOf };
+  const admin = { actorOf, assertCsrf, permitted, centralFounder, rateLimit, productInfo, audit, release, uploadSourceOf, isAdministrator, requireAdmin };
   return { route, publishedFor, freePublicFor, freeWindowFor, currentPublishedFor, publishedById, publishedMeta, auditIntact, importRelease, allowedFormats: ALLOWED, admin };
 }
 

@@ -39,7 +39,9 @@ beforeEach(async () => {
   ledger = h.authority as TestLedgerAuthority;
   // HCG's decisions (central permissions), stood in for by the TEST ledger.
   ledger.grant(PUBLISHER.sub, "*", featureEdition("store.publish"), "test", null);
+  ledger.grant(PUBLISHER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(APPROVER.sub, "*", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(APPROVER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   // Publication is HCG's separate permission; the approver in these tests also holds it unless a test says otherwise.
   ledger.grant(APPROVER.sub, "*", featureEdition("store.release.publish"), "test", null);
 });
@@ -173,6 +175,7 @@ describe("Ship to Store", () => {
     const SCOPED = { sub: "user-scoped", email: "scoped@example.test", name: "Scoped" };
     // A store.publish grant on the published product's own central ID is not HCG's contract: it permits nothing.
     ledger.grant(SCOPED.sub, "fixture.quasar.shell", featureEdition("store.publish"), "test", null);
+    ledger.grant(SCOPED.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     ledger.grant(BUYER.sub, "fixture.quasar.shell", "standard", "test", null);
     const scoped = await desktop(SCOPED);
     expect((await scoped.call("GET", "/api/v1/publishing/products")).body.products).toEqual([]);
@@ -182,6 +185,7 @@ describe("Ship to Store", () => {
     expect((await buyer.call("POST", "/api/v1/publishing/releases", { ...RELEASE, build: "77", eligibility: "private" })).body.error.code).toBe("not_publisher");
     // The personal grant on hcg.store permits publishing (catalogue products and draft products alike).
     ledger.grant(SCOPED.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+    ledger.grant(SCOPED.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     const other = { ...RELEASE, productId: "fixture-orbit-notes", editionId: null, eligibility: "private" };
     expect((await scoped.call("POST", "/api/v1/publishing/releases", other)).status).toBe(201);
     expect((await scoped.call("POST", "/api/v1/publishing/releases", { ...RELEASE, build: "78", eligibility: "private" })).status).toBe(201);
@@ -708,6 +712,7 @@ describe("Ship to Store", () => {
     // The creator can never publish; the approver publishes.
     const creatorWeb = await h.signIn(PUBLISHER);
     ledger.grant(PUBLISHER.sub, "*", featureEdition("store.release.approve"), "test", null);
+    ledger.grant(PUBLISHER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     expect((await creatorWeb.post(`/api/v1/publishing/releases/${v1.id}/publish`, { confirm: "7.0.0" })).status).toBe(403);
     expect(((await (await approverWeb.post(`/api/v1/publishing/releases/${v1.id}/publish`, { confirm: "7.0.0" })).json()) as { stage: string }).stage).toBe("published");
     // Published files are immutable: no new files, no removals.
@@ -744,6 +749,8 @@ describe("Ship to Store", () => {
     const list = (await approverWeb.get("/api/v1/publishing/manager").then((r) => r.json())) as { releases: { id: string; stage: string }[]; auditIntact: boolean };
     expect(list.releases.map((r) => [r.id, r.stage])).toEqual([[v2.id, "published"], [v1.id, "superseded"]]);
     expect(list.auditIntact).toBe(true);
-    expect((await (await h.signIn(STRANGER)).get("/api/v1/publishing/manager").then((r) => r.json()) as { releases: unknown[] }).releases).toEqual([]);
+    // Without HCG Store's administration grant the browser gets nothing at all.
+    const stranger = await (await h.signIn(STRANGER)).get("/api/v1/publishing/manager");
+    expect([stranger.status, ((await stranger.json()) as { error: { code: string } }).error.code]).toEqual([403, "not_administrator"]);
   });
 });

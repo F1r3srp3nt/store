@@ -7,27 +7,47 @@ Nothing here needs GitHub Actions.
 
 ![Upload operations](screenshots/control-center/02-upload-operations.webp)
 
-## 0. Entry points
+## 0. Who reaches it, and from where
 
-For an account HCG grants an HCG Store publishing or administration permission (`store.publish`,
-`store.release.approve` or `store.release.publish` on `hcg.store`), the Control Center has these entry points:
+**HCG Store administration is for administrators only.** It opens only for accounts HCG grants HCG Store's central
+administration permission, `store.admin` on `hcg.store` (`HCG_STORE_ADMIN_CENTRAL_ID`). The following never open it
+on their own: product ownership, purchases, licences, the Founder's all-products policy (`founder_owner_all_products`),
+an HCG role, and the publishing permissions (`store.publish`, `store.release.approve`, `store.release.publish`,
+offers).
 
-- **Header:** a **Control Center** button in the persistent desktop header.
-- **Account menu:** the menu in the header (My Library, Account & Connections, Control Center, Sign out).
-- **Mobile menu:** a **Control Center** tile in the menu sheet.
-- **Account & Connections:** a **Publishing** card near the top, with shortcuts to Upload application, Drafts
-  (`?tab=upload&op=continue`), Releases and Products, and the products the account can manage.
+- **The only entry point:** a **Store administration** card near the top of **Account & Connections**, shown only to
+  administrators, with **Open Control Center** and links to Overview, Products, Review queue and System status.
+- **The public storefront has no administration link:** none in the header, the account menu or the mobile menu.
+  Administrators also see **Manage product** on product pages.
+- **Old links** (`/control-center?tab=…`) open the matching section.
+- **Presentation only:** the card depends on `GET /api/v1/publishing/me` (`administrator`, `permissions.admin`,
+  `adminPermission`), asked once per sign-in with a 10-second limit and a retry. A failed check shows a retry. The
+  server authorises every request again (§1).
 
-How the entry points behave:
+### The workspace
 
-- They depend only on `GET /api/v1/publishing/me`, which HCG Store asks once per sign-in, with a 10-second limit and a
-  retry. They never wait for the catalogue.
-- Ordinary accounts see none of them. A failed permission check shows a retry instead of guessing.
-- Product, draft and release lists load with the same time limit and show an error with **Try again** instead of
-  loading forever.
-- They are presentation only: every request is authorised again on the server (§1).
+`/control-center/*` has its own layout, outside the storefront:
 
-![Account publishing card](screenshots/control-center/23-account-publishing-card.webp)
+- a top bar with *Back to store*;
+- a persistent sidebar, which becomes a drawer on screens narrower than 960 px;
+- breadcrumbs and a title on every page;
+- the account's action permissions at the foot of the sidebar.
+
+| Section | Path | Backed by |
+| --- | --- | --- |
+| Overview | `/control-center` | `GET /api/v1/admin/overview`: releases awaiting approval or publication, release drafts, product page drafts, recent publications, and actionable failures (refused files in open releases, the audit chain, the newest backup's age and completeness) |
+| Products | `/control-center/products[/:id]` | the catalogue and draft products (searchable), each product's targets and current releases |
+| Product page | `/control-center/products/:id/page` | the product page editor ([PRODUCT-PAGES.md](PRODUCT-PAGES.md)): icon, cover, banner, per-platform screenshots, crop, order, captions, alt text, drafts, preview, publication, restore |
+| Media | `/control-center/media` | `GET /api/v1/admin/media`: every stored image, its product, kind, size, source (editor or release), and where it is used (public page, draft, submitted with a release) |
+| Releases | `/control-center/releases`, `…/releases/upload` | versions, validation, lifecycle, distribution; *Upload application* needs `store.publish` |
+| Review queue | `/control-center/review` | submitted releases (approval) and approved public releases (publication), with the Readiness Inspector's actions |
+| Activity | `/control-center/activity` | `GET /api/v1/admin/audit` (the hash-chained publishing audit, accounts masked) and the commerce administration history |
+| System status | `/control-center/system` | `GET /api/v1/admin/status`: build, HCG Connect, the permission authority, permissions and clients, the audit chain, database schema and integrity, file storage and free space, backups, downloads, payments, the grant outbox, HCG Repo, Sileo. A check the server cannot measure says **Not measured** |
+| Commerce | `/control-center/payments`, `…/repo`, `…/developers` | Payment Provider Studio, HCG Repo integration, Developers & sales |
+
+Nothing on these pages is estimated. An empty list says what was checked.
+
+![Store administration card](screenshots/control-center/23-account-store-administration-card.webp)
 
 ## 0a. Product pages
 
@@ -39,8 +59,17 @@ presentation text, separately from releases. It uses a draft, a preview, publica
 
 HCG Store keeps no roles and no permission table. On every request it asks HCG's entitlement authority
 (`/check`, the caller's own HCG token) for the personal grant the operation needs, on HCG Store's central product
-`hcg.store`. These are the permissions that already exist in HCG's contract; **no new central permission was
-introduced**:
+`hcg.store`.
+
+**Administration gate (browser).** Every Control Center request from the browser first needs `store.admin`. This
+covers the publishing API (except `/me`), product pages, draft-only images, commerce administration and
+`/api/v1/admin/*`. Without it the server answers `403 not_administrator`. A customer's download URL for a published
+file is decided as a customer's, so purchases and free downloads are unaffected.
+
+**Desktop apps are separate.** HCG Executable Maker and HCG Store Manager (allow-listed HCG Connect clients) are
+external publishers' submission path. They keep using the action permissions below and do not need `store.admin`.
+
+**Inside administration**, each action still needs its own permission:
 
 | Operation | Needs | Where |
 | --- | --- | --- |
@@ -54,7 +83,8 @@ introduced**:
 Rules that do not change:
 
 - **An Owner or Administrator classification grants nothing by itself.** An HCG role, organisation membership, a
-  purchase or a product licence is never a Store permission. The acceptance test signs in an account whose HCG
+  purchase, a product licence or the Founder's all-products ownership is never a Store permission. Only HCG's
+  `store.admin` grant opens administration. The acceptance test signs in an account whose HCG
   role is `admin` with no Store grant: the server refuses every upload and every change.
 - The page only shows controls. `GET /api/v1/publishing/me` tells the website what HCG allows, and the server
   authorises every operation again. A hidden button, a changed page or a client flag grants nothing.

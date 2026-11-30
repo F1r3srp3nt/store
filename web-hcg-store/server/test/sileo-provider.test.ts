@@ -524,6 +524,7 @@ describe("Payment Provider Studio, developers and the HCG Repo contract", () => 
     await h.stop();
     h = await startHarness({ env: { HCG_STORE_OFFERS_CENTRAL_ID: "store.offers", ...env } });
     (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.offers", "test", null);
+    (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     return h.signIn(ALICE);
   }
 
@@ -761,6 +762,7 @@ describe("HCG Repo integration studio", () => {
     await h.stop();
     h = await startHarness({ env: { HCG_STORE_OFFERS_CENTRAL_ID: "store.offers" }, repoFetch });
     (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.offers", "test", null);
+    (h.authority as TestLedgerAuthority).grant(ALICE.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     enableSileoProvider(h, { availability: "internal" });
     h.app.deps.registry.jailbreakPackages = [{ package: PKG, productId: "fixture-quasar-shell", editionId: "unleashed", entitlement: "paid", architectures: ["iphoneos-arm64"], approved: null, note: "TEST association for the fixture package." }];
     const admin = await h.signIn(ALICE);

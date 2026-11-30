@@ -35,8 +35,11 @@ beforeEach(async () => {
   h.idp.otherClients.add(MAKER);
   const ledger = h.authority as TestLedgerAuthority;
   ledger.grant(OWNER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+  ledger.grant(OWNER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(OTHER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+  ledger.grant(OTHER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.approve"), "test", null);
+  ledger.grant(REVIEWER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
   ledger.grant(REVIEWER.sub, "hcg.store", featureEdition("store.release.publish"), "test", null);
 });
 afterEach(async () => {
@@ -207,6 +210,7 @@ describe("product pages", () => {
     expect((await call(other, "PUT", `/api/v1/publishing/products/${PRODUCT}/page/draft`, { document: doc({ icon: { mode: "custom", image: { assetId: mine.body.asset.id, alt: "", crop: null } } }) })).body.error.message).toMatch(/belongs to another product/);
     // HCG Store staff may (editing always needs store.publish; staff also hold approval or publication).
     (h.authority as TestLedgerAuthority).grant(REVIEWER.sub, "hcg.store", featureEdition("store.publish"), "test", null);
+    (h.authority as TestLedgerAuthority).grant(REVIEWER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
     expect((await call(reviewer, "PUT", "/api/v1/publishing/products/owner-tool/page/draft", { document: doc() })).status).toBe(200);
     // A catalogue product owned by a third-party developer: staff only.
     h.db.prepare("INSERT INTO developers (id, display_name, status, onboarding, created_at, updated_at, updated_by) VALUES ('dev-x', 'Dev X', 'active', '{}', 0, 0, 'test')").run();

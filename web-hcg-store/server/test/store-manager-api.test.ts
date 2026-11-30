@@ -23,6 +23,7 @@ async function start(extra: Record<string, string> = {}) {
   } });
   h.idp.otherClients.add(CLIENT);
   (h.authority as TestLedgerAuthority).grant(PUBLISHER.sub, "*", featureEdition("store.publish"), "test", null);
+  (h.authority as TestLedgerAuthority).grant(PUBLISHER.sub, "hcg.store", "feature:store.admin", "test", null); // HCG Store administration (browser Control Center)
 }
 afterEach(async () => h.stop());
 

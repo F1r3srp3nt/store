@@ -142,6 +142,8 @@ export interface PublishingSettings {
    * default) = those routes are off and free testing periods stay operator-only. Must be the key HCG issues.
    */
   offersCentralId: string | null;
+  /** Central permission for Store administration (browser Control Center); null: nobody is an administrator. */
+  adminCentralId: string | null;
   maxUploadBytes: number;
   uploadUrlTtlSeconds: number;
   chunkBytes: number;
@@ -385,6 +387,13 @@ export function parseStoreConfig(env: Env): StoreConfig {
   const approverCentralId = env.HCG_STORE_RELEASE_APPROVER_CENTRAL_ID?.trim() || null;
   const publicationCentralId = env.HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID?.trim() || null;
   const offersCentralId = env.HCG_STORE_OFFERS_CENTRAL_ID?.trim() || null;
+  // Store administration (the Control Center in the browser): its own central personal grant on hcg.store, e.g.
+  // store.admin. Publishing, approval, publication, product ownership, purchases and the Founder policy never imply it.
+  // Unset: nobody can open the Control Center (desktop submission keeps working with its own permissions).
+  const adminCentralId = env.HCG_STORE_ADMIN_CENTRAL_ID?.trim() || null;
+  if (adminCentralId && (!centralPermission.test(adminCentralId) || [publisherCentralId, approverCentralId, publicationCentralId, offersCentralId].includes(adminCentralId))) {
+    problems.push("HCG_STORE_ADMIN_CENTRAL_ID must be its own central permission, different from the publishing, approval, publication and offers permissions.");
+  }
   if (offersCentralId && (!centralPermission.test(offersCentralId) || [publisherCentralId, approverCentralId, publicationCentralId].includes(offersCentralId))) {
     problems.push("HCG_STORE_OFFERS_CENTRAL_ID must be its own central permission, different from the three release permissions.");
   }
@@ -478,6 +487,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       approverCentralId,
       publicationCentralId,
       offersCentralId,
+      adminCentralId,
       maxUploadBytes: int("HCG_STORE_UPLOAD_MAX_MB", 4096, 1, 16384) * 1024 * 1024,
       uploadUrlTtlSeconds: int("HCG_STORE_UPLOAD_URL_TTL_SECONDS", 900, 60, 3600),
       chunkBytes: int("HCG_STORE_UPLOAD_CHUNK_MB", 8, 1, 64) * 1024 * 1024,

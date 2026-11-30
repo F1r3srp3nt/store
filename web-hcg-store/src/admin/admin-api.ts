@@ -10,8 +10,12 @@ const base = () => (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
 export interface Me {
   sub: string;
   email: string | null;
-  permissions: { submit: boolean; approve: boolean; publish: boolean; offers: boolean };
+  /** Action permissions inside administration (HCG's central grants; publisher permissions alone never open the Control Center). */
+  permissions: { submit: boolean; approve: boolean; publish: boolean; offers: boolean; admin?: boolean };
+  /** True only with HCG Store's central administration grant (`adminPermission`). Product ownership, purchases and publishing permissions do not set it. */
   administrator: boolean;
+  /** The central permission that opens HCG Store administration, or null when this HCG Store has none configured. */
+  adminPermission?: string | null;
   publishingMode: "disabled" | "uploads" | "enabled";
   capabilities: { uploads: boolean; approval: boolean; publication: boolean; publicDelivery: boolean; offers: boolean };
   devicePolicy: { mode: string; note: string };
@@ -85,7 +89,7 @@ export interface NewRelease {
 
 let csrf: string | null = null;
 
-async function call<T>(method: string, path: string, body?: unknown, opts: { revision?: number; allow?: number[] } = {}): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, opts: { revision?: number; allow?: number[] } = {}): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
   // Changes always send JSON (an empty object when there is nothing to say); reads send no body.
   const payload = method === "GET" ? undefined : JSON.stringify(body ?? {});

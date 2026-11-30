@@ -49,6 +49,15 @@ beforeEach(() => {
         if (server.products === "fail" && (server.productsFailures === undefined || server.productsFailures-- > 0)) return json({ error: { code: "hcg_unavailable", message: "HCG could not confirm your publishing permission right now." } }, 503);
         return json({ products: [{ id: "hcg-mail", title: "HCG Mail", source: "catalogue", editions: [], centralId: "hcg.mail" }] });
       }
+      if (path.endsWith("/api/v1/admin/overview")) {
+        return json({
+          counts: { awaitingApproval: 2, awaitingPublication: 1, drafts: 0, pageDrafts: 1, failures: 1 },
+          awaitingApproval: [], awaitingPublication: [], drafts: [], recent: [],
+          pageDrafts: [{ productId: "hcg-mail", productTitle: "HCG Mail", draftRevision: 3, updatedAt: 0, updatedBy: "you" }],
+          failures: [{ kind: "backup-stale", message: "No backup set has been written yet.", link: "/control-center/system" }],
+        });
+      }
+      if (path.endsWith("/api/v1/admin/status")) return json({ checkedAt: 0, checks: [{ id: "backup", area: "Backups", label: "Backups (database + files)", state: "warning", detail: "no backup set yet" }] });
       if (/\/api\/v1\/publishing\/manager(\?|$)/.test(path)) return server.manager ? json(server.manager) : json({ error: { code: "publishing_disabled", message: "Publishing is not enabled on this Store." } }, 404);
       if (path.endsWith("/api/v1/library")) return server.library ? json(server.library) : json({ error: { code: "sign_in_required", message: "Sign in" } }, 401);
       return json({ error: { code: "not_found", message: "Not found." } }, 404);
@@ -615,139 +624,145 @@ describe("Release Manager", () => {
   });
 });
 
-describe("Control Center (web administration)", () => {
+describe("HCG Store administration (Control Center)", () => {
   const user = { sub: "u1", email: "u1@example.test", name: "U" };
-  const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>) => ({
-    sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, ...perms },
-    administrator: Object.values(perms).some(Boolean), publishingMode: "uploads",
+  /** `admin`: HCG Store's central administration grant. Publishing permissions alone never set it. */
+  const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>, admin = false) => ({
+    sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, admin, ...perms },
+    administrator: admin, adminPermission: "store.admin", publishingMode: "uploads",
     capabilities: { uploads: true, approval: false, publication: false, publicDelivery: false, offers: false }, devicePolicy: { mode: "off", note: "" }, csrfToken: "t",
   });
 
-  it("asks for sign-in, then shows an ordinary account that it is not authorised (the server decides)", async () => {
+  it("asks for sign-in; a publisher without the administration grant is refused, and told that submission from the apps is separate", async () => {
     server = { session: { configured: true, signedIn: false } };
     renderAt("/control-center");
-    expect(await screen.findByRole("heading", { name: /sign in to administer/i })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /sign in to HCG Store administration/i })).toBeTruthy();
     cleanup();
-    server = { session: { configured: true, signedIn: true, user }, me: me({}) };
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true, approve: true, publish: true }) };
     renderAt("/control-center");
-    expect(await screen.findByTestId("not-authorised")).toBeTruthy();
-    expect(screen.queryByRole("tab")).toBeNull();
+    const refused = await screen.findByTestId("not-authorised");
+    expect(within(refused).getByText("store.admin")).toBeTruthy();
+    expect(within(refused).getByText(/Product ownership, purchases, all-features access and publishing permissions do not grant it/)).toBeTruthy();
+    expect(screen.getByTestId("publisher-note")).toBeTruthy();
+    expect(screen.queryByTestId("admin-sidebar")).toBeNull();
     expect(screen.queryByText(/create private draft/i)).toBeNull();
   });
 
-  it("shows HCG Store's operations to an account HCG granted store.publish, with publication marked as off", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }) };
+  it("gives administrators a workspace with a sidebar, breadcrumbs and an overview of real counts", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }, true) };
     renderAt("/control-center");
-    expect(await screen.findByRole("tab", { name: "Upload application" })).toBeTruthy();
-    expect(screen.getByText("Private uploads only")).toBeTruthy();
-    for (const op of ["Add new update", "Add new product", "Add to listed product", "Continue a draft"]) expect(screen.getByRole("radio", { name: new RegExp(op) })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: /create private draft/i })).toBeTruthy();
+    const side = await screen.findByTestId("admin-sidebar");
+    const links = within(side).getAllByRole("link").map((a) => [a.textContent?.replace(/\d+$/, ""), a.getAttribute("href")]);
+    expect(links).toEqual(expect.arrayContaining([
+      ["Overview", "/control-center"], ["Products", "/control-center/products"], ["Media", "/control-center/media"], ["Releases", "/control-center/releases"],
+      ["Review queue", "/control-center/review"], ["Activity", "/control-center/activity"], ["System status", "/control-center/system"],
+    ]));
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("Store administration");
+    expect((await screen.findByTestId("tile-approval")).textContent).toMatch(/^2/);
+    expect(screen.getByText("No backup set has been written yet.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "HCG Mail" }).getAttribute("href")).toBe("/control-center/products/hcg-mail/page");
+    // Action permissions inside administration: this account may submit, not approve or publish.
+    expect(within(side).getByText(/Upload and submit ✓/)).toBeTruthy();
+    expect(within(side).getByText(/Approve —/)).toBeTruthy();
+  });
+
+  it("keeps action permissions: an administrator without the publishing permission cannot open the upload form", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true }, true), manager: { auditIntact: true, releases: [] } };
+    renderAt("/control-center/releases/upload");
+    expect(await screen.findByTestId("upload-not-permitted")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /create private draft/i })).toBeNull();
+    cleanup();
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }, true), manager: { auditIntact: true, releases: [] } };
+    renderAt("/control-center/releases/upload");
+    for (const op of ["Add new update", "Add new product", "Add to listed product", "Continue a draft"]) expect(await screen.findByRole("radio", { name: new RegExp(op) })).toBeTruthy();
     expect(screen.getByText(/supersede previous compatible release after successful publication/i)).toBeTruthy();
   });
 
+  it("opens old ?tab= links in the matching section (drafts)", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }, true), manager: { auditIntact: true, releases: [] } };
+    renderAt("/control-center?tab=upload&op=continue");
+    expect(await screen.findByRole("heading", { name: "Continue a draft" })).toBeTruthy();
+    expect(await screen.findByText("No drafts.")).toBeTruthy();
+  });
+
+  it("opens and closes the sidebar as a drawer from the menu button", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({}, true) };
+    renderAt("/control-center");
+    const toggle = await screen.findByTestId("admin-menu-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(within(screen.getByTestId("admin-sidebar")).getByRole("link", { name: /System status/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "System status" })).toBeTruthy();
+    expect(screen.getByTestId("admin-menu-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(await screen.findByText("no backup set yet")).toBeTruthy();
+  });
+
   it("shows Manage product on a product page only to administrators", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({}) };
+    server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true, publish: true }) };
     renderAt("/apps/hcg-mail");
     await screen.findAllByRole("heading", { name: /HCG Mail/ });
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId("manage-product")).toBeNull();
     cleanup();
-    server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true }) };
+    server = { session: { configured: true, signedIn: true, user }, me: me({}, true) };
     renderAt("/apps/hcg-mail");
     const link = await screen.findByTestId("manage-product");
-    expect(link.getAttribute("href")).toBe("/control-center?tab=products&product=hcg-mail");
+    expect(link.getAttribute("href")).toBe("/control-center/products/hcg-mail");
   });
 });
 
-
-describe("Publishing navigation (Control Center entry points)", () => {
+describe("Administration entry: the Account page only, never the storefront header", () => {
   const user = { sub: "u1", email: "u1@example.test", name: "U" };
-  const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>) => ({
-    sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, ...perms },
-    administrator: Object.values(perms).some(Boolean), publishingMode: "uploads",
+  const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>, admin = false) => ({
+    sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, admin, ...perms },
+    administrator: admin, adminPermission: "store.admin", publishingMode: "uploads",
     capabilities: { uploads: true, approval: false, publication: false, publicDelivery: false, offers: false }, devicePolicy: { mode: "off", note: "" }, csrfToken: "t",
   });
+  const noHeaderEntry = () => {
+    const header = document.querySelector(".site-header")!;
+    expect(within(header as HTMLElement).queryByText(/Control Center/)).toBeNull();
+    expect(document.querySelector('a[href^="/control-center"]:not([data-testid="open-control-center"]):not(.publishing-shortcut)')).toBeNull();
+  };
 
-  it("puts Control Center in the header, the account menu, the mobile menu and a publishing card for an account HCG grants a publishing permission", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }) };
+  it("shows administrators a Store administration card near the top of Account, and nothing in the header, account menu or mobile menu", async () => {
+    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }, true) };
     renderAt("/account");
-    const header = await screen.findByTestId("header-control-center");
-    expect(header.getAttribute("href")).toBe("/control-center");
-    // Account menu
+    const card = await screen.findByTestId("store-admin-card");
+    expect(within(card).getByTestId("open-control-center").getAttribute("href")).toBe("/control-center");
+    expect(card.compareDocumentPosition(screen.getByRole("heading", { name: "Your HCG account" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    noHeaderEntry();
     fireEvent.click(screen.getByRole("button", { name: /Account/ }));
-    expect(screen.getByTestId("menu-control-center").getAttribute("href")).toBe("/control-center");
-    // Mobile menu
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     const mobile = screen.getByRole("navigation", { name: "Primary (mobile)" });
-    expect(within(mobile).getByRole("link", { name: /Control Center/ }).getAttribute("href")).toBe("/control-center");
-    // Publishing card near the top of the account page, before the account and status panels
-    const card = await screen.findByTestId("publishing-card");
-    const shortcuts = within(card).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(shortcuts).toEqual(expect.arrayContaining([
-      [expect.stringMatching(/^Upload application/), "/control-center?tab=upload"],
-      [expect.stringMatching(/^Drafts/), "/control-center?tab=upload&op=continue"],
-      [expect.stringMatching(/^Releases/), "/control-center?tab=releases"],
-      [expect.stringMatching(/^Products/), "/control-center?tab=products"],
-    ]));
-    expect(card.compareDocumentPosition(screen.getByRole("heading", { name: "Your HCG account" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(await within(card).findByRole("link", { name: "HCG Mail" })).toBeTruthy();
-    // The old small hyperlink at the bottom is gone.
-    expect(screen.queryByText(/Publishing for HCG\?/)).toBeNull();
+    expect(within(mobile).queryByText(/Control Center/)).toBeNull();
+    noHeaderEntry();
   });
 
-  it("shows none of it to an ordinary account (the server decides; a hidden button is not the authorisation)", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({}) };
-    renderAt("/account");
-    await screen.findByRole("heading", { name: "Your HCG account" });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByTestId("header-control-center")).toBeNull();
-    expect(screen.queryByTestId("publishing-card")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
-    expect(screen.queryByTestId("menu-control-center")).toBeNull();
-    cleanup();
+  it("shows nothing to publishers without the administration grant, to customers or to visitors", async () => {
+    for (const m of [me({ submit: true, approve: true, publish: true }), me({})]) {
+      server = { session: { configured: true, signedIn: true, user }, me: m };
+      renderAt("/account");
+      await screen.findByRole("heading", { name: "Your HCG account" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByTestId("store-admin-card")).toBeNull();
+      noHeaderEntry();
+      cleanup();
+    }
     server = { session: { configured: true, signedIn: false } };
     renderAt("/account");
     await screen.findAllByRole("link", { name: /Sign in/ });
-    expect(screen.queryByTestId("header-control-center")).toBeNull();
+    expect(screen.queryByTestId("store-admin-card")).toBeNull();
   });
 
-  it("does not wait for the catalogue: the entry appears while the catalogue is still loading", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({ approve: true }) };
-    const never = { source: staticProvider(realCatalogue()).source, load: () => new Promise<never>(() => undefined) };
-    render(
-      <CatalogueStateProvider provider={never}>
-        <AccountProvider accountService="same-origin-server">
-          <MemoryRouter initialEntries={["/"]}>
-            <AppRoutes />
-          </MemoryRouter>
-        </AccountProvider>
-      </CatalogueStateProvider>,
-    );
-    expect(await screen.findByTestId("header-control-center")).toBeTruthy();
-  });
-
-  it("explains a failed permission check and retries it; a failed product list has its own retry", async () => {
+  it("explains a failed permission check and retries it", async () => {
     server = { session: { configured: true, signedIn: true, user }, me: "fail" };
     renderAt("/account");
-    const notice = await screen.findByText(/publishing permissions could not be checked/);
-    expect(screen.queryByTestId("header-control-center")).toBeNull();
-    server.me = me({ submit: true });
+    const notice = await screen.findByText(/administration permission could not be checked/);
+    server.me = me({}, true);
     fireEvent.click(within(notice.closest(".retry-notice")! as HTMLElement).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByTestId("header-control-center")).toBeTruthy();
-    cleanup();
-    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }), products: "fail", productsFailures: 1 };
-    renderAt("/account");
-    const card = await screen.findByTestId("publishing-card");
-    const failed = await within(card).findByText(/could not confirm your publishing permission/);
-    fireEvent.click(within(failed.closest(".retry-notice")! as HTMLElement).getByRole("button", { name: "Try again" }));
-    expect(await within(card).findByRole("link", { name: "HCG Mail" })).toBeTruthy();
-  });
-
-  it("opens the Control Center tab a shortcut names (drafts)", async () => {
-    server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }), manager: { auditIntact: true, releases: [] } };
-    renderAt("/control-center?tab=upload&op=continue");
-    expect(await screen.findByRole("heading", { name: "Continue a draft" })).toBeTruthy();
-    expect(await screen.findByText("No drafts.")).toBeTruthy();
+    expect(await screen.findByTestId("store-admin-card")).toBeTruthy();
   });
 });
 

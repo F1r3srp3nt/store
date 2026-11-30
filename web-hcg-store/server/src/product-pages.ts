@@ -46,6 +46,8 @@ export interface PageKit {
   audit: (actor: string, action: string, releaseId: string | null, artifactId: string | null, detail: object) => void;
   release: (id: string) => { id: string; product_id: string; version: string; build: string; status: string } | undefined;
   uploadSourceOf: (actor: Actor) => unknown;
+  isAdministrator: (actor: Actor) => Promise<boolean>;
+  requireAdmin: (actor: Actor) => Promise<void>;
 }
 
 type AssetRow = { id: string; product_id: string; sha256: string; content_type: string; width: number; height: number; size_bytes: number; storage_key: string; file_name: string; role: string; source: string; created_by: string; created_at: number; public: number };
@@ -314,6 +316,8 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       const actor = await kit.actorOf(req);
       if (actor.via === "web" && m !== "GET") kit.assertCsrf(req, actor);
       kit.rateLimit(`person:${actor.sub}`, cfg.publishing.adminRatePerMinute);
+      // The browser editor is part of the Control Center: Store administrators only. Apps keep their own permissions.
+      if (actor.via === "web") await kit.requireAdmin(actor);
       await handle(req, res, url, actor);
     } catch (e) {
       if (e instanceof z.ZodError) errorJson(res, 400, "invalid_request", e.issues.map((i) => `${i.path.join(".") || "request"}: ${i.message}`).join("; "));
@@ -460,7 +464,11 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     let cache = "public, max-age=31536000, immutable";
     if (a.public !== 1) {
       let allowed = false;
-      try { allowed = await mayReview(await kit.actorOf(req)); } catch { allowed = false; }
+      try {
+        const actor = await kit.actorOf(req);
+        // Draft-only images: HCG Store administrators in the browser (Media library, previews); reviewers in the desktop apps.
+        allowed = actor.via === "web" ? await kit.isAdministrator(actor) : await mayReview(actor);
+      } catch { allowed = false; }
       if (!allowed) return void errorJson(res, 404, "not_found", "Not found.");
       cache = "private, no-store";
     }

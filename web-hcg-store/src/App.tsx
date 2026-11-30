@@ -28,10 +28,11 @@ export function AppRoutes() {
         <Route path="account" element={<AccountPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />
-        <Route path="control-center" element={<ControlCenterPage />} />
         <Route path="checkout/return" element={<CheckoutReturnPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
+      {/* HCG Store administration: its own layout, outside the public storefront (administrators only). */}
+      <Route path="control-center/*" element={<ControlCenterPage />} />
     </Routes>
   );
 }

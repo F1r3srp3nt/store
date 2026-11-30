@@ -33,7 +33,7 @@ const h = await startHarness({
 });
 const ledger = h.authority as TestLedgerAuthority;
 const FOUNDER = { sub: "user-founder-preview", email: "founder@example.test", name: "Founder" };
-for (const f of ["store.publish", "store.release.approve", "store.release.publish"]) ledger.grant(FOUNDER.sub, "hcg.store", featureEdition(f), "hcg-erp", null);
+for (const f of ["store.publish", "store.release.approve", "store.release.publish", "store.admin"]) ledger.grant(FOUNDER.sub, "hcg.store", featureEdition(f), "hcg-erp", null);
 
 // Stand-in file of the real size (PE header, zero-filled).
 const dir = mkdtempSync(join(tmpdir(), "hcg-mail-preview-files-"));
