@@ -12,8 +12,8 @@ import { AmbientBackground } from "../theme/AmbientBackground";
 import { ThemeProvider, useThemeId } from "../theme/ThemeContext";
 import { resolveStorefront } from "../storefront/config";
 import { ThemeChoices, ThemeMenu } from "../theme/ThemeMenu";
-import { IconChevronDown, IconClose, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconUser } from "./Icons";
-import { PublishingAccessProvider } from "../admin/publishing-access";
+import { IconChevronDown, IconClose, IconControl, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconUser } from "./Icons";
+import { canAdminister, PublishingAccessProvider, usePublishingAccess } from "../admin/publishing-access";
 import { RouteFocus } from "./RouteFocus";
 
 
@@ -273,7 +273,7 @@ function Shell() {
               </li>
             </ul>
           </nav>
-          <AccountChip mobile />
+          <MobileAccountMenu />
           <div className="mobile-sheet__group">
             <ThemeChoices compact />
           </div>
@@ -327,11 +327,13 @@ function HeaderSearch({ mobile = false }: { mobile?: boolean }) {
 }
 
 /**
- * Sign-in state in the header: "Sign in", or the account menu (library, account, sign out). The storefront header never
- * links to HCG Store administration: administrators reach it from the Account page. Presentation only.
+ * Sign-in state in the header: "Sign in", or the account menu: My Library, Account & Connections, Control Center (only
+ * when HCG Store's server reports HCG's central administration grant for this account) and Sign out. Presentation
+ * only: hiding or showing the entry grants nothing, and the server authorises every administration request again.
  */
 function AccountMenu() {
   const { state, signOut } = useAccount();
+  const { state: access } = usePublishingAccess();
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -367,6 +369,9 @@ function AccountMenu() {
         <ul>
           <li><Link to="/library" className="nav-disclosure__link">My Library</Link></li>
           <li><Link to="/account" className="nav-disclosure__link">Account &amp; Connections</Link></li>
+          {canAdminister(access) && (
+            <li><Link to="/control-center" className="nav-disclosure__link" data-testid="menu-control-center"><span>Control Center</span> <IconControl /></Link></li>
+          )}
           <li>
             <button type="button" className="nav-disclosure__link account-menu__signout" onClick={() => { setOpen(false); void signOut(); }}>Sign out</button>
           </li>
@@ -377,6 +382,30 @@ function AccountMenu() {
 }
 
 /** Sign-in state in the mobile sheet. */
+/**
+ * The Account menu in the phone menu sheet, in the same order as the header's account menu: My Library, Account &
+ * Connections, Control Center (administrators only, as the server reports it) and Sign out. Signed out: "Sign in".
+ */
+function MobileAccountMenu() {
+  const { state, signOut } = useAccount();
+  const { state: access } = usePublishingAccess();
+  if (state.status !== "signed-in") return <AccountChip mobile />;
+  const label = state.profile?.displayName ?? state.user.name ?? state.user.email ?? "Your account";
+  return (
+    <nav className="mobile-sheet__group mobile-account" aria-label="Account (mobile)" data-testid="mobile-account-menu">
+      <p className="mobile-sheet__label">Account · <span className="mobile-account__who">{label}</span></p>
+      <ul className="mobile-sheet__links">
+        <li><Link to="/library" className="mobile-menu__link">My Library</Link></li>
+        <li><Link to="/account" className="mobile-menu__link">Account &amp; Connections</Link></li>
+        {canAdminister(access) && (
+          <li><Link to="/control-center" className="mobile-menu__link" data-testid="mobile-menu-control-center">Control Center <IconControl /></Link></li>
+        )}
+        <li><button type="button" className="mobile-menu__link mobile-account__signout" onClick={() => void signOut()}>Sign out</button></li>
+      </ul>
+    </nav>
+  );
+}
+
 function AccountChip({ mobile = false }: { mobile?: boolean }) {
   const { state } = useAccount();
   const location = useLocation();

@@ -78,7 +78,7 @@ export interface EntitlementAuthority {
    * (main-site plan, 16 Nov 2026), checked for the product they are scoped to. Never inferred from owning the
    * product, from a role, or from anything the client sends.
    */
-  checkFeature(subject: Subject, centralProductId: string, featureKey: string): Promise<CheckResult>;
+  checkFeature(subject: Subject, centralProductId: string, featureKey: string, opts?: FeatureCheckOptions): Promise<CheckResult>;
   list(subject: Subject): Promise<{ status: "ok"; items: OwnedItem[] } | { status: "unavailable"; reason: string }>;
   /**
    * What HCG reports this account can use, per registered product, for display ("My HCG apps"): /me (Founder policy,
@@ -91,6 +91,13 @@ export interface EntitlementAuthority {
   grant(sub: string, centralProductId: string, edition: string, source: string, expiresAt: number | null): void;
   revoke(sub: string, centralProductId: string, edition: string, source: string): void;
 }
+
+/**
+ * `personalOnly`: count only HCG's personal operational grant for this person (`entitlement_source:
+ * "personal_operational_grant"`). Used for HCG Store administration: the Founder all-products policy, organisation
+ * licences, purchases and app access answer `allowed` for ordinary features, but never make anyone an administrator.
+ */
+export interface FeatureCheckOptions { personalOnly?: boolean }
 
 /** How the TEST ledger stores a central feature (permission) next to edition entitlements. */
 export const featureEdition = (featureKey: string) => `feature:${featureKey}`;
@@ -267,6 +274,7 @@ interface MeResponse {
 
 interface CheckResponse {
   api_version?: unknown;
+  entitlement_source?: unknown;
   org_id?: unknown;
   product_id?: unknown;
   feature_key?: unknown;
@@ -357,11 +365,11 @@ export class HcgEcosystemAuthority implements EntitlementAuthority {
    * A product-scoped central feature (no edition): `POST /check {org_id, product_id, feature_key}` exactly as
    * deployed. Granted only on `allowed: true` echoing this organisation, product and feature.
    */
-  async checkFeature(subject: Subject, centralProductId: string, featureKey: string): Promise<CheckResult> {
-    return this.decide(subject, centralProductId, featureKey, null);
+  async checkFeature(subject: Subject, centralProductId: string, featureKey: string, opts: FeatureCheckOptions = {}): Promise<CheckResult> {
+    return this.decide(subject, centralProductId, featureKey, null, opts.personalOnly === true);
   }
 
-  private async decide(subject: Subject, centralProductId: string, featureKey: string, editionKey: string | null): Promise<CheckResult> {
+  private async decide(subject: Subject, centralProductId: string, featureKey: string, editionKey: string | null, personalOnly = false): Promise<CheckResult> {
     if (!subject.accessToken) return { status: "unavailable", reason: "No HCG access token." };
     const wantsEdition = editionKey !== null;
     const orgs = await this.organisations(subject.accessToken);
@@ -398,6 +406,9 @@ export class HcgEcosystemAuthority implements EntitlementAuthority {
           continue;
         }
       }
+      // A personal-only permission counts only HCG's personal grant; "allowed" from another source (the Founder policy,
+      // a licence, app access) is a definite "not this way" for that organisation, not an unknown.
+      if (c.allowed && personalOnly && c.entitlement_source !== "personal_operational_grant") continue;
       if (c.allowed) return { status: "granted", expiresAt: null };
     }
     return unknown ? { status: "unavailable", reason: wantsEdition ? "HCG did not confirm access for this edition." : "HCG did not confirm this access." } : { status: "not-granted" };

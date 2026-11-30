@@ -233,6 +233,22 @@ describe("product-scoped central features (publishing permissions)", () => {
     expect((await a.checkFeature(s, "hcg.executable.maker", "store.release.approve")).status).toBe("not-granted");
   });
 
+  it("administration (personalOnly) counts only HCG's personal operational grant, never the Founder policy or a licence", async () => {
+    const answer = (source: string | null) => mockHcg({
+      orgs: [ORG_A],
+      checkOverride: (b) => ({ api_version: "v1", org_id: b.org_id, product_id: b.product_id, feature_key: b.feature_key, allowed: true, layer: null, reason: null, entitlement_source: source }),
+    });
+    const s = { sub: "sub-alice", accessToken: TOKEN };
+    for (const source of ["founder_owner_all_products", "organisation_license", "app_access", "security_baseline", null]) {
+      const a = new HcgEcosystemAuthority(BASE, answer(source).fetchImpl);
+      expect((await a.checkFeature(s, "hcg.store", "store.admin", { personalOnly: true })).status, String(source)).toBe("not-granted");
+      // The same answer still counts where a personal grant is not required (unchanged behaviour).
+      expect((await a.checkFeature(s, "hcg.store", "store.publish")).status).toBe("granted");
+    }
+    const personal = new HcgEcosystemAuthority(BASE, answer("personal_operational_grant").fetchImpl);
+    expect(await personal.checkFeature(s, "hcg.store", "store.admin", { personalOnly: true })).toEqual({ status: "granted", expiresAt: null });
+  });
+
   it("a feature HCG has not created (feature_unavailable) is not permitted", async () => {
     const a = new HcgEcosystemAuthority(BASE, feature([]).fetchImpl);
     expect((await a.checkFeature({ sub: "sub-alice", accessToken: TOKEN }, "hcg.executable.maker", "store.publish")).status).toBe("not-granted");

@@ -582,7 +582,9 @@ export function createPublishing(deps: PublishingDeps) {
     // checked with the caller's own HCG token on every action and never cached. Owning the product, an HCG role, or
     // anything the client sends grants nothing. Until HCG creates the features, /check answers feature_unavailable
     // and the answer is "not permitted".
-    const r = await authority.checkFeature(subject, permissionScope(productId), feature);
+    // Administration counts only HCG's personal operational grant: never the Founder all-products policy, a licence,
+    // a purchase or app access, even if HCG answers "allowed" for one of those.
+    const r = await authority.checkFeature(subject, permissionScope(productId), feature, permission === "admin" ? { personalOnly: true } : undefined);
     if (r.status === "unavailable") throw new HttpError(503, "hcg_unavailable", "HCG could not confirm your publishing permission right now. Nothing was changed.");
     return r.status === "granted";
   }
