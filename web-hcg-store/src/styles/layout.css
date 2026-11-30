@@ -843,3 +843,9 @@ html[data-theme="frost"] .site-footer__slogan {
   gap: 10px 16px;
 }
 .preview-banner { background: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.25), rgb(var(--accent-rgb) / 0.12)); }
+
+/* Account menu in the phone menu sheet (same order as the header's account menu). */
+.mobile-account__who { text-transform: none; letter-spacing: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.mobile-account .mobile-menu__link { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mobile-account .mobile-menu__link svg { width: 16px; height: 16px; }
+.mobile-account__signout { border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; color: inherit; }

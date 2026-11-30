@@ -713,47 +713,59 @@ describe("HCG Store administration (Control Center)", () => {
   });
 });
 
-describe("Administration entry: the Account page only, never the storefront header", () => {
+describe("Administration entry: account menu (administrators only) and the Account page card", () => {
   const user = { sub: "u1", email: "u1@example.test", name: "U" };
   const me = (perms: Partial<{ submit: boolean; approve: boolean; publish: boolean }>, admin = false) => ({
     sub: "u1", email: "u1@example.test", permissions: { submit: false, approve: false, publish: false, offers: false, admin, ...perms },
     administrator: admin, adminPermission: "store.admin", publishingMode: "uploads",
     capabilities: { uploads: true, approval: false, publication: false, publicDelivery: false, offers: false }, devicePolicy: { mode: "off", note: "" }, csrfToken: "t",
   });
-  const noHeaderEntry = () => {
-    const header = document.querySelector(".site-header")!;
-    expect(within(header as HTMLElement).queryByText(/Control Center/)).toBeNull();
-    expect(document.querySelector('a[href^="/control-center"]:not([data-testid="open-control-center"]):not(.publishing-shortcut)')).toBeNull();
+  const menuItems = (root: HTMLElement) => within(root).getAllByRole("listitem").map((li) => li.textContent?.trim());
+  /** The header bar itself (outside the account dropdown) never shows administration. */
+  const noHeaderButton = () => {
+    const header = document.querySelector(".site-header") as HTMLElement;
+    const outsideMenu = [...header.querySelectorAll("a, button")].filter((el) => !el.closest(".account-menu__panel"));
+    expect(outsideMenu.some((el) => /Control Center/.test(el.textContent ?? ""))).toBe(false);
   };
 
-  it("shows administrators a Store administration card near the top of Account, and nothing in the header, account menu or mobile menu", async () => {
+  it("lists My Library, Account & Connections, Control Center, Sign out for an administrator, in the header and the mobile Account menu", async () => {
     server = { session: { configured: true, signedIn: true, user }, me: me({ submit: true }, true) };
     renderAt("/account");
     const card = await screen.findByTestId("store-admin-card");
-    expect(within(card).getByTestId("open-control-center").getAttribute("href")).toBe("/control-center");
     expect(card.compareDocumentPosition(screen.getByRole("heading", { name: "Your HCG account" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    noHeaderEntry();
     fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    const link = await screen.findByTestId("menu-control-center");
+    expect(link.getAttribute("href")).toBe("/control-center");
+    expect(menuItems(link.closest("ul")! as HTMLElement)).toEqual(["My Library", "Account & Connections", "Control Center", "Sign out"]);
+    noHeaderButton();
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    const mobile = screen.getByRole("navigation", { name: "Primary (mobile)" });
-    expect(within(mobile).queryByText(/Control Center/)).toBeNull();
-    noHeaderEntry();
+    const mobile = screen.getByTestId("mobile-account-menu");
+    expect(menuItems(mobile)).toEqual(["My Library", "Account & Connections", "Control Center", "Sign out"]);
+    expect(within(mobile).getByTestId("mobile-menu-control-center").getAttribute("href")).toBe("/control-center");
   });
 
-  it("shows nothing to publishers without the administration grant, to customers or to visitors", async () => {
+  it("shows no administration entry to publishers without the administration grant, to customers or to visitors", async () => {
     for (const m of [me({ submit: true, approve: true, publish: true }), me({})]) {
       server = { session: { configured: true, signedIn: true, user }, me: m };
       renderAt("/account");
       await screen.findByRole("heading", { name: "Your HCG account" });
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByTestId("store-admin-card")).toBeNull();
-      noHeaderEntry();
+      fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+      const signOut = await screen.findByRole("button", { name: "Sign out" });
+      expect(menuItems(signOut.closest("ul")! as HTMLElement)).toEqual(["My Library", "Account & Connections", "Sign out"]);
+      expect(screen.queryByTestId("menu-control-center")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      expect(menuItems(screen.getByTestId("mobile-account-menu"))).toEqual(["My Library", "Account & Connections", "Sign out"]);
+      noHeaderButton();
       cleanup();
     }
     server = { session: { configured: true, signedIn: false } };
     renderAt("/account");
     await screen.findAllByRole("link", { name: /Sign in/ });
     expect(screen.queryByTestId("store-admin-card")).toBeNull();
+    expect(screen.queryByTestId("menu-control-center")).toBeNull();
+    expect(screen.queryByTestId("mobile-account-menu")).toBeNull();
   });
 
   it("explains a failed permission check and retries it", async () => {
@@ -763,6 +775,8 @@ describe("Administration entry: the Account page only, never the storefront head
     server.me = me({}, true);
     fireEvent.click(within(notice.closest(".retry-notice")! as HTMLElement).getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("store-admin-card")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    expect(await screen.findByTestId("menu-control-center")).toBeTruthy();
   });
 });
 

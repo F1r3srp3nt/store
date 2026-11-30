@@ -15,10 +15,12 @@ on their own: product ownership, purchases, licences, the Founder's all-products
 an HCG role, and the publishing permissions (`store.publish`, `store.release.approve`, `store.release.publish`,
 offers).
 
-- **The only entry point:** a **Store administration** card near the top of **Account & Connections**, shown only to
-  administrators, with **Open Control Center** and links to Overview, Products, Review queue and System status.
-- **The public storefront has no administration link:** none in the header, the account menu or the mobile menu.
-  Administrators also see **Manage product** on product pages.
+- **Account menu (header):** My Library, Account & Connections, **Control Center** (administrators only), Sign out.
+  The same Account menu, in the same order, is in the phone menu sheet. Nothing else in the storefront header links to
+  administration.
+- **Account & Connections:** a **Store administration** card near the top, shown only to administrators, with **Open
+  Control Center** and links to Overview, Products, Review queue and System status.
+- **Product pages:** administrators also see **Manage product**.
 - **Old links** (`/control-center?tab=…`) open the matching section.
 - **Presentation only:** the card depends on `GET /api/v1/publishing/me` (`administrator`, `permissions.admin`,
   `adminPermission`), asked once per sign-in with a 10-second limit and a retry. A failed check shows a retry. The
@@ -49,6 +51,8 @@ Nothing on these pages is estimated. An empty list says what was checked.
 
 ![Store administration card](screenshots/control-center/23-account-store-administration-card.webp)
 
+![Account menu](screenshots/control-center/24-account-menu-control-center.webp) ![Mobile Account menu](screenshots/control-center/25b-mobile-account-menu.webp)
+
 ![Overview](screenshots/control-center/24c-admin-overview.webp)
 
 ![System status](screenshots/control-center/24-admin-system-status.webp)
@@ -70,7 +74,9 @@ HCG Store keeps no roles and no permission table. On every request it asks HCG's
 (`/check`, the caller's own HCG token) for the personal grant the operation needs, on HCG Store's central product
 `hcg.store`.
 
-**Administration gate (browser).** Every Control Center request from the browser first needs `store.admin`. This
+**Administration gate (browser).** Every Control Center request from the browser first needs `store.admin`, and only
+HCG's personal operational grant counts (`/check` must report `entitlement_source: "personal_operational_grant"`): an
+"allowed" through the Founder all-products policy, a licence or app access is refused. This
 covers the publishing API (except `/me`), product pages, draft-only images, commerce administration and
 `/api/v1/admin/*`. Without it the server answers `403 not_administrator`. A customer's download URL for a published
 file is decided as a customer's, so purchases and free downloads are unaffected.

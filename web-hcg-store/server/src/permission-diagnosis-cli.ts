@@ -101,10 +101,14 @@ async function main() {
           httpStatus: r.status,
           allowed: j.allowed ?? null,
           echoes: j.api_version === "v1" && j.org_id === o.org_id && j.product_id === STORE_CENTRAL_PRODUCT_ID && j.feature_key === feature,
+          source: j.entitlement_source ?? null,
           answer: sanitize(j),
         });
       }
-      checks.push({ permission: label, feature, product: STORE_CENTRAL_PRODUCT_ID, storeDecision: perOrg.some((x) => x.allowed === true && x.echoes) ? "granted" : "not granted", perOrg });
+      // Administration counts only HCG's personal operational grant (as the server decides it).
+      const personalOnly = feature === cfg.publishing.adminCentralId;
+      const counts = (x: { allowed: unknown; echoes: boolean; source: unknown }) => x.allowed === true && x.echoes && (!personalOnly || x.source === "personal_operational_grant");
+      checks.push({ permission: label, feature, product: STORE_CENTRAL_PRODUCT_ID, personalGrantRequired: personalOnly, storeDecision: perOrg.some(counts) ? "granted" : "not granted", perOrg });
     }
     process.stdout.write(JSON.stringify({
       sessionRef: ref,

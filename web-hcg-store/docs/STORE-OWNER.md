@@ -114,18 +114,31 @@ availability (shown separately), and the actions that actually exist:
 The main site's own acceptance (17 Nov 2026) covers the ERP side: an ordinary licensed member without a personal grant
 is refused, only the Owner can assign or revoke, and both are audited.
 
-## Administration grant (`store.admin`): founder action required
+## Administration grant (`store.admin`)
 
 The Control Center is for administrators only. HCG Store asks HCG's `/check` for `store.admin` on `hcg.store` for
-every browser administration request. Until HCG creates the feature and grants it, the Account page shows no
-*Store administration* card and `/control-center` answers *HCG Store administration is for administrators*, for the
-founder too.
+every browser administration request and accepts only HCG's personal operational grant.
 
-1. ERP → App Integrations → HCG Store → Feature access: create the feature `store.admin` on product `hcg.store`. Make
-   it a personal grant, like the publishing features: not included in memberships, licences or the Founder policy.
-2. Grant it to each person who administers HCG Store.
-3. Check the result: Actions → *Deploy Store server to Fly.io*, `mode=permission-diagnosis`, with the account's
-   session reference. The line `store administration (Control Center)` must read `granted`.
+Central change prepared in the main site: F1r3srp3nt/hakmicapitalgroup#3, migration
+`0086_store_administration_permission`:
+- registers `store.admin` (operational, personal, locked like the publishing permissions);
+- evaluates it before, and never through, the Founder all-products policy, and only for accounts holding a central
+  administrator role (`owner`, `system_admin`, `admin`, `superuser`);
+- grants it once to the current Owner account(s), identified by the central `owner` role, audited as `feature.grant`.
+
+Until that migration is applied through Lovable, `/check` answers `feature_unavailable` and nobody administers HCG
+Store. Afterwards, check with Actions → *Deploy Store server to Fly.io*, `mode=permission-diagnosis` and the
+account's session reference: the line `store administration (Control Center)` must read `granted`. Further grants and
+revocations: ERP → App Integrations → HCG Store → Feature access.
 
 HCG Executable Maker and HCG Store Manager do not need `store.admin`: they submit with `store.publish`.
 
+## "HCG could not confirm everything you own right now" (My Library)
+
+Investigated 30 Nov 2026; **not** the administration problem. My Library asks HCG about each product edition. HCG's
+deployed `/check` takes only `{org_id, product_id, feature_key}` and never evaluates or echoes an edition, so HCG Store
+cannot tell which edition an answer covers and treats every edition check as unknown (it never stretches a
+product-wide answer to an edition: decision D2). Every signed-in account sees the notice, the Founder included, for
+products with editions (HCG Mail macOS/iOS, HCG News, Executable Maker, CardX, Terminal); retrying cannot clear it.
+Fix: HCG ships the D2 edition check (`/check` accepts `edition` and answers `edition` and `edition_scope`); HCG Store
+already handles it (`server/test/library-central.test.ts`).

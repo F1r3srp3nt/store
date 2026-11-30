@@ -457,13 +457,16 @@ test("the Founder configures the Sileo payment provider in the Payment Provider 
   expect(denied).toBe(403);
 });
 
-test("administration entry: only the Account page's Store administration card (administrators); never the storefront header; a publisher without the grant sees nothing", async ({ browser }) => {
+test("administration entry: the account menu and mobile Account menu (administrators only) and the Account page card; a publisher without the grant sees nothing", async ({ browser }) => {
   // A publisher (every publishing permission) without HCG Store administration: no card, no header entry, refused.
   for (const p of ["store.publish", "store.release.approve", "store.release.publish"]) await grant("cc-publisher-only", p);
   const pub = await signIn(browser, "cc-publisher-only", "/account");
   await expect(pub.getByRole("heading", { name: "Your HCG account" })).toBeVisible();
   await expect(pub.getByTestId("store-admin-card")).toHaveCount(0);
   await expect(pub.locator(".site-header").getByText(/Control Center/)).toHaveCount(0);
+  await pub.locator(".site-header").getByRole("button", { name: /Account/ }).click();
+  await expect(pub.locator(".account-menu__panel").getByRole("listitem")).toHaveText(["My Library", "Account & Connections", "Sign out"]);
+  await pub.keyboard.press("Escape");
   await pub.goto(`${STORE}/control-center`);
   await expect(pub.getByTestId("not-authorised")).toBeVisible();
   await expect(pub.getByTestId("publisher-note")).toBeVisible();
@@ -479,11 +482,15 @@ test("administration entry: only the Account page's Store administration card (a
   const cardTop = (await card.boundingBox())!.y;
   const accountTop = (await page.getByRole("heading", { name: "Your HCG account" }).boundingBox())!.y;
   expect(cardTop).toBeLessThan(accountTop);
-  await expect(page.locator(".site-header").getByText(/Control Center/)).toHaveCount(0);
-  await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
-  await expect(page.locator(".account-menu__panel").getByText(/Control Center/)).toHaveCount(0);
-  await page.keyboard.press("Escape");
   await page.screenshot({ path: join(SHOTS, "23-account-store-administration-card.png") });
+  // The account menu: My Library, Account & Connections, Control Center (administrators only), Sign out.
+  await page.locator(".site-header").getByRole("button", { name: /Account/ }).click();
+  const panel = page.locator(".account-menu__panel");
+  await expect(panel.getByRole("listitem")).toHaveText(["My Library", "Account & Connections", "Control Center", "Sign out"]);
+  await page.screenshot({ path: join(SHOTS, "24-account-menu-control-center.png") });
+  await panel.getByTestId("menu-control-center").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await page.goto(`${STORE}/account`);
   await card.getByTestId("open-control-center").click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(page.getByTestId("admin-sidebar")).toBeVisible();
@@ -508,7 +515,11 @@ test("administration entry: only the Account page's Store administration card (a
   await expect(m.getByTestId("store-admin-card")).toBeVisible();
   await m.getByRole("button", { name: "Open menu" }).click();
   await expect(m.getByRole("navigation", { name: "Primary (mobile)" }).getByText(/Control Center/)).toHaveCount(0);
-  await m.goto(`${STORE}/control-center`);
+  const mobileAccount = m.getByTestId("mobile-account-menu");
+  await expect(mobileAccount.getByRole("listitem")).toHaveText(["My Library", "Account & Connections", "Control Center", "Sign out"]);
+  await m.screenshot({ path: join(SHOTS, "25b-mobile-account-menu.png") });
+  await mobileAccount.getByTestId("mobile-menu-control-center").click();
+  await expect(m.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(m.getByTestId("admin-sidebar")).toBeHidden();
   await m.getByTestId("admin-menu-toggle").click();
   await expect(m.getByTestId("admin-sidebar")).toBeVisible();
