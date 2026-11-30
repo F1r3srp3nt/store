@@ -109,7 +109,7 @@ export function kindFromFormat(platform: string, format: string): ArtifactKind |
 }
 
 export interface Readiness {
-  /** ready · not-notarized · signature-not-verified · unsigned · registered-devices-only · enterprise-devices-only ·
+  /** ready · not-notarized · notarization-undetermined · not-developer-id · signature-not-verified · unsigned · registered-devices-only · enterprise-devices-only ·
    *  app-store-profile · not-installable · simulator-only · jailbroken-devices-only */
   status: string;
   /** Plain-language label for publishers, approvers and customers. */
@@ -118,12 +118,20 @@ export interface Readiness {
   ordinaryInstall: boolean;
 }
 
+/** HCG Store's own macOS verification of these exact bytes (signing-verification.ts), when there is one. */
+export interface MacosVerification {
+  signature: { status: "valid" | "invalid" | "unsigned"; developerId: boolean };
+  notarization: { status: "notarized" | "not-notarized" | "undetermined" };
+}
+
 /**
- * Install readiness from what the Store found (kind, signature structure, iOS profile) and what the uploader reported
- * (its own signature/notarisation check). Conservative: anything unsigned, Simulator-only or jailbreak-only is never
- * "ready", and a signature the Store could only see is "present, not verified" unless the uploader verified it.
+ * Install readiness from what the Store found (kind, signature structure, iOS profile), what the uploader reported
+ * (its own signature/notarisation check) and, for macOS, HCG Store's own verification. Conservative: anything unsigned,
+ * Simulator-only or jailbreak-only is never "ready". A macOS file is "ready" only when HCG Store's macOS verification
+ * found a valid Developer ID signature AND notarization; a report or a signature structure is never enough, and "not
+ * checked" is never presented as "not notarized".
  */
-export function installReadiness(platform: string, kind: ArtifactKind | undefined, signature: ContentReport["signature"], reported: string, ios?: ContentReport["ios"]): Readiness {
+export function installReadiness(platform: string, kind: ArtifactKind | undefined, signature: ContentReport["signature"], reported: string, ios?: ContentReport["ios"], verified?: MacosVerification | null): Readiness {
   const r = (status: string, label: string, ordinaryInstall = false): Readiness => ({ status, label, ordinaryInstall });
   if (kind === "distribution-bundle") return r("distribution-only", "Android App Bundle: for authorised distribution (such as Google Play) only. It cannot be installed directly on a device, and HCG Store never delivers it to customers.");
   if (kind === "android-app") {
@@ -146,17 +154,27 @@ export function installReadiness(platform: string, kind: ArtifactKind | undefine
     }
   }
   if (platform === "linux") return r("ready", "Linux package: no platform signature is required to install it.", true);
+  if (platform === "macos") {
+    if (verified) {
+      if (verified.signature.status === "unsigned") return r("unsigned", "Unsigned (verified by HCG Store's macOS check): Gatekeeper blocks it on other Macs.");
+      if (verified.signature.status === "invalid") return r("unsigned", "HCG Store's macOS check found the signature INVALID: Gatekeeper blocks it.");
+      if (!verified.signature.developerId) return r("not-developer-id", "Signed, but not with a Developer ID certificate (verified by HCG Store's macOS check): Gatekeeper blocks it on other Macs.");
+      if (verified.notarization.status === "notarized") return r("ready", "Developer ID signed and notarized (verified by HCG Store's macOS check).", true);
+      if (verified.notarization.status === "not-notarized") return r("not-notarized", "Developer ID signed but NOT notarized (verified by HCG Store's macOS check): Gatekeeper rejects it on other Macs.");
+      return r("notarization-undetermined", "Developer ID signature verified by HCG Store; notarization could not be determined (Gatekeeper gave no definite answer). Verify again.");
+    }
+    if (signature === "absent") return r("unsigned", "Unsigned (no signature in the file, found by HCG Store): macOS Gatekeeper blocks it on other Macs.");
+    const said = reported === "notarized" ? " The uploader reports it Developer ID signed and notarized; that is a report, not a verification."
+      : reported === "signed" ? " The uploader reports it signed but not notarized; that is a report, not a verification."
+      : reported === "unsigned" ? " The uploader reports it unsigned."
+      : reported === "invalid" ? " The uploader's own check reports the signature INVALID."
+      : "";
+    return r("signature-not-verified", `${signature === "present" ? "A signature structure is present" : "The signature was not inspected"}; signature and notarization were not verified by HCG Store (not checked).${said}`);
+  }
   if (signature === "absent" || reported === "unsigned") {
-    return r("unsigned", platform === "macos"
-      ? "Unsigned: macOS Gatekeeper blocks it on other Macs."
-      : "Unsigned: Windows SmartScreen warns before it runs; some organisations block unsigned software.");
+    return r("unsigned", "Unsigned: Windows SmartScreen warns before it runs; some organisations block unsigned software.");
   }
   if (reported === "invalid") return r("unsigned", "The uploader's check found the signature INVALID.");
-  if (platform === "macos") {
-    if (reported === "notarized") return r("ready", "Developer ID signed and notarized (reported by the uploader's macOS check).", true);
-    if (reported === "signed") return r("not-notarized", "Signed but not notarized: Gatekeeper warns or blocks it on other Macs.");
-    return r("signature-not-verified", "A signature structure is present; signature and notarisation were not verified.");
-  }
   if (reported === "signed") return r("ready", "Signed (verified by the uploader's Windows check).", true);
   return r("signature-not-verified", signature === "present" ? "A signature is present but was not verified." : "Signature not checked.");
 }

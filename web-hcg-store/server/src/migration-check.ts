@@ -89,7 +89,7 @@ export function checkMigration(source: { live: string } | { backup: string }): M
     // Nothing becomes published, free or excepted by the upgrade itself (existing records are kept as they were).
     const publishedAfter = (db.prepare(publishedQuery).get() as { n: number }).n;
     if (publishedAfter !== publishedBefore) problems.push(`published releases: ${publishedBefore} before the upgrade, ${publishedAfter} after`);
-    for (const t of ["free_windows", "free_window_events", "release_exceptions"]) {
+    for (const t of ["free_windows", "free_window_events", "release_exceptions", "artifact_signing_verifications"]) {
       if (countsBefore[t] === undefined && countsAfter[t]) problems.push(`the upgrade created rows in ${t}`);
     }
     db.close();

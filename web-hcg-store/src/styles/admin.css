@@ -132,6 +132,13 @@
 .cc-no { color: #ff8a8a; }
 html[data-theme="frost"] .cc-ok { color: #0a7a5a; }
 html[data-theme="frost"] .cc-no { color: #b42318; }
+.cc-unknown { color: #f5c46b; }
+html[data-theme="frost"] .cc-unknown { color: #8a5a00; }
+.cc-evidence { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 2px; font-size: 13px; }
+.cc-evidence dt { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
+.cc-evidence dd { margin: 0; overflow-wrap: anywhere; }
+.cc-evidence > div { display: contents; }
+@media (max-width: 560px) { .cc-evidence { grid-template-columns: 1fr; } .cc-evidence dd { margin-bottom: 4px; } }
 .cc-steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
 .cc-step { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
 .cc-step.is-ready { border-color: rgb(var(--accent-rgb) / 0.45); }

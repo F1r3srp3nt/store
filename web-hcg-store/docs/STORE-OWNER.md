@@ -119,17 +119,13 @@ is refused, only the Owner can assign or revoke, and both are audited.
 The Control Center is for administrators only. HCG Store asks HCG's `/check` for `store.admin` on `hcg.store` for
 every browser administration request and accepts only HCG's personal operational grant.
 
-Central change prepared in the main site: F1r3srp3nt/hakmicapitalgroup#3, migration
-`0086_store_administration_permission`:
-- registers `store.admin` (operational, personal, locked like the publishing permissions);
-- evaluates it before, and never through, the Founder all-products policy, and only for accounts holding a central
-  administrator role (`owner`, `system_admin`, `admin`, `superuser`);
-- grants it once to the current Owner account(s), identified by the central `owner` role, audited as `feature.grant`.
-
-Until that migration is applied through Lovable, `/check` answers `feature_unavailable` and nobody administers HCG
-Store. Afterwards, check with Actions → *Deploy Store server to Fly.io*, `mode=permission-diagnosis` and the
-account's session reference: the line `store administration (Control Center)` must read `granted`. Further grants and
-revocations: ERP → App Integrations → HCG Store → Feature access.
+Central state (checked 30 Nov 2026): the main site's own migrations `0086_store_admin_permission_and_edition_checks`
+and `0087_edition_checks_case_insensitive` register `store.admin` and evaluate HCG Store's operational features
+before, and never through, the Founder all-products policy. A fresh `mode=permission-diagnosis` for the Owner's newest
+session reports store.publish, store.release.approve, store.release.publish and store.admin all **granted**, source
+`personal_operational_grant`. The earlier prepared change (F1r3srp3nt/hakmicapitalgroup#3) is superseded by 0086/0087
+and conflicts with them; it should be closed, not merged. Further grants and revocations: ERP → App Integrations →
+HCG Store → Feature access.
 
 HCG Executable Maker and HCG Store Manager do not need `store.admin`: they submit with `store.publish`.
 
@@ -142,3 +138,36 @@ product-wide answer to an edition: decision D2). Every signed-in account sees th
 products with editions (HCG Mail macOS/iOS, HCG News, Executable Maker, CardX, Terminal); retrying cannot clear it.
 Fix: HCG ships the D2 edition check (`/check` accepts `edition` and answers `edition` and `edition_scope`); HCG Store
 already handles it (`server/test/library-central.test.ts`).
+
+## HCG Mail 1.0.0 build 3 for macOS: what blocks approval, and the next steps
+
+Release `rel-12c7fc576cc47183` (hcg-mail, macOS desktop, 1.0.0+3), file `HCG-Mail.app.zip`, a manual upload on the
+HCG Store website, created and submitted by the same account, no Release Passport, signing reported "not checked".
+
+| Dimension | State | Blocks |
+| --- | --- | --- |
+| Account authorization | store.publish, store.release.approve, store.release.publish granted; Founder policy confirmed | nothing |
+| Artifact integrity | received, size and SHA-256 checked by HCG Store; signature structure present | nothing |
+| Code signature | **not checked** (no HCG Store verification of these bytes) | approve, publish, founder exception |
+| Notarization | **not checked** (not a finding that it is not notarized) | approve, publish, founder exception |
+| Separation of duties | same person created and submitted | approve, publish (resolved by a founder exception) |
+
+The founder exception is unavailable only because signing and notarization are unmet; it never waives them.
+
+1. Find the file ID (`art-…`) in Control Center → Releases → HCG Mail 1.0.0 (3) → Release readiness → Files, or with
+   `mode=release-diagnosis`.
+2. Run Actions → *Verify macOS signing (HCG Store)* with that ID and `record = yes`. It changes nothing but the
+   evidence; nothing is approved or published.
+3. If it reports **valid Developer ID signature and notarized**: the only remaining blocker is separation of duties.
+   Record the founder exception in the browser (it binds to these exact files), then approve for public and publish
+   yourself, when you choose.
+4. If it reports **not notarized** (or not Developer ID, or invalid): finish signing and notarization in HCG Executable
+   Maker (notarytool, then staple). Stapling changes the bytes, so upload the new ZIP as a replacement of this file
+   under a **new file name** (file names are unique within a release), e.g. `HCG-Mail-1.0.0-3-macOS.zip`, or ship it
+   as a new build. The release returns to draft (`release.approval-invalidated`); the old file's verification and any
+   exception do not apply to the new bytes. Verify the new file (step 2), submit again, then step 3.
+5. If it reports **undetermined**: Gatekeeper could not answer (usually no network to Apple); run step 2 again.
+
+Attaching Executable Maker's Release Passport (`HCG-Mail.app.zip.release-passport.json`) is optional: it is shown as
+build provenance and reported signing, and it is accepted only if it matches the stored bytes exactly. It is not proof
+of signing or notarization. The old draft 1.0.0+1 shows "notarized" only as the uploader's report.

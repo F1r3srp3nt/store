@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { StoreApiError } from "../account/api";
-import { adminApi, type AdminRelease, type Gate, type Readiness } from "./admin-api";
+import { adminApi, type AdminRelease, type Blocker, type BlockerCategory, type FileEvidence, type Gate, type Readiness } from "./admin-api";
 import { PLATFORM_NAMES } from "./formats";
 import { RetryNotice } from "./RetryNotice";
 
@@ -23,6 +23,48 @@ const STEP_TEXT: Record<StepId, { title: string; done?: (r: Readiness) => boolea
 const errorText = (e: unknown) => (e instanceof StoreApiError && e.code === "revision_conflict" ? "Another client changed this release. It has been reloaded; check again." : e instanceof Error ? e.message : "Something went wrong.");
 const date = (ms: number | null) => (ms ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") : "—");
 
+/**
+ * Signing and notarization states, worded so that "not checked" never reads as a negative finding. Only a state that
+ * starts with "verified-" comes from HCG Store's own macOS check (Apple's tools on the stored bytes); everything a
+ * person or a tool reported is shown separately as "reported, not verified".
+ */
+const run = (e: FileEvidence["signing"]["verifiedBy"]) => (e ? ` (HCG Store's macOS check, run ${e.runId}, ${date(e.checkedAt)})` : "");
+export function signingText(e: FileEvidence): { text: string; tone: "ok" | "no" | "unknown" } {
+  const by = run(e.signing.verifiedBy);
+  switch (e.signing.state) {
+    case "verified-valid": return { text: `Verified: valid Developer ID signature${e.signing.verified?.teamId ? `, team ${e.signing.verified.teamId}` : ""}${by}`, tone: "ok" };
+    case "verified-not-developer-id": return { text: `Verified: valid signature, but not Developer ID${by}`, tone: "no" };
+    case "verified-invalid": return { text: `Verified: signature INVALID${by}`, tone: "no" };
+    case "verified-unsigned": return { text: `Verified: unsigned${by}`, tone: "no" };
+    case "measured-unsigned": return { text: "Unsigned: HCG Store found no signature structure in the file", tone: "no" };
+    case "not-checked": return { text: `Not checked: ${e.signing.structure === "present" ? "a signature structure is present, but " : ""}HCG Store has not verified the signature of these bytes`, tone: "unknown" };
+    case "reported-only": return { text: "As reported (HCG Store does not verify this platform's signatures itself)", tone: "unknown" };
+    case "not-required": return { text: "Not required", tone: "ok" };
+    default: return { text: e.signing.state, tone: "unknown" };
+  }
+}
+export function notarizationText(e: FileEvidence): { text: string; tone: "ok" | "no" | "unknown" } | null {
+  const by = run(e.notarization.verifiedBy);
+  switch (e.notarization.state) {
+    case "verified-notarized": return { text: `Verified: notarized${e.notarization.verified?.stapled ? ", ticket stapled" : ""}${by}`, tone: "ok" };
+    case "verified-not-notarized": return { text: `Verified: NOT notarized${by}`, tone: "no" };
+    case "verified-undetermined": return { text: `Checked, undetermined${by}: Gatekeeper gave no definite answer. Run the check again.`, tone: "unknown" };
+    case "measured-unsigned": return { text: "Not notarized: the file is unsigned", tone: "no" };
+    case "not-checked": return { text: "Not checked: no verification of these bytes yet (this is not a finding that it is not notarized)", tone: "unknown" };
+    default: return null;
+  }
+}
+const toneClass = (t: "ok" | "no" | "unknown") => (t === "ok" ? "cc-ok" : t === "no" ? "cc-no" : "cc-unknown");
+const CATEGORY_TEXT: Record<BlockerCategory, string> = {
+  authorization: "Account authorization", state: "Release state", integrity: "Artifact integrity", signing: "Code signature",
+  notarization: "Notarization", separation: "Separation of duties", configuration: "Configuration",
+};
+const ORDER: BlockerCategory[] = ["authorization", "state", "integrity", "signing", "notarization", "separation", "configuration"];
+function groupBlockers(g: Gate): [BlockerCategory, string[]][] {
+  const bs: Blocker[] = g.blockers ?? g.reasons.map((message) => ({ category: "state" as const, message }));
+  return ORDER.map((c) => [c, bs.filter((b) => b.category === c).map((b) => b.message)] as [BlockerCategory, string[]]).filter(([, m]) => m.length > 0);
+}
+
 export function ReadinessInspector({ release, onChanged }: { release: AdminRelease; onChanged: (message: string) => void }) {
   const [rd, setRd] = useState<Readiness | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +78,11 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
   const steps: StepId[] = ["edit", "submit", ...(rd.governance.sameParty ? (["founderException"] as StepId[]) : []), "approve", "publish", "requestChanges", "reject"];
   const relevant = (s: StepId) => !(["requestChanges", "reject"] as StepId[]).includes(s) || ["submitted", "approved"].includes(rd.status);
   const P = rd.permissions;
+  const RQ = rd.requirements;
+  const signingMet = RQ ? RQ.signing.met : !rd.signing.publicBlockers.length;
+  // Not met only because nothing has been verified yet (no file failed a check): shown as unknown, not as a failure.
+  const withEvidence = rd.files.list.filter((f) => f.status === "verified" && f.evidence && f.platform === "macos");
+  const onlyUnchecked = !signingMet && !!RQ && RQ.signing.blockers.length > 0 && RQ.signing.blockers.length === withEvidence.filter((f) => f.evidence!.signing.state === "not-checked").length;
   const perm = (ok: boolean, key: string | null) => <li key={key ?? "x"} className={ok ? "cc-ok" : "cc-no"}>{ok ? "✓" : "✗"} <code>{key ?? "not configured"}</code></li>;
 
   return (
@@ -50,8 +97,21 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
         <div><dt>Release status</dt><dd>{rd.status} · {rd.stage} · {rd.availability}</dd></div>
         <div><dt>Eligibility</dt><dd>requested {rd.requestedEligibility}{rd.approvedEligibility ? ` · approved ${rd.approvedEligibility}` : ""}</dd></div>
         <div><dt>Artifact verification</dt><dd>{rd.files.verified} verified{rd.files.rejected ? ` · ${rd.files.rejected} refused` : ""}{rd.files.pending ? ` · ${rd.files.pending} uploading` : ""}</dd></div>
-        <div><dt>Signing</dt><dd className={rd.signing.publicBlockers.length ? "cc-no" : undefined}>{rd.signing.publicBlockers.length ? `${rd.signing.publicBlockers.length} file(s) do not meet public signing requirements` : "Meets the mandatory requirements for public delivery"}</dd></div>
-        <div><dt>Notarization (macOS)</dt><dd>{rd.signing.notarized.length ? rd.signing.notarized.map((n) => `${n.fileName}: ${n.notarized ? "notarized" : "not notarized"}`).join(" · ") : "No macOS files"}</dd></div>
+        <div><dt>Code signature</dt><dd className={signingMet ? "cc-ok" : onlyUnchecked ? "cc-unknown" : signingMet === false ? "cc-no" : undefined} data-testid="requirement-signing">
+          {RQ && !RQ.signing.required ? "Not required (not requested for public delivery)"
+            : signingMet ? "Meets the mandatory requirements for public delivery"
+            : onlyUnchecked ? "Not checked: HCG Store has not verified the signature of these bytes yet (not a failure). See the steps below."
+            : `Not met: ${RQ ? RQ.signing.blockers.length : rd.signing.publicBlockers.length} blocker(s), listed under the steps below`}
+        </dd></div>
+        <div><dt>Notarization (macOS)</dt><dd data-testid="requirement-notarization">{rd.signing.notarized.length
+          ? rd.signing.notarized.map((n) => {
+              const f = rd.files.list.find((x) => x.id === n.artifactId || x.fileName === n.fileName);
+              const t = f?.evidence ? notarizationText(f.evidence) : null;
+              const fallback = n.notarized === true ? { text: "Verified: notarized", tone: "ok" as const } : n.notarized === false ? { text: "Verified: NOT notarized", tone: "no" as const } : { text: "Not checked", tone: "unknown" as const };
+              const v = t ?? fallback;
+              return <span key={n.fileName} className={toneClass(v.tone)} data-notarization={n.state ?? String(n.notarized)}>{n.fileName}: {v.text}<br /></span>;
+            })
+          : "No macOS files"}</dd></div>
         <div><dt>Your HCG permissions</dt><dd><ul className="cc-perms">{perm(P.submit, P.required.submit)}{perm(P.approve, P.required.approve)}{perm(P.publication, P.required.publish)}</ul></dd></div>
         <div><dt>Separation of duties</dt><dd>
           Created by {rd.governance.createdBy}{rd.governance.submittedBy ? `, submitted by ${rd.governance.submittedBy}` : ""}.{" "}
@@ -87,7 +147,9 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
                 )}
               </div>
               {!g.allowed && !isDone && g.reasons.length > 0 && (
-                <ul className="cc-step__why" id={`why-${rd.releaseId}-${s}`} data-testid={`why-${s}`}>{g.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                <ul className="cc-step__why" id={`why-${rd.releaseId}-${s}`} data-testid={`why-${s}`}>
+                  {groupBlockers(g).map(([c, ms]) => ms.map((m) => <li key={`${c}:${m}`} data-category={c}><b>{CATEGORY_TEXT[c]}:</b> {m}</li>))}
+                </ul>
               )}
               {open === s && <StepForm step={s} release={release} rd={rd} onDone={done} onCancel={() => setOpen(null)} />}
             </li>
@@ -101,7 +163,9 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
           <li key={f.id} className={f.status === "rejected" ? "cc-no" : undefined}>
             <b>{f.fileName}</b> · {PLATFORM_NAMES[f.platform] ?? f.platform} · {f.status}
             {f.sha256 && <> · <code className="cc-hash">{f.sha256}</code></>}
-            <br /><span className="muted">{f.readiness.label} Signing reported: {f.signingReported}. Release Passport: {f.passport ? `matched${f.passport.provider ? ` (${f.passport.provider}${f.passport.runId ? ` run ${f.passport.runId}` : ""}${f.passport.commit ? ` · ${f.passport.commit.slice(0, 12)}` : ""})` : ""}` : f.buildProvider === "manual-upload" ? "none (manual upload, no build evidence claimed)" : "none"}.</span>
+            <br /><span className="muted">File <code>{f.id}</code>. {f.readiness.label}</span>
+            {f.evidence && <FileEvidenceView id={f.id} e={f.evidence} />}
+            <br /><span className="muted">Signing reported by the uploader: {f.signingReported} (a report, not a verification). Release Passport: {f.passport ? `matched${f.passport.provider ? ` (${f.passport.provider}${f.passport.runId ? ` run ${f.passport.runId}` : ""}${f.passport.commit ? ` · ${f.passport.commit.slice(0, 12)}` : ""})` : ""}` : f.buildProvider === "manual-upload" ? "none (manual upload, no build evidence claimed)" : "none"}.</span>
             {f.problems.length > 0 && <><br /><span>{f.problems.join(" ")}</span></>}
             {f.status === "rejected" && rd.steps.edit.allowed && (
               <> <button type="button" className="button button--ghost button--small" onClick={() => adminApi.removeArtifact(f.id).then(() => done(`${f.fileName} removed from the draft.`)).catch((e) => setError(errorText(e)))}>Remove from draft</button></>
@@ -114,6 +178,27 @@ export function ReadinessInspector({ release, onChanged }: { release: AdminRelea
         <><h5>Review notes</h5><ul className="cc-files">{rd.reviewNotes.map((n) => <li key={n.at}>{date(n.at)} · <b>{n.action === "release.rejected" ? "Rejected" : "Changes requested"}</b>: {n.reason}</li>)}</ul></>
       )}
     </section>
+  );
+}
+
+function FileEvidenceView({ id, e }: { id: string; e: FileEvidence }) {
+  const sg = signingText(e);
+  const nt = notarizationText(e);
+  return (
+    <dl className="cc-evidence" data-testid={`evidence-${id}`}>
+      <div><dt>Integrity</dt><dd className={e.integrity.state === "verified" ? "cc-ok" : e.integrity.state === "failed" ? "cc-no" : "cc-unknown"}>
+        {e.integrity.state === "verified" ? "Received and checked by HCG Store (size and SHA-256)" : e.integrity.state}
+        {e.integrity.passport.state === "matched" ? " · Release Passport matches these bytes (build provenance as reported)" : " · no Release Passport"}
+      </dd></div>
+      <div><dt>Signature</dt><dd className={toneClass(sg.tone)} data-signing={e.signing.state}>{sg.text}</dd></div>
+      {nt && <div><dt>Notarization</dt><dd className={toneClass(nt.tone)} data-notarization={e.notarization.state}>{nt.text}</dd></div>}
+      {e.reported.length > 0 && (
+        <div><dt>Reported, not verified</dt><dd>{e.reported.map((r) => <span key={r.source}>{r.source}: signature {r.signature ?? "—"}{r.notarization ? `, notarization ${r.notarization}` : ""}{r.detail ? ` (${r.detail})` : ""}<br /></span>)}</dd></div>
+      )}
+      {(e.signing.state === "not-checked" || e.notarization.state === "verified-undetermined") && (
+        <div><dt>How to verify</dt><dd>An operator runs GitHub Actions → “Verify macOS signing (HCG Store)” with file <code>{id}</code>. It runs Apple&apos;s codesign, spctl and stapler on the bytes HCG Store holds and records the result. It never approves or publishes.</dd></div>
+      )}
+    </dl>
   );
 }
 

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseStoreConfig } from "../src/config";
 import { featureEdition, type TestLedgerAuthority } from "../src/entitlements";
 import { startHarness, type Client, type Harness } from "./harness";
+import { storeVerifyMacos } from "./signing-helpers";
 
 const MAKER = "99999999-8888-4777-8666-555555555555";
 const STORE_MANAGER = "99999999-8888-4777-8666-5555555555aa";
@@ -156,6 +157,9 @@ async function prepare(owner: Client, version: string, build: string, files: { f
   expect(rel.status, JSON.stringify(rel.body)).toBe(201);
   const artifacts = [];
   for (const f of files) artifacts.push(await uploadThroughWebsite(owner, rel.body.id, f.file, f.decl));
+  // A reported "notarized" is never enough: HCG Store's own macOS check of the stored bytes is recorded (as the
+  // verify-macos-signing workflow and the operator CLI do), so these macOS files meet the public requirement.
+  for (const a of artifacts) if ((a as J).platform === "macos") storeVerifyMacos(h.db, (a as J).id);
   const sub = await call(owner, "POST", `/api/v1/publishing/releases/${rel.body.id}/submit`);
   expect(sub.status, JSON.stringify(sub.body)).toBe(200);
   return { id: rel.body.id as string, artifacts };

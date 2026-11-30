@@ -23,6 +23,7 @@ const iso = (t: number | null) => (t ? new Date(t).toISOString() : null);
 const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as Record<string, unknown>[];
 const cols = (t: string) => new Set((all(`PRAGMA table_info(${t})`) as { name: string }[]).map((c) => c.name));
 const rc = cols("pub_releases");
+const hasVerifications = all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'artifact_signing_verifications'`).length > 0;
 
 const releases = all(`SELECT * FROM pub_releases ORDER BY updated_at DESC LIMIT 60`).map((r) => {
   const arts = all(`SELECT id, file_name, platform, format, architectures, size_bytes, status, sha256, declared_sha256, signing_reported, validation, provenance FROM pub_artifacts WHERE release_id = ? ORDER BY file_name`, r.id as string);
@@ -44,6 +45,11 @@ const releases = all(`SELECT * FROM pub_releases ORDER BY updated_at DESC LIMIT 
       const prov = a.provenance ? JSON.parse(a.provenance as string) : null;
       return { id: a.id, fileName: a.file_name, platform: a.platform, format: a.format, architectures: JSON.parse(a.architectures as string), sizeBytes: a.size_bytes, status: a.status,
         sha256: a.sha256 ?? null, declaredSha256Matches: a.sha256 ? a.sha256 === a.declared_sha256 : null, signing: JSON.parse(a.signing_reported as string).status,
+        signatureStructure: v?.signatureStructure ?? null, passport: !!prov?.passport,
+        storeVerification: hasVerifications && a.sha256 ? (() => {
+          const row = all(`SELECT signature_status, notarization_status, run_id, checked_at FROM artifact_signing_verifications WHERE artifact_id = ? AND sha256 = ? ORDER BY recorded_at DESC LIMIT 1`, a.id as string, a.sha256 as string)[0];
+          return row ? { signature: row.signature_status, notarization: row.notarization_status, runId: row.run_id, checkedAt: iso(row.checked_at as number) } : "not-checked";
+        })() : "not-checked",
         problems: v?.problems ?? [], provenance: prov ? { buildProvider: prov.buildProvider, sourceCommit: prov.sourceCommit ? String(prov.sourceCommit).slice(0, 12) : null, toolchain: !!prov.toolchain } : null };
     }),
     filesDigest: digest, exceptions,

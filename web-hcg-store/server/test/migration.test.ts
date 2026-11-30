@@ -26,7 +26,7 @@ describe("migration from the deployed schema (v7)", () => {
     const r = checkMigration({ backup });
     expect(r.problems).toEqual([]);
     expect(r).toMatchObject({ ok: true, versionBefore: 7, versionAfter: MIGRATION_COUNT, integrity: "ok", foreignKeyProblems: 0, publishingAuditIntact: true });
-    expect(MIGRATION_COUNT).toBe(15);
+    expect(MIGRATION_COUNT).toBe(16);
     // 12: package-manager provider and commerce tables start empty; existing package-manager credentials are kept.
     expect(r.tables.repo_packages).toEqual({ before: null, after: 0 });
     expect(r.tables.repo_download_grants).toEqual({ before: null, after: 0 });
@@ -36,6 +36,7 @@ describe("migration from the deployed schema (v7)", () => {
     expect(r.tables.pub_audit).toEqual({ before: 3, after: 3 });
     expect(r.tables.free_windows).toEqual({ before: null, after: 0 });
     expect(r.tables.release_exceptions).toEqual({ before: null, after: 0 });
+    expect(r.tables.artifact_signing_verifications).toEqual({ before: null, after: 0 });
     // The source backup itself is untouched.
     const src = new DatabaseSync(backup, { readOnly: true });
     expect((src.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(7);

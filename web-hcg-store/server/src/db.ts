@@ -525,6 +525,28 @@ const MIGRATIONS: string[] = [
      UNIQUE (release_id, asset_id, role)
    );
    CREATE INDEX release_media_product ON release_media (product_id);`,
+  // 16: HCG Store's own signing and notarization verification of exact stored bytes (signing-verification.ts). Written
+  // only by the operator CLI on the server from HCG Store's macOS verification run, never over HTTP. Append-only.
+  `CREATE TABLE artifact_signing_verifications (
+     id TEXT PRIMARY KEY,
+     artifact_id TEXT NOT NULL,
+     sha256 TEXT NOT NULL,
+     size_bytes INTEGER NOT NULL,
+     verifier TEXT NOT NULL,
+     run_id TEXT NOT NULL,
+     run_url TEXT NOT NULL,
+     checked_at INTEGER NOT NULL,
+     signature_status TEXT NOT NULL,
+     notarization_status TEXT NOT NULL,
+     result TEXT NOT NULL,
+     recorded_at INTEGER NOT NULL,
+     recorded_by TEXT NOT NULL
+   );
+   CREATE INDEX artifact_signing_verifications_artifact ON artifact_signing_verifications (artifact_id, recorded_at);
+   CREATE TRIGGER artifact_signing_verifications_append_only BEFORE UPDATE ON artifact_signing_verifications
+     BEGIN SELECT RAISE(ABORT, 'signing verifications are append-only'); END;
+   CREATE TRIGGER artifact_signing_verifications_kept BEFORE DELETE ON artifact_signing_verifications
+     BEGIN SELECT RAISE(ABORT, 'signing verifications are kept'); END;`,
 ];
 
 /**

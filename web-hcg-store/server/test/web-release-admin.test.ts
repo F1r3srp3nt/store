@@ -11,6 +11,7 @@ import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { featureEdition, type TestLedgerAuthority } from "../src/entitlements";
 import { startHarness, type Client, type Harness } from "./harness";
+import { storeVerifyMacos } from "./signing-helpers";
 
 const MAKER = "99999999-8888-4777-8666-555555555555";
 const FOUNDER = { sub: "user-founder", email: "founder@example.test", name: "Founder" };
@@ -200,7 +201,9 @@ describe("website release administration (TEST Store)", () => {
     rd = await readiness(founder, mid);
     expect(rd.signing.publicBlockers.join(" ")).toMatch(/must be Developer ID signed and notarized/);
     expect(rd.steps.founderException.allowed).toBe(false);
-    expect(rd.steps.founderException.reasons.join(" ")).toMatch(/never changes them/);
+    // The exception never waives signing: the blocker is the file's signature, not separation of duties.
+    expect(rd.steps.founderException.blockers.filter((b: J) => b.category === "signing").map((b: J) => b.message).join(" ")).toMatch(/no code signature in the file \(found by HCG Store\)/);
+    expect(rd.steps.founderException.blockers.some((b: J) => b.category === "separation")).toBe(false);
     expect((await exceptionFor(founder, mid, "4.2.0")).status).toBe(409);
     const reviewerTry = await call(reviewer, "POST", `/api/v1/publishing/releases/${mid}/approve`, { eligibility: "public", confirm: "4.2.0" });
     expect(reviewerTry.body.error.code).toBe("not_installable");
@@ -247,7 +250,11 @@ describe("website release administration (TEST Store)", () => {
     const reviewer = await h.signIn(REVIEWER);
     const ship = async (version: string, files: { file: Buffer; decl: J }[], publishBody: J = {}) => {
       const id = await draft(staff, version);
-      for (const f of files) await upload(staff, id, f.file, f.decl);
+      for (const f of files) {
+        const a = await upload(staff, id, f.file, f.decl);
+        // HCG Store's own macOS check of the stored bytes (a reported "notarized" is not enough).
+        if (a.platform === "macos") storeVerifyMacos(h.db, a.id);
+      }
       expect((await call(staff, "POST", `/api/v1/publishing/releases/${id}/submit`)).status).toBe(200);
       expect((await call(reviewer, "POST", `/api/v1/publishing/releases/${id}/approve`, { eligibility: "public", confirm: version })).status).toBe(200);
       const p = await call(reviewer, "POST", `/api/v1/publishing/releases/${id}/publish`, { confirm: version, ...publishBody });

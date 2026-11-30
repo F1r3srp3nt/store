@@ -10,6 +10,7 @@ import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { artifactSetDigest } from "../src/release-exceptions";
 import { featureEdition, type TestLedgerAuthority } from "../src/entitlements";
+import { storeVerifyMacos } from "./signing-helpers";
 import { startHarness, type Client, type Harness } from "./harness";
 
 const MAKER = "99999999-8888-4777-8666-555555555555";
@@ -255,7 +256,21 @@ describe("publishing contract 2", () => {
       signer: { commonName: "Developer ID Application: Example Contractor Ltd (ABCDE12345)", teamId: "ABCDE12345", reportedBy: "HCG Signing Studio" },
       signingReport: { matchesFile: true, notarization: { status: "notarized" }, engine: { name: "HCG Executable Maker signing engine" } },
       verification: { sha256: sha(mac) },
+      // The report is the signing tool's claim about these bytes: shown, never a verification.
+      readiness: { status: "signature-not-verified" },
+      evidence: {
+        signing: { state: "not-checked", verifiedBy: null },
+        notarization: { state: "not-checked", verifiedBy: null },
+        reported: [{ source: "HCG Signing Report (HCG Signing Studio)", signature: "signed", notarization: "notarized" }],
+        publicRequirementMet: false,
+      },
+    });
+    // HCG Store's own macOS check of the stored bytes is what makes it ready.
+    storeVerifyMacos(h.db, d.body.artifact.id);
+    const checked = await studio("GET", `/api/v1/publishing/releases/${rel.body.id}`);
+    expect(checked.body.artifacts.find((a: J) => a.id === d.body.artifact.id)).toMatchObject({
       readiness: { status: "ready" },
+      evidence: { signing: { state: "verified-valid" }, notarization: { state: "verified-notarized", verifiedBy: { runId: "9000000001" } }, publicRequirementMet: true },
     });
     const view = await studio("GET", `/api/v1/publishing/releases/${rel.body.id}`);
     expect(view.body.parties).toMatchObject({

@@ -93,7 +93,7 @@ describe("HCG Store Manager API", () => {
     expect(JSON.stringify(done.body)).toMatch(/SHA-256|sha256|checksum/i);
   });
 
-  it("attaches a Release Passport only when it describes the stored bytes exactly, and only in a draft", async () => {
+  it("attaches a Release Passport only when it describes the stored bytes exactly, and only before approval", async () => {
     const call = await app();
     const rel = await draft(call);
     const file = pe("c");
@@ -108,7 +108,10 @@ describe("HCG Store Manager API", () => {
     // Still a manual upload: the passport is evidence next to it, not a rewrite of what was declared.
     expect(good.body.artifact.provenance.buildProvider).toBe("manual-upload");
     await call("POST", `/api/v1/publishing/releases/${rel}/submit`);
-    expect((await call("POST", `/api/v1/publishing/artifacts/${id}/passport`, passport)).body.error.code).toBe("not_draft");
+    // Awaiting review: the passport is reported evidence for the reviewer (it decides nothing), so it may still be added.
+    const submitted = await call("POST", `/api/v1/publishing/artifacts/${id}/passport`, passport);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    // (Refused once approved: server/test/signing-evidence.test.ts.)
     expect((await (await app(CUSTOMER))("POST", `/api/v1/publishing/artifacts/${id}/passport`, passport)).status).toBe(403);
   });
 });

@@ -164,7 +164,22 @@ test("a second person approves and publishes in the browser; a Windows update su
   await grant("cc-reviewer", "store.release.publish");
   await grant("cc-reviewer", "store.admin");
   const reviewer = await signIn(browser, "cc-reviewer", "/control-center/releases");
-  const card = reviewer.getByTestId("release-1.0.0-100");
+  let card = reviewer.getByTestId("release-1.0.0-100");
+  // The uploader said "notarized"; HCG Store has not verified it, and says "not checked", never "not notarized".
+  const notarization = card.getByTestId("requirement-notarization");
+  await expect(notarization).toContainText("Not checked: no verification of these bytes yet");
+  await expect(notarization).not.toContainText("NOT notarized");
+  await expect(card.getByTestId("why-approve")).toContainText("notarization NOT CHECKED");
+  await expect(card.getByTestId("requirement-signing")).toContainText("Not checked: HCG Store has not verified the signature of these bytes yet (not a failure)");
+  await expect(card.locator('[data-step="approve"]').getByRole("button", { name: "Approve" })).toBeDisabled();
+  await expect(card.getByText("Reported, not verified").first()).toBeVisible();
+  await shotOf(reviewer, "09a-macos-not-checked", card.getByTestId("readiness"));
+  // HCG Store's own macOS check of the stored bytes (the verify-macos-signing workflow, recorded by the operator CLI).
+  await control(`/__e2e/verify-signing/${sha(MAC)}/notarized`);
+  await reviewer.reload();
+  card = reviewer.getByTestId("release-1.0.0-100");
+  await expect(card.getByTestId("requirement-notarization")).toContainText("Verified: notarized");
+  await expect(card.getByTestId("requirement-signing")).toContainText("Meets the mandatory requirements");
   await card.getByTestId("step-approve").click();
   await card.getByLabel("Approve for").selectOption("public");
   await card.getByLabel(/Type the version/).fill("1.0.0");
@@ -367,10 +382,12 @@ test("unsigned macOS files are never approved for the public, not even with a fo
   const page = await signInAs(browser, FOUNDER, "/control-center");
   await createDraft(page, "7.1.0", "710", unsignedMacZip("Quasar-7.1.0-macOS.zip"), true);
   const inspector = page.getByTestId("release-7.1.0-710").getByTestId("readiness");
-  await expect(inspector).toContainText("do not meet public signing requirements");
+  await expect(inspector.getByTestId("requirement-signing")).toContainText("Not met");
+  await expect(inspector.getByTestId("requirement-notarization")).toContainText("Not notarized: the file is unsigned");
   const ex = inspector.locator('[data-step="founderException"]');
   await expect(ex.getByRole("button", { name: "Record founder exception" })).toBeDisabled();
-  await expect(ex.getByTestId("why-founderException")).toContainText("never changes them");
+  // The exception is blocked by the file's signature (which it never waives), not by separation of duties.
+  await expect(ex.getByTestId("why-founderException")).toContainText("Code signature: Quasar-7.1.0-macOS.zip: no code signature in the file (found by HCG Store)");
   await shotOf(page, "13-unsigned-macos-refused", inspector);
 });
 
