@@ -1,0 +1,161 @@
+{
+  "$comment": "Facts the operator must confirm before a draft in this folder can be published. Drafts reference them as ⟦Qn⟧; a published notice may contain none (src/domain/privacy.ts). Fill in `answer` and then edit the draft.",
+  "questions": [
+    {
+      "id": "Q1",
+      "question": "Registered legal name and legal form of organisation number 936 378 625.",
+      "why": "A notice must identify the controller exactly.",
+      "evidence": "HCG's English Terms (main site, src/content/terms-en.md §1) give the trading name \"Hakmi Capital Group\" and organisation number 936 378 625 and say the agreement is with \"the legal entity identified above\", without naming it. The Norwegian Terms still read \"[Fyll inn organisasjonsnummer]\". The main site's legal registry (migration 0057) records the entity as \"Registered details incomplete\". The public register (data.brreg.no) could not be reached from this environment.",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q2",
+      "question": "Registered (business) address of the controller.",
+      "why": "Required in the notice's controller section.",
+      "evidence": "No address appears in the Store, HCG Mail or the main site's Terms.",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q3",
+      "question": "Which e-mail address receives privacy requests, and is a data protection officer appointed?",
+      "why": "Every notice must give a contact for exercising rights.",
+      "evidence": "The main site's Terms list one company contact for all matters (including complaints); it is not designated as a privacy contact. It is not written into these drafts until confirmed.",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q4",
+      "question": "How long should ended Store sessions be kept?",
+      "why": "Retention must be stated, and the Store must then enforce it.",
+      "evidence": "server/src/sessions.ts: ending a session deletes the HCG tokens, but the row (HCG account ID, e-mail, name, created/last-seen/ended times, end reason) is kept with no time limit; nothing deletes it.",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q5",
+      "question": "How long should the sign-in event log be kept?",
+      "why": "Retention must be stated and enforced.",
+      "evidence": "server/src/db.ts recordAuthEvent: time, event type, session reference, HCG account ID and outcome; no deletion exists.",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q6",
+      "question": "How long are publishing and administration records kept (release audit with staff account IDs, Store profiles, release exceptions, signing-verification records naming the GitHub operator)?",
+      "why": "Retention must be stated.",
+      "evidence": "pub_audit is hash-chained and append-only by design (triggers refuse changes and deletion); artifact_signing_verifications likewise. Proposed wording: for as long as HCG Store distributes software, because they prove who published what.",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q7",
+      "question": "How long are download grants and revoked package-manager links kept?",
+      "why": "Retention must be stated and enforced.",
+      "evidence": "pub_download_grants (HCG account ID, file, expiry and the HCG access token, sealed with AES-256-GCM: server/src/publishing.ts /download-url) are never deleted, so expired rows keep the encrypted token. repo_download_grants are deleted 24 hours after they expire (server/src/sileo.ts). repo_tokens (keyed hash of the device ID, device model, client, times) are revoked, not deleted.",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q8",
+      "question": "Is Fly.io's data processing agreement in place for the hcg-store app, on which transfer mechanism, and how long does Fly keep request logs?",
+      "why": "Fly.io, Inc. is a US company: the transfer basis and its own logs must be described.",
+      "evidence": "fly.toml: one Machine and the data volume in region arn (Stockholm, Sweden); daily volume snapshots kept 14 days. Live responses show Fly's edge network (e.g. request IDs ending \"-iad\").",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q9",
+      "question": "Where do HCG Connect and HCG's Ecosystem API run (provider, region, agreements), and where is HCG's own privacy notice for the HCG account?",
+      "why": "The Store relies on them for every sign-in and access check.",
+      "evidence": "fly.toml: HCG_CONNECT_ISSUER is a Supabase project; HCG_ECOSYSTEM_API_URL is beta.hakmicapitalgroup.com. The main site has Terms only; its §19 says a Privacy Policy will describe bases, retention, recipients and rights.",
+      "appliesTo": [
+        "store"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q10",
+      "question": "Confirm the lawful bases proposed in the drafts.",
+      "why": "Lawful bases are the controller's decision.",
+      "evidence": "Proposed: contract (GDPR art. 6(1)(b)) for sign-in, library and downloads you request; legitimate interests (art. 6(1)(f)) for security, abuse limits, release integrity records and backups.",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q11",
+      "question": "Languages and audience: English only, or also Norwegian? Any minimum age?",
+      "why": "Norwegian consumers; HCG's Terms exist in both languages.",
+      "evidence": "No age rules exist in the Store or HCG Mail.",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q12",
+      "question": "Effective date of version 1.0.",
+      "why": "Shown on the page; set when the facts above are confirmed.",
+      "evidence": "—",
+      "appliesTo": [
+        "store",
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q13",
+      "question": "Confirm the published Windows Public Beta has no Microsoft or Google sign-in.",
+      "why": "If either is enabled, the notice must describe Microsoft/Google processing and, for Gmail, Google's Limited Use requirements.",
+      "evidence": "Tag v1.0.0.0-beta.1-windows-x64 = commit 90726ae. Committed OAuth client IDs are empty (Desktop/oauth-clients.props), the pre-release workflow passes none, the release notes say neither is set up, and the Store lists \"no Microsoft OAuth sign-in\" as a known limitation. Whether the distributed binary contains client IDs cannot be proven from source.",
+      "appliesTo": [
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q14",
+      "question": "How do HCG Mail users get support or send feedback, and what happens to what they send (including log files)?",
+      "why": "That is HCG's own processing for the app.",
+      "evidence": "No support address or channel exists in the HCG Mail repository; SECURITY.md says to report issues \"privately to the HCG Mail maintainers (founder)\" without an address.",
+      "appliesTo": [
+        "hcg-mail"
+      ],
+      "answer": null
+    },
+    {
+      "id": "Q15",
+      "question": "What does the Windows uninstaller remove?",
+      "why": "Deletion guidance in the notice.",
+      "evidence": "The installer comes from HCG Executable Maker. HCG Mail's release notes say settings, logs and Credential Manager entries stay after uninstalling; the Microsoft token cache is in the same folder.",
+      "appliesTo": [
+        "hcg-mail"
+      ],
+      "answer": null
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { validateCatalogue } from "../src/domain/catalogue";
 import { validateJailbreakPackages } from "../src/domain/jailbreak-packages";
+import { validatePrivacy } from "../src/domain/privacy";
 import { resolveStorefront } from "../src/storefront/resolve";
 
 const root = resolve(import.meta.dirname, "..");
@@ -36,6 +37,15 @@ if (result.ok && existsSync(join(dir, "jailbreak-packages.json"))) {
 // Storefront presentation (catalogue/storefront.json): may only reference listed products.
 if (result.ok && existsSync(join(dir, "storefront.json"))) {
   errors.push(...resolveStorefront(result.catalogue, read("storefront.json")).warnings);
+}
+
+// Privacy notices (catalogue/privacy.json): one entry per product plus the Store's own; only complete notices published.
+if (result.ok) {
+  if (!existsSync(join(dir, "privacy.json"))) errors.push("privacy.json is missing: every catalogue needs the privacy-notice registry (docs/PRIVACY.md).");
+  else {
+    const pv = validatePrivacy(read("privacy.json"), result.catalogue.products);
+    if (!pv.ok) errors.push(...pv.errors);
+  }
 }
 
 if (result.ok) {

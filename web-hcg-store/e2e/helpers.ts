@@ -15,6 +15,8 @@ export const ROUTES = [
   { path: "/library", h1: /Your library/ },
   { path: "/checkout/return?checkout=chk_forged", h1: /Checkout not found/ },
   { path: "/getting-started", h1: /Getting started/ },
+  { path: "/privacy", h1: /HCG Store Privacy Policy/ },
+  { path: "/privacy/hcg-mail", h1: /HCG Mail Privacy Policy/ },
   { path: "/account", h1: /Account & Connections/ },
   { path: "/apps?platform=macos&category=developer-tools", h1: /Browse apps/ },
   { path: "/definitely/not/a/page", h1: /Page not found/ },

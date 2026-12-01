@@ -12,6 +12,7 @@ import {
 } from "../components/Icons";
 import { MediaImage } from "../components/MediaImage";
 import { PageMeta } from "../components/PageMeta";
+import { PrivacyPolicyLink } from "../components/PrivacyPolicyLink";
 import { ScreenshotGallery } from "../components/ScreenshotGallery";
 import { ACCENT_RGB, ProductBanner, ProductMark } from "../components/ProductArt";
 import { ReleasePanel } from "../components/Release";
@@ -134,6 +135,9 @@ function ProductDetail({
                   : "Platforms not announced"}
               </span>
             </div>
+            <p className="product-hero__privacy">
+              <PrivacyPolicyLink slug={product.slug} />
+            </p>
             {product.hcgRepo.length > 0 && (
               <p className="product-hero__repo">
                 {product.hcgRepo.map((l) => (
@@ -328,10 +332,15 @@ function ProductResources({
   product: Product;
 }) {
   const related = relatedProductsOf(catalogue, product);
-  if (!product.documentation.length && !product.support.length && !related.length) return null;
   return (
     <section aria-labelledby="resources-title" className="panel">
       <h2 id="resources-title">Documentation and support</h2>
+      <div>
+        <h3 className="feature-heading">Privacy</h3>
+        <ul className="feature-list feature-list--plain">
+          <li><PrivacyPolicyLink slug={product.slug} /></li>
+        </ul>
+      </div>
       {[
         ["Documentation", product.documentation],
         ["Support", product.support],

@@ -28,6 +28,8 @@ const PATTERNS = [
   ["Stripe secret key", /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}/],
   ["client_secret assignment", /client_secret["']?\s*[:=]\s*["'][^"']{8,}/i],
   ["Password assignment", /password["']?\s*[:=]\s*["'][^"']{6,}["']/i],
+  // Privacy-notice drafts mark unconfirmed facts as ⟦Qn⟧ (privacy-drafts/); none may ever ship with the site.
+  ["Unpublished privacy-notice draft text", /⟦Q\d+⟧/],
 ];
 
 const SECRET_NAME = /(SECRET|PASSWORD|PASSWD|PRIVATE|SERVICE_ROLE|TOKEN|API_KEY|APIKEY|ACCESS_KEY|CREDENTIAL)/i;

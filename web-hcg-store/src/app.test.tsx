@@ -378,6 +378,55 @@ describe("store pages with the shipped catalogue", () => {
   });
 });
 
+describe("privacy notices (shipped catalogue, signed out)", () => {
+  it("/privacy: the Store's notice is not published yet, shows only its factual status (no draft text), and lists every app's notice", async () => {
+    server = { session: { configured: true, signedIn: false } };
+    const { container } = renderAt("/privacy");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Store Privacy Policy" })).toBeInTheDocument();
+    const page = screen.getByTestId("privacy-page");
+    expect(page).toHaveAttribute("data-status", "in-preparation");
+    expect(within(page).getByTestId("privacy-not-published")).toHaveTextContent("HCG Store's privacy notice is being finalised and is not published yet.");
+    expect(container.textContent).not.toMatch(/⟦|Q\d+⟧|TBD|placeholder/);
+    expect(container.querySelector("[data-testid=privacy-meta]")).toBeNull();
+    const apps = within(screen.getByTestId("privacy-app-list")).getAllByRole("link");
+    expect(apps).toHaveLength(11); // every listed product; drafts are never listed
+    expect(apps.find((a) => a.textContent === "HCG Mail")).toHaveAttribute("href", "/privacy/hcg-mail");
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex, nofollow");
+  });
+
+  it("/privacy/<slug>: each app's notice has its own stable URL; the Store's processing is kept apart", async () => {
+    renderAt("/privacy/hcg-mail");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Mail Privacy Policy" })).toBeInTheDocument();
+    expect(screen.getByTestId("privacy-not-published")).toHaveTextContent("The privacy notice for HCG Mail is being finalised");
+    expect(within(screen.getByTestId("privacy-store-note")).getByRole("link", { name: "HCG Store's Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    cleanup();
+    renderAt("/privacy/hcg-terminal");
+    expect(await screen.findByTestId("privacy-not-published")).toHaveTextContent("HCG Terminal is not distributed through HCG Store yet.");
+    cleanup();
+    // Unknown and unlisted (draft) products have no page.
+    for (const path of ["/privacy/not-a-product", "/privacy/hcg-ads"]) {
+      renderAt(path);
+      expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("every product listing and the footer link to the privacy policy", async () => {
+    const { container } = renderAt("/apps/hcg-terminal");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Terminal" })).toBeInTheDocument();
+    const links = screen.getAllByTestId("product-privacy-link");
+    expect(links.length).toBeGreaterThanOrEqual(2); // header and Documentation and support
+    for (const a of links) expect(a).toHaveAttribute("href", "/privacy/hcg-terminal");
+    expect(within(container.querySelector(".site-footer")!).getByTestId("footer-privacy")).toHaveAttribute("href", "/privacy");
+    cleanup();
+    renderAt("/apps");
+    await screen.findByRole("heading", { level: 1 });
+    const cardLinks = [...document.querySelectorAll<HTMLAnchorElement>(".product-card__privacy")].map((a) => a.getAttribute("href"));
+    expect(cardLinks.length).toBeGreaterThan(0);
+    expect(cardLinks.every((h) => /^\/privacy\/[a-z0-9-]+$/.test(h ?? ""))).toBe(true);
+  });
+});
+
 describe("HCG Repo links and editions (shipped catalogue)", () => {
   it("links each jailbreak edition to its HCG Repo product page and keeps checkout disabled", async () => {
     const { container } = renderAt("/apps/hcg-terminal?edition=unleashed");
@@ -822,6 +871,7 @@ describe("Launch page (published product with landing content)", () => {
     expect(downloads[0]).toHaveTextContent("Download for Windows");
     expect(downloads[0]).toHaveTextContent("Windows x64 · EXE · 114 MB");
     expect(container.querySelector(".launch-hero__facts")).toHaveTextContent(/1\.0\.0-beta\.1.*Free.*Windows x64.*114 MB.*None required/);
+    expect(within(container.querySelector(".launch-hero__facts") as HTMLElement).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy/hcg-mail");
     // The unsigned warning is next to the download, not hidden.
     expect(screen.getAllByText("Not code-signed.").length).toBeGreaterThan(0);
     // macOS is announced, never offered; nothing links to GitHub or another file host.
