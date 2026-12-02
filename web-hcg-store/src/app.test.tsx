@@ -1,3 +1,4 @@
+import { resetStoreHealthForTests } from "./account/useStoreHealth";
 import { applyLivePublications } from "./domain/live-publications";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,6 +26,8 @@ type ServerStub = null | {
   /** /api/v1/publishing/products: "fail" answers 503 (the first `productsFailures` requests only, when set). */
   products?: "fail";
   productsFailures?: number;
+  /** Extra fields of /api/v1/health (e.g. hcgEnvironment). */
+  health?: Record<string, unknown>;
 };
 let server: ServerStub = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -38,7 +41,7 @@ beforeEach(() => {
       const path = String(input);
       if (path.endsWith("/api/v1/session")) return json({ user: null, ...server.session });
       if (path.endsWith("/api/v1/health"))
-        return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled" });
+        return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled", ...server.health });
       const m = /\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(path);
       if (m) return json({ productId: m[1], signedIn: server.session.signedIn, editions: server.access?.(m[1]!) ?? [] });
       if (path.endsWith("/api/v1/publishing/me")) {
@@ -424,6 +427,23 @@ describe("privacy notices (shipped catalogue, signed out)", () => {
     const cardLinks = [...document.querySelectorAll<HTMLAnchorElement>(".product-card__privacy")].map((a) => a.getAttribute("href"));
     expect(cardLinks.length).toBeGreaterThan(0);
     expect(cardLinks.every((h) => /^\/privacy\/[a-z0-9-]+$/.test(h ?? ""))).toBe(true);
+  });
+});
+
+describe("staging test Store", () => {
+  it("a Store trusting HCG's STAGING issuer says so on every page; a production Store shows no such banner", async () => {
+    resetStoreHealthForTests();
+    server = { session: { configured: true, signedIn: false }, health: { hcgEnvironment: "staging", hcgConnectIssuer: "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1" } };
+    renderAt("/");
+    const banner = await screen.findByTestId("staging-banner");
+    expect(banner).toHaveTextContent("STAGING (synthetic accounts).");
+    expect(banner).toHaveTextContent("https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1");
+    cleanup();
+    resetStoreHealthForTests();
+    server = { session: { configured: true, signedIn: false }, health: { hcgEnvironment: "production" } };
+    renderAt("/");
+    expect(await screen.findByRole("heading", { level: 1, name: /HCG Store/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("staging-banner")).toBeNull();
   });
 });
 

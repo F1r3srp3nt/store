@@ -31,7 +31,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { DOWNLOADS_NOT_AVAILABLE, decideAccess, editionIdsOf, mayDownload, validEdition, type AccessDeps } from "./access";
-import type { StoreConfig } from "./config";
+import { hcgEnvironmentOf, type StoreConfig } from "./config";
 import { pkceChallenge, randomToken } from "./crypto";
 import { recordAuthEvent, type Db } from "./db";
 import { fetchMe, type EntitlementAuthority } from "./entitlements";
@@ -205,7 +205,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     recordAuthEvent(db, now(), "login_succeeded", {
       sessionHash: session.idHash,
       sub: session.sub,
-      detail: { purpose: attempt.purpose, callback: cfg.hcgConnect!.redirectUri, idTokenVerified: true, accessTokenVerified: true, accountWithMe: account },
+      detail: { purpose: attempt.purpose, callback: cfg.hcgConnect!.redirectUri, issuer: cfg.hcgConnect!.issuer, clientId: cfg.hcgConnect!.clientId, idTokenVerified: true, accessTokenVerified: true, accountWithMe: account },
     });
     const setCookie = sessions.cookie(id, cfg.sessionAbsoluteSeconds);
     if (attempt.purpose === "sileo") {
@@ -236,6 +236,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       profile: s ? getProfile(db, s.sub) : null,
       /** Sign-in confirmed this account with HCG's /me. */
       hcgAccountConfirmed: !!s?.accountConfirmedAt,
+      /** The issuer this session's tokens were verified against (exact match on `iss`). */
+      issuer: s && cfg.hcgConnect ? cfg.hcgConnect.issuer : null,
+      hcgEnvironment: s ? hcgEnvironmentOf(cfg.hcgConnect?.issuer) : null,
     };
   }
 
@@ -834,6 +837,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         status: "ok",
         mode: cfg.mode,
         hcgConnect: connect ? "configured" : "not-configured",
+        // Which HCG this Store trusts (public facts, no secret): "production", "staging" (synthetic accounts) or "other".
+        hcgConnectIssuer: cfg.hcgConnect?.issuer ?? null,
+        hcgEnvironment: hcgEnvironmentOf(cfg.hcgConnect?.issuer),
         entitlementAuthority: authority.kind,
         payments: cfg.paymentProvider === "none" ? "disabled" : `${cfg.paymentProvider}-mode`,
         protectedDownloads: cfg.protectedDownloads ? "enabled" : cfg.freeDownloads ? "free-testing-only" : "disabled",

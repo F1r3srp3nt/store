@@ -154,6 +154,9 @@ export interface Health {
   /** Products whose free public releases download without an HCG account (founder-approved, product by product). */
   anonymousFreeProducts?: string[];
   publishing?: string;
+  /** Which HCG this Store trusts: "staging" means HCG's synthetic staging backend (test Stores only). */
+  hcgConnectIssuer?: string | null;
+  hcgEnvironment?: "production" | "staging" | "other" | null;
 }
 
 export class StoreApiError extends Error {

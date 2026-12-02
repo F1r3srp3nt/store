@@ -1,3 +1,4 @@
+import { useStoreHealth } from "../account/useStoreHealth";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { runtimeConfig } from "../config/runtime";
@@ -136,6 +137,7 @@ function Shell() {
   }, [menuOpen]);
 
   const { deployment } = runtimeConfig;
+  const health = useStoreHealth();
 
   return (
     <>
@@ -146,6 +148,12 @@ function Shell() {
       {pagePreviewProduct() && (
         <div className="fixture-banner preview-banner" role="note" data-testid="page-preview-banner">
           <strong>Draft preview.</strong> This is the unpublished product page draft. Visitors still see the published page.
+        </div>
+      )}
+      {health.status === "ready" && health.health.hcgEnvironment === "staging" && (
+        <div className="fixture-banner staging-banner" role="note" data-testid="staging-banner">
+          <strong>STAGING (synthetic accounts).</strong> This test Store signs in with HCG&apos;s staging backend ({health.health.hcgConnectIssuer}). Not the
+          real HCG Store: nothing here is published or sold.
         </div>
       )}
       {deployment.fixtureMode && (

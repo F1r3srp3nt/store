@@ -29,6 +29,8 @@
     "check:repo-mapping": "tsx scripts/check-repo-mapping.ts",
     "hcg:dev": "tsx scripts/hcg-dev.ts",
     "hcg:dev:verify": "tsx scripts/hcg-dev-verify.ts",
+    "hcg:staging": "tsx scripts/hcg-dev.ts --staging",
+    "hcg:staging:verify": "tsx scripts/hcg-dev-verify.ts --staging",
     "releases:sync": "tsx scripts/sync-releases.ts",
     "backup": "tsx server/src/backup-cli.ts",
     "privacy:drafts": "tsx scripts/privacy-drafts.ts"

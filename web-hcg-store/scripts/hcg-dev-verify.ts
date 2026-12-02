@@ -3,6 +3,10 @@
  *
  * - Development (default): the local server from `npm run hcg:dev`, development client.
  *   `npm run hcg:dev:verify` (`-- --auto-only` runs only the automatic checks).
+ * - Staging: `npm run hcg:staging:verify`: the local TEST Store from `npm run hcg:staging` against HCG's synthetic
+ *   STAGING backend, with the handoff's A-test (session issuer, refresh after an hour, library/access, Control Center
+ *   menus against staging /check, store.offers grant and revoke). The ERP binding stays configured_untested: only the
+ *   Owner records the result (docs/STAGING.md).
  * - Production: `npm run hcg:dev:verify -- --production` checks https://store.hakmicapitalgroup.com
  *   with the production client configured in fly.toml, and reads the deployed server's evidence through
  *   `fly ssh console` (you must be logged in to Fly with access to the app).
@@ -24,7 +28,7 @@ import { loadEnvFile } from "./hcg-dev-env";
 
 type Outcome = "pass" | "fail" | "not run" | "inconclusive";
 interface Check {
-  group: "Configuration (HCG)" | "Local server" | "Sign-in (you)";
+  group: "Configuration (HCG)" | "Local server" | "Sign-in (you)" | "Staging A-test (you)";
   item: string;
   outcome: Outcome;
   evidence: string;
@@ -32,6 +36,8 @@ interface Check {
 
 const root = resolve(import.meta.dirname, "..");
 const production = process.argv.includes("--production");
+const staging = !production && process.argv.includes("--staging");
+const DIR = staging ? ".hcg-staging" : ".hcg-dev";
 
 /** The uncommented `KEY = "value"` lines of fly.toml's [env] section, and the app name. */
 function flyConfig(): { app: string; env: Record<string, string> } {
@@ -43,7 +49,7 @@ function flyConfig(): { app: string; env: Record<string, string> } {
   return { app, env };
 }
 const fly = production ? flyConfig() : null;
-const env = production ? fly!.env : loadEnvFile(join(root, "server/dev/hcg-connect.development.env"));
+const env = production ? fly!.env : loadEnvFile(join(root, staging ? "server/dev/hcg-connect.staging.env" : "server/dev/hcg-connect.development.env"));
 if (production && (!env.HCG_CONNECT_CLIENT_ID || env.HCG_CONNECT_CLIENT_ID.startsWith("<"))) {
   console.error("fly.toml has no production HCG Connect client configured (phase 2). Nothing to verify yet.");
   process.exit(2);
@@ -55,7 +61,7 @@ const REDIRECT = env.HCG_CONNECT_REDIRECT_URI!;
 const ECOSYSTEM = env.HCG_ECOSYSTEM_API_URL!;
 const DB_FILE = production ? "" : join(root, env.HCG_STORE_DATA_DIR!, "hcg-store.sqlite");
 const autoOnly = process.argv.includes("--auto-only");
-const MODE = production ? "production" : "development";
+const MODE = production ? "production" : staging ? "staging" : "development";
 
 interface SessionRow {
   session_ref: string;
@@ -118,7 +124,7 @@ async function get(url: string, init: RequestInit = {}) {
 
 // ----------------------------------------------------------------- configuration (real HCG)
 async function configurationChecks() {
-  console.log("\nConfiguration checks against the real HCG Connect");
+  console.log(`\nConfiguration checks against ${staging ? "HCG's STAGING backend (synthetic)" : "the real HCG Connect"}`);
   const d = await get(`${ISSUER}/.well-known/openid-configuration`);
   if (d.status === 0) {
     for (const i of ["Discovery document matches the handoff", "Signing keys (JWKS)", "Client is registered (exact callback accepted)", "Unregistered callback refused", "Ecosystem /me requires a token"]) {
@@ -181,6 +187,10 @@ async function configurationChecks() {
 
   const me = await get(`${ECOSYSTEM}/me`);
   add("Configuration (HCG)", "Ecosystem /me requires a token", me.status === 401 ? "pass" : "fail", `HTTP ${me.status}`);
+  if (staging) {
+    const chk = await get(`${ECOSYSTEM}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ org_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", product_id: "hcg.store", feature_key: "store.publish" }) });
+    add("Configuration (HCG)", "Staging /check requires a token", chk.status === 401 ? "pass" : "fail", `HTTP ${chk.status}`);
+  }
 }
 
 // ----------------------------------------------------------------- local server (no sign-in)
@@ -188,10 +198,15 @@ async function localChecks() {
   console.log(`\nLocal server checks (${ORIGIN})`);
   const h = await get(`${ORIGIN}/api/v1/health`);
   if (h.status !== 200) {
-    add("Local server", "Server running", "fail", `HTTP ${h.status}${production ? "" : ": start it with npm run hcg:dev"}`);
+    add("Local server", "Server running", "fail", `HTTP ${h.status}${production ? "" : `: start it with npm run ${staging ? "hcg:staging" : "hcg:dev"}`}`);
     return false;
   }
   const health = (await h.json()) as Record<string, string>;
+  if (staging) {
+    const issuerOk = health.hcgEnvironment === "staging" && health.hcgConnectIssuer === ISSUER;
+    add("Local server", "Test Store trusts the STAGING issuer only", issuerOk ? "pass" : "fail", `hcgEnvironment=${health.hcgEnvironment}, issuer ${health.hcgConnectIssuer}`);
+    add("Local server", "Publishing in uploads mode (no approval or publication)", health.publishing === "uploads" ? "pass" : "fail", `publishing=${health.publishing}`);
+  }
   add(
     "Local server",
     "Running with HCG Connect; purchases and downloads off",
@@ -282,6 +297,7 @@ async function guided(t0: number) {
   const d = detail(ok);
   const sessionRef = ok.session_ref!;
   add("Sign-in (you)", "2. Callback at the exact registered URI", d.callback === REDIRECT ? "pass" : "fail", `${d.callback}`);
+  if (staging) add("Sign-in (you)", "Session issued by the STAGING issuer and client", d.issuer === ISSUER && d.clientId === CLIENT ? "pass" : "fail", `issuer ${d.issuer}, client ${d.clientId}`);
   add(
     "Sign-in (you)",
     "3. Code exchange and account matches /me",
@@ -291,7 +307,7 @@ async function guided(t0: number) {
   const loginAt = ok.at;
 
   // 4a: restore after restart
-  const restartHow = production ? `run \`fly apps restart ${fly!.app}\`, wait until it is running again,` : "stop the server (Ctrl-C in its terminal), start it again with `npm run hcg:dev`,";
+  const restartHow = production ? `run \`fly apps restart ${fly!.app}\`, wait until it is running again,` : `stop the server (Ctrl-C in its terminal), start it again with \`npm run ${staging ? "hcg:staging" : "hcg:dev"}\`,`;
   if (await step(`STEP B. Restart: ${restartHow} then reload the Account page. You should still be signed in.`)) {
     const restart = [...eventsSince(loginAt)].reverse().find((e) => e.type === "server_started");
     const row = sessionRow(sessionRef);
@@ -307,6 +323,8 @@ async function guided(t0: number) {
     add("Sign-in (you)", "4. Token refresh with rotation", rotated ? "pass" : "fail", rotated ? `${refreshed.length} refresh(es), refresh token rotated` : failed.length ? failed.join("; ") : "no refresh recorded");
   } else add("Sign-in (you)", "4. Token refresh with rotation", "not run", "skipped");
 
+  if (staging) await stagingATest(step, sessionRef, loginAt, eventsSince);
+
   // 5: logout
   if (await step("STEP D. Logout: on the Account page choose \"Sign out\".")) {
     const row = sessionRow(sessionRef);
@@ -317,9 +335,79 @@ async function guided(t0: number) {
   rl.close();
 }
 
+// ----------------------------------------------------------------- staging A-test (synthetic accounts)
+/** The Store's own permission diagnosis (read-only towards HCG) for this session: /me and /check per Store feature. */
+function diagnose(sessionRef: string): { checks: { permission: string; feature: string; storeDecision: string; perOrg?: { allowed: unknown; source: unknown }[] }[] } | null {
+  const key = readFileSync(join(root, DIR, "secret.key"), "utf8").trim();
+  const r = spawnSync(process.execPath, ["--import", "tsx", "server/src/permission-diagnosis-cli.ts", "--session-ref", sessionRef], {
+    cwd: root, encoding: "utf8", timeout: 60_000, env: { ...process.env, ...env, HCG_STORE_SECRET_KEY: key },
+  });
+  const line = (r.stdout ?? "").split("\n").reverse().find((l) => l.trim().startsWith("{"));
+  if (!line) return null;
+  const out = JSON.parse(line) as { error?: string; checks?: never };
+  return out.error ? null : (out as never);
+}
+const decisions = (d: ReturnType<typeof diagnose>) =>
+  d ? Object.fromEntries(d.checks.filter((c) => c.feature).map((c) => [c.feature, c.storeDecision === "granted"])) as Record<string, boolean> : null;
+const menu = (x: Record<string, boolean>) =>
+  `Upload and submit ${x["store.publish"] ? "✓" : "—"} · Approve ${x["store.release.approve"] ? "✓" : "—"} · Publish ${x["store.release.publish"] ? "✓" : "—"} · Offers and prices ${x["store.offers"] ? "✓" : "—"} · Control Center ${x["store.admin"] ? "opens" : "refused"}`;
+
+async function stagingATest(step: (t: string) => Promise<boolean>, sessionRef: string, loginAt: number, eventsSince: (at: number) => Ev[]) {
+  const G = "Staging A-test (you)" as const;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const yes = async (q: string) => /^y/i.test((await rl.question(`${q} [y/n]: `)).trim());
+
+  // Session survives a reload; /api/v1/session names the staging issuer.
+  if (await step(`STEP S1. Reload ${ORIGIN}/account. Then open ${ORIGIN}/api/v1/session in the same browser.`)) {
+    const ok = await yes(`Does /api/v1/session show "signedIn": true and "issuer": "${ISSUER}" with "hcgEnvironment": "staging"?`);
+    add(G, "Session after reload; /api/v1/session uses the staging issuer", ok ? "pass" : "fail", `observed by the tester; server: session ${sessionRef} active`);
+  } else add(G, "Session after reload; /api/v1/session uses the staging issuer", "not run", "skipped");
+
+  // Library and access reflect staging grants.
+  if (await step(`STEP S2. Open ${ORIGIN}/library and ${ORIGIN}/account. Note what HCG Store shows for your apps and access.`)) {
+    const ok = await yes("Do My Library and Account show only what staging grants this synthetic account (no production data, no error)?");
+    add(G, "Library and access reflect staging", ok ? "pass" : "fail", "observed by the tester");
+  } else add(G, "Library and access reflect staging", "not run", "skipped");
+
+  // Control Center menus against staging /check.
+  const before = decisions(diagnose(sessionRef));
+  if (!before) add(G, "Control Center menus match staging /check", "fail", "the Store's permission diagnosis could not run for this session");
+  else if (await step(`STEP S3. Staging /check answers for this account: ${menu(before)}.\nOpen ${ORIGIN}/control-center and look at the sidebar ("Your action permissions").`)) {
+    const ok = await yes("Does the Control Center match that line exactly (opens or is refused; each ✓ and —)?");
+    add(G, "Control Center menus match staging /check", ok ? "pass" : "fail", `staging /check: ${menu(before)}; tester ${ok ? "confirmed" : "saw a difference"}`);
+  } else add(G, "Control Center menus match staging /check", "not run", "skipped");
+
+  // store.offers: closed, opened by a staging grant, closed again by the revoke.
+  if (before && !before["store.offers"]) add(G, "Offers and prices closed before the staging grant", "pass", "staging /check: store.offers not granted");
+  else if (before) add(G, "Offers and prices closed before the staging grant", "fail", "store.offers was already granted on staging before the test");
+  if (await step("STEP S4. Owner, on STAGING only: ERP › App Integrations › HCG Store › Feature access › grant \"Store pricing and offers\" (store.offers) to this synthetic account. Then reload the Control Center.")) {
+    const after = decisions(diagnose(sessionRef));
+    const seen = await yes("Does the sidebar now show \"Offers and prices ✓\"?");
+    add(G, "Offers and prices opens after the staging grant", after?.["store.offers"] && seen ? "pass" : "fail", `staging /check store.offers: ${after ? (after["store.offers"] ? "granted" : "not granted") : "unavailable"}; tester saw ✓: ${seen ? "yes" : "no"}`);
+    if (await step("STEP S5. Owner, on STAGING only: revoke store.offers again. Then reload the Control Center.")) {
+      const revoked = decisions(diagnose(sessionRef));
+      const seenClosed = await yes("Does the sidebar show \"Offers and prices —\" again?");
+      add(G, "Offers and prices closes again after the revoke", revoked && !revoked["store.offers"] && seenClosed ? "pass" : "fail", `staging /check store.offers: ${revoked ? (revoked["store.offers"] ? "still granted" : "not granted") : "unavailable"}; tester saw —: ${seenClosed ? "yes" : "no"}`);
+    } else add(G, "Offers and prices closes again after the revoke", "not run", "skipped");
+  } else {
+    add(G, "Offers and prices opens after the staging grant", "not run", "skipped");
+    add(G, "Offers and prices closes again after the revoke", "not run", "skipped");
+  }
+
+  // Refresh after an hour (the staging access token's lifetime).
+  if (await step(`STEP S6. Leave the browser signed in. At ${new Date(loginAt + 3_600_000).toLocaleTimeString()} or later (one hour after sign-in), reload ${ORIGIN}/account.`)) {
+    const late = eventsSince(loginAt + 3_600_000).filter((e) => e.session_ref === sessionRef && e.type === "session_refreshed");
+    const failed = eventsSince(loginAt).filter((e) => e.session_ref === sessionRef && e.type === "session_refresh_failed");
+    const ended = eventsSince(loginAt).some((e) => e.session_ref === sessionRef && e.type === "session_ended");
+    const ok = late.length > 0 && !ended && Date.now() - loginAt >= 3_600_000;
+    add(G, "Refresh after an hour", ok ? "pass" : "fail", ok ? `${late.length} refresh(es) after ${new Date(loginAt + 3_600_000).toISOString()}, session still active` : Date.now() - loginAt < 3_600_000 ? "less than an hour since sign-in" : failed.length ? `refresh failed: ${failed.map((e) => detail(e).reason).join(", ")}` : "no refresh recorded after the hour");
+  } else add(G, "Refresh after an hour", "not run", "skipped");
+  rl.close();
+}
+
 // ----------------------------------------------------------------- report
 function report(t0: number) {
-  const outDir = join(root, ".hcg-dev");
+  const outDir = join(root, DIR);
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `evidence-${MODE}-${new Date(t0).toISOString().replace(/[:.]/g, "-")}.md`);
   const rows = checks.map((c) => `| ${c.group} | ${c.item} | **${c.outcome}** | ${c.evidence.replace(/\|/g, "/")} |`).join("\n");
@@ -328,7 +416,7 @@ function report(t0: number) {
     file,
     `# HCG Store × HCG Connect ${MODE} client: evidence\n\nRun ${new Date(t0).toISOString()} on ${ORIGIN}. Client ${CLIENT} (${MODE}), callback ${REDIRECT}.\nNo tokens, codes or cookies are included.\n\n| Group | Check | Result | Evidence |\n| --- | --- | --- | --- |\n${rows}\n\n${
       signInPassed ? "All sign-in checks passed with a real HCG account." : "The real sign-in flow has NOT fully passed; do not mark the client verified."
-    }\n`,
+    }\n${staging ? `\nStaging, synthetic accounts. The ERP binding \`hcg-store-web-development\` stays \`configured_untested\` until the Owner has observed the complete flow (consent screen and callback) and records it on staging. This report is evidence for that record; it changes nothing at HCG.\n` : ""}`,
     { mode: 0o600 },
   );
   console.log(`\nReport: ${file}`);
