@@ -16,6 +16,7 @@
  *   GET  /api/v1/repo/products/:key/access     access state for HCG Repo product pages (CORS)
  *   GET  /api/public/v1/release-resolution/:product   current approved release and how to get it (public, CORS; no URLs to files)
  *   GET  /api/public/v1/published                      every product's currently published releases (public, CORS; metadata only)
+ *   GET  /api/public/v1/privacy[/:product]             stable privacy-policy URLs and their status (public, CORS)
  *   /api/sileo/v1/*                            Sileo / Zebra payment provider (sileo.ts); /repo-api/v1/sileo/* is an alias
  *   GET  /api/v1/account/package-managers      the account's Sileo / Zebra connections
  *   POST /api/v1/account/package-managers/:ref/revoke · /revoke-all
@@ -24,12 +25,13 @@
  *   /api/s2s/v1/repo/*                         HCG Repo server-to-server contract (repo-s2s.ts; HMAC; off by default)
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
+import { privacyMetadata } from "../../src/domain/privacy";
 import { productHead, withProductHead } from "./product-head";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { DOWNLOADS_NOT_AVAILABLE, decideAccess, editionIdsOf, mayDownload, validEdition, type AccessDeps } from "./access";
-import type { StoreConfig } from "./config";
+import { hcgEnvironmentOf, type StoreConfig } from "./config";
 import { pkceChallenge, randomToken } from "./crypto";
 import { recordAuthEvent, type Db } from "./db";
 import { fetchMe, type EntitlementAuthority } from "./entitlements";
@@ -37,7 +39,7 @@ import type { CentralGrantOutbox } from "./grants";
 import type { HcgConnectClient } from "./hcg-connect";
 import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, parseCookies, readBody, readJson, redirect, safeReturnTo, send } from "./http";
 import { PaymentLedger, signTestEvent, TEST_SIGNATURE_HEADER, verifyTestEvent, type PaymentEventType } from "./payments";
-import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, type ProtectedArtifact, type Registry } from "./registry";
+import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, productPrivacy, type ProtectedArtifact, type Registry } from "./registry";
 import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
 import { createProductPages } from "./product-pages";
@@ -203,7 +205,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     recordAuthEvent(db, now(), "login_succeeded", {
       sessionHash: session.idHash,
       sub: session.sub,
-      detail: { purpose: attempt.purpose, callback: cfg.hcgConnect!.redirectUri, idTokenVerified: true, accessTokenVerified: true, accountWithMe: account },
+      detail: { purpose: attempt.purpose, callback: cfg.hcgConnect!.redirectUri, issuer: cfg.hcgConnect!.issuer, clientId: cfg.hcgConnect!.clientId, idTokenVerified: true, accessTokenVerified: true, accountWithMe: account },
     });
     const setCookie = sessions.cookie(id, cfg.sessionAbsoluteSeconds);
     if (attempt.purpose === "sileo") {
@@ -234,6 +236,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       profile: s ? getProfile(db, s.sub) : null,
       /** Sign-in confirmed this account with HCG's /me. */
       hcgAccountConfirmed: !!s?.accountConfirmedAt,
+      /** The issuer this session's tokens were verified against (exact match on `iss`). */
+      issuer: s && cfg.hcgConnect ? cfg.hcgConnect.issuer : null,
+      hcgEnvironment: s ? hcgEnvironmentOf(cfg.hcgConnect?.issuer) : null,
     };
   }
 
@@ -832,6 +837,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         status: "ok",
         mode: cfg.mode,
         hcgConnect: connect ? "configured" : "not-configured",
+        // Which HCG this Store trusts (public facts, no secret): "production", "staging" (synthetic accounts) or "other".
+        hcgConnectIssuer: cfg.hcgConnect?.issuer ?? null,
+        hcgEnvironment: hcgEnvironmentOf(cfg.hcgConnect?.issuer),
         entitlementAuthority: authority.kind,
         payments: cfg.paymentProvider === "none" ? "disabled" : `${cfg.paymentProvider}-mode`,
         protectedDownloads: cfg.protectedDownloads ? "enabled" : cfg.freeDownloads ? "free-testing-only" : "disabled",
@@ -982,6 +990,26 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         if (e instanceof ResolutionError) return errorJson(res, e.status, e.code, e.message, cors);
         throw e;
       }
+    }
+    if ((match = /^\/api\/public\/v1\/privacy(?:\/([a-z0-9-]+))?$/.exec(p)) && (m === "GET" || m === "OPTIONS")) {
+      // Public, read-only: the stable privacy-policy URL of HCG Store and of each listed product, and whether it is
+      // published, so apps and distribution listings can link to it. No account data.
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-max-age": "86400", vary: "Origin" };
+      if (m === "OPTIONS") return send(res, 204, "", cors);
+      const reg = registry.privacy;
+      if (!reg) return errorJson(res, 404, "not_found", "This Store has no privacy-notice registry.", cors);
+      const listed = registry.catalogue.products.filter((x) => x.visibility !== "draft");
+      const headers = { ...cors, "cache-control": "public, max-age=300" };
+      if (match[1]) {
+        const product = listed.find((x) => x.id === match![1] || x.slug === match![1]);
+        const meta = product ? productPrivacy(registry, product.id, cfg.publicOrigin) : null;
+        if (!product || !meta) return errorJson(res, 404, "not_found", "Unknown product.", cors);
+        return json(res, 200, { format: "hcg.store.privacy/1", product: { id: product.id, slug: product.slug, name: product.name }, privacyPolicy: meta }, headers);
+      }
+      const store = reg.notices.find((n) => n.scope === "store")!;
+      const products: Record<string, unknown> = {};
+      for (const product of listed) products[product.id] = productPrivacy(registry, product.id, cfg.publicOrigin);
+      return json(res, 200, { format: "hcg.store.privacy/1", store: privacyMetadata(store, cfg.publicOrigin), products }, headers);
     }
     if (p === "/api/public/v1/published" && (m === "GET" || m === "OPTIONS")) {
       // Public, read-only: the releases each catalogue product has CURRENTLY published through HCG Store (per-target

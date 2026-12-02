@@ -1,0 +1,364 @@
+{
+  "$comment": "TEST fixture privacy registry (see catalogue/privacy.json).",
+  "schemaVersion": 1,
+  "notices": [
+    {
+      "id": "store",
+      "scope": "store",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "published",
+      "document": {
+        "version": "1.1",
+        "effectiveDate": "2026-11-01",
+        "lastUpdated": "2026-11-20",
+        "history": [
+          {
+            "version": "1.0",
+            "date": "2026-11-01",
+            "changes": "First published version (TEST)."
+          },
+          {
+            "version": "1.1",
+            "date": "2026-11-20",
+            "changes": "Clarified retention (TEST)."
+          }
+        ],
+        "controller": {
+          "tradingName": "Example Fixture Group (TEST)",
+          "legalName": "Example Fixture Group AS (TEST)",
+          "organisationNumber": "000 000 000 (TEST)",
+          "registeredAddress": "Example Street 1, 0001 Oslo, Norway (TEST)",
+          "country": "Norway",
+          "privacyContactEmail": "privacy@example.test"
+        },
+        "summary": "TEST: how the TEST Store handles personal data.",
+        "sections": [
+          {
+            "id": "scope",
+            "heading": "What this notice covers",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "TEST fixture notice for the TEST Store. It is test data for HCG Store's own tests, not a real policy."
+              }
+            ]
+          },
+          {
+            "id": "controller",
+            "heading": "Who is responsible",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Example Fixture Group AS (TEST), organisation number 000 000 000, Example Street 1, 0001 Oslo, Norway. Privacy questions: privacy@example.test."
+              }
+            ]
+          },
+          {
+            "id": "processing",
+            "heading": "What we process, why, and on what legal basis",
+            "blocks": [
+              {
+                "type": "table",
+                "caption": "TEST processing",
+                "columns": [
+                  "Activity",
+                  "Personal data",
+                  "Purpose",
+                  "Legal basis",
+                  "Retention"
+                ],
+                "rows": [
+                  [
+                    "Signing in",
+                    "Account ID, e-mail address",
+                    "Keeping you signed in",
+                    "Contract (GDPR art. 6(1)(b))",
+                    "30 days after sign-out (TEST)"
+                  ],
+                  [
+                    "Security",
+                    "Session reference, time",
+                    "Protecting the service",
+                    "Legitimate interests (art. 6(1)(f))",
+                    "12 months (TEST)"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "id": "providers",
+            "heading": "Service providers and recipients",
+            "blocks": [
+              {
+                "type": "list",
+                "items": [
+                  "Example Hosting (TEST): hosting, in the EEA."
+                ]
+              }
+            ]
+          },
+          {
+            "id": "transfers",
+            "heading": "Transfers outside the EEA",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "No transfers outside the EEA in this TEST fixture."
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "heading": "How long we keep it",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "As stated in the table above (TEST values)."
+              }
+            ]
+          },
+          {
+            "id": "rights",
+            "heading": "Your rights",
+            "blocks": [
+              {
+                "type": "list",
+                "items": [
+                  "Access",
+                  "Rectification",
+                  "Erasure",
+                  "Restriction",
+                  "Objection",
+                  "Data portability"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "complaints",
+            "heading": "Questions and complaints",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Contact privacy@example.test, or complain to Datatilsynet, the Norwegian Data Protection Authority (https://www.datatilsynet.no)."
+              }
+            ]
+          },
+          {
+            "id": "changes",
+            "heading": "Changes to this notice",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "We change the version number and date above for every change."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fixture-orbit-notes",
+      "scope": "product",
+      "productId": "fixture-orbit-notes",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "published",
+      "document": {
+        "version": "1.1",
+        "effectiveDate": "2026-11-01",
+        "lastUpdated": "2026-11-20",
+        "history": [
+          {
+            "version": "1.0",
+            "date": "2026-11-01",
+            "changes": "First published version (TEST)."
+          },
+          {
+            "version": "1.1",
+            "date": "2026-11-20",
+            "changes": "Clarified retention (TEST)."
+          }
+        ],
+        "controller": {
+          "tradingName": "Example Fixture Group (TEST)",
+          "legalName": "Example Fixture Group AS (TEST)",
+          "organisationNumber": "000 000 000 (TEST)",
+          "registeredAddress": "Example Street 1, 0001 Oslo, Norway (TEST)",
+          "country": "Norway",
+          "privacyContactEmail": "privacy@example.test"
+        },
+        "summary": "TEST: how Fixture Orbit Notes handles personal data.",
+        "sections": [
+          {
+            "id": "scope",
+            "heading": "What this notice covers",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "TEST fixture notice for Fixture Orbit Notes. It is test data for HCG Store's own tests, not a real policy."
+              }
+            ]
+          },
+          {
+            "id": "controller",
+            "heading": "Who is responsible",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Example Fixture Group AS (TEST), organisation number 000 000 000, Example Street 1, 0001 Oslo, Norway. Privacy questions: privacy@example.test."
+              }
+            ]
+          },
+          {
+            "id": "processing",
+            "heading": "What we process, why, and on what legal basis",
+            "blocks": [
+              {
+                "type": "table",
+                "caption": "TEST processing",
+                "columns": [
+                  "Activity",
+                  "Personal data",
+                  "Purpose",
+                  "Legal basis",
+                  "Retention"
+                ],
+                "rows": [
+                  [
+                    "Signing in",
+                    "Account ID, e-mail address",
+                    "Keeping you signed in",
+                    "Contract (GDPR art. 6(1)(b))",
+                    "30 days after sign-out (TEST)"
+                  ],
+                  [
+                    "Security",
+                    "Session reference, time",
+                    "Protecting the service",
+                    "Legitimate interests (art. 6(1)(f))",
+                    "12 months (TEST)"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "id": "providers",
+            "heading": "Service providers and recipients",
+            "blocks": [
+              {
+                "type": "list",
+                "items": [
+                  "Example Hosting (TEST): hosting, in the EEA."
+                ]
+              }
+            ]
+          },
+          {
+            "id": "transfers",
+            "heading": "Transfers outside the EEA",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "No transfers outside the EEA in this TEST fixture."
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "heading": "How long we keep it",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "As stated in the table above (TEST values)."
+              }
+            ]
+          },
+          {
+            "id": "rights",
+            "heading": "Your rights",
+            "blocks": [
+              {
+                "type": "list",
+                "items": [
+                  "Access",
+                  "Rectification",
+                  "Erasure",
+                  "Restriction",
+                  "Objection",
+                  "Data portability"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "complaints",
+            "heading": "Questions and complaints",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Contact privacy@example.test, or complain to Datatilsynet, the Norwegian Data Protection Authority (https://www.datatilsynet.no)."
+              }
+            ]
+          },
+          {
+            "id": "changes",
+            "heading": "Changes to this notice",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "We change the version number and date above for every change."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fixture-signal-desk",
+      "scope": "product",
+      "productId": "fixture-signal-desk",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "The privacy notice for Fixture Signal Desk is being finalised and is not published yet. It will be published at this address."
+    },
+    {
+      "id": "fixture-nebula-pad",
+      "scope": "product",
+      "productId": "fixture-nebula-pad",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "The privacy notice for Fixture Nebula Pad is being finalised and is not published yet. It will be published at this address."
+    },
+    {
+      "id": "fixture-pocket-relay",
+      "scope": "product",
+      "productId": "fixture-pocket-relay",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "The privacy notice for Fixture Pocket Relay is being finalised and is not published yet. It will be published at this address."
+    },
+    {
+      "id": "fixture-quasar-shell",
+      "scope": "product",
+      "productId": "fixture-quasar-shell",
+      "publisher": {
+        "kind": "third-party",
+        "name": "Quasar Labs (TEST publisher)",
+        "policyUrl": "https://quasar.example/privacy"
+      },
+      "status": "publisher-policy"
+    }
+  ]
+}

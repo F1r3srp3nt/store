@@ -431,3 +431,38 @@
 
 /* Library: receipts */
 .receipt__body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: min(320px, 80vw); }
+
+/* ---------- Privacy notices (/privacy, /privacy/<slug>) ---------- */
+.privacy .breadcrumb { margin-bottom: 18px; }
+.privacy-body h2 { scroll-margin-top: calc(var(--header-h) + 16px); }
+.privacy-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.privacy-meta dt { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.privacy-meta dd { margin: 2px 0 0; color: var(--text); }
+.privacy-table-wrap { max-width: 100%; overflow-x: auto; }
+.privacy-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.privacy-table caption { text-align: left; font-weight: 600; padding-bottom: 8px; color: var(--text); }
+.privacy-table th,
+.privacy-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--text-muted); overflow-wrap: anywhere; }
+.privacy-table th { color: var(--text); font-weight: 600; }
+.privacy-apps { margin-top: 44px; display: grid; gap: 12px; }
+.privacy-apps__list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 24px; }
+.privacy-pending { margin-bottom: 8px; }
+.privacy-store-note { margin-top: 32px; color: var(--text-muted); }
+.site-footer__bar-legal a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.site-footer__bar-legal a:hover { color: var(--cyan); }
+/* Phones: each table row becomes a labelled card, so nothing is cut off or needs sideways scrolling. */
+@media (max-width: 720px) {
+  .privacy-table--stack thead,
+  .privacy-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .privacy-table tr { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .privacy-table td { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; border: 0; }
+  .privacy-table td::before { content: attr(data-label); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); }
+}

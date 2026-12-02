@@ -9,6 +9,7 @@ import { z } from "zod";
 import { validateCatalogue, type Catalogue } from "../../src/domain/catalogue";
 import type { Edition, Product, Release } from "../../src/domain/schema";
 import { validateJailbreakPackages, type JailbreakPackage } from "../../src/domain/jailbreak-packages";
+import { privacyMetadata, validatePrivacy, type PrivacyPolicyMetadata, type PrivacyRegistry } from "../../src/domain/privacy";
 
 const kebab = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const centralId = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,79}$/);
@@ -88,6 +89,8 @@ export interface Registry {
    * reviewed package ↔ product ↔ entitlement policy ↔ approved build association every channel must agree with.
    */
   jailbreakPackages?: JailbreakPackage[];
+  /** Privacy-notice registry (catalogue/privacy.json): every notice's status and stable URL; text of published ones. */
+  privacy?: PrivacyRegistry;
 }
 
 export interface PublishedSource {
@@ -144,7 +147,19 @@ export function loadRegistry(opts: { catalogueDir: string; offersFile: string; a
     if (!jp.ok) throw new RegistryError(jp.errors);
     reg.jailbreakPackages = jp.packages;
   }
+  const pvFile = join(opts.catalogueDir, "privacy.json");
+  if (existsSync(pvFile)) {
+    const pv = validatePrivacy(readJson(pvFile), result.catalogue.products);
+    if (!pv.ok) throw new RegistryError(pv.errors);
+    reg.privacy = pv.registry;
+  }
   return reg;
+}
+
+/** Public privacy-policy metadata of a product (null when the catalogue has no privacy registry). */
+export function productPrivacy(registry: Registry, productId: string, origin: string): PrivacyPolicyMetadata | null {
+  const e = registry.privacy?.notices.find((n) => n.scope === "product" && n.productId === productId);
+  return e ? privacyMetadata(e, origin) : null;
 }
 
 export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: ProtectedArtifact[], testMode: boolean): Registry {

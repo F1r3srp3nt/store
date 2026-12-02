@@ -1,3 +1,4 @@
+import { useStoreHealth } from "../account/useStoreHealth";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { runtimeConfig } from "../config/runtime";
@@ -136,6 +137,7 @@ function Shell() {
   }, [menuOpen]);
 
   const { deployment } = runtimeConfig;
+  const health = useStoreHealth();
 
   return (
     <>
@@ -146,6 +148,12 @@ function Shell() {
       {pagePreviewProduct() && (
         <div className="fixture-banner preview-banner" role="note" data-testid="page-preview-banner">
           <strong>Draft preview.</strong> This is the unpublished product page draft. Visitors still see the published page.
+        </div>
+      )}
+      {health.status === "ready" && health.health.hcgEnvironment === "staging" && (
+        <div className="fixture-banner staging-banner" role="note" data-testid="staging-banner">
+          <strong>STAGING (synthetic accounts).</strong> This test Store signs in with HCG&apos;s staging backend ({health.health.hcgConnectIssuer}). Not the
+          real HCG Store: nothing here is published or sold.
         </div>
       )}
       {deployment.fixtureMode && (
@@ -527,6 +535,9 @@ function SiteFooter() {
         <p>
           <img src={assetUrl("brand/hcg-mark-240.webp")} width={240} height={109} alt="" className="site-footer__mark" loading="lazy" decoding="async" />
           <span>HCG Store · Hakmi Capital Group</span>
+        </p>
+        <p className="site-footer__bar-legal">
+          <Link to="/privacy" data-testid="footer-privacy">Privacy Policy</Link>
         </p>
         <p className="site-footer__bar-note">Browsing is open to everyone. Payments are not open yet.</p>
       </div>
