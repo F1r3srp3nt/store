@@ -44,6 +44,7 @@ import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
 import { createProductPages } from "./product-pages";
 import { createAdminWorkspace } from "./admin-workspace";
+import { createPrivacyGovernance } from "./privacy-governance";
 import { SessionStore, type Session } from "./sessions";
 import { completePackageManagerLogin, LEGACY_SILEO_BASE, packageManagersOf, revokePackageManager, SILEO_BASE, sileoRoute, type SileoCtx } from "./sileo";
 import { Commerce, majorOf } from "./commerce";
@@ -78,6 +79,7 @@ export interface StoreApp {
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
   publishing: ReturnType<typeof createPublishing>;
   productPages: ReturnType<typeof createProductPages>;
+  privacy: ReturnType<typeof createPrivacyGovernance>;
   sessions: SessionStore;
   ledger: PaymentLedger;
   commerce: Commerce;
@@ -818,6 +820,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   const productPages = createProductPages({ cfg, db, registry, now, kit: publishing.admin });
   // The administration workspace's read-only sections (overview, activity, media, system status): administrators only.
   const adminWorkspace = createAdminWorkspace({ cfg, db, registry, now, kit: publishing.admin, staticRoot: staticRoot || null });
+  // Privacy Centre governance: declarations and their human review, the release privacy gate, privacy requests.
+  const privacy = createPrivacyGovernance({ cfg, db, registry, now, kit: publishing.admin });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
@@ -831,6 +835,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     const p = url.pathname;
     const m = req.method ?? "GET";
     let match: RegExpExecArray | null;
+
+    if ((p.startsWith("/api/v1/privacy/") || p.startsWith("/api/public/v1/privacy/declarations") || p === "/api/public/v1/privacy/requests/config" || /^\/api\/v1\/publishing\/releases\/rel-[a-f0-9]{16}\/privacy(?:-manifest)?$/.test(p)) && (await privacy.route(req, res, url))) return;
 
     if (p === "/api/v1/health" && m === "GET") {
       return json(res, 200, {
@@ -1056,7 +1062,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     }
   }
 
-  return { handle, sessions, ledger, commerce, deps, publishing, productPages };
+  return { handle, sessions, ledger, commerce, deps, publishing, productPages, privacy };
 }
 
 export function listen(app: StoreApp, port: number, host: string) {

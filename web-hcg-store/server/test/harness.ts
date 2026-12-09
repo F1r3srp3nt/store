@@ -75,7 +75,7 @@ export class Client {
     if (init.sameOrigin !== false && init.method && init.method !== "GET") headers.set("origin", this.origin);
     // Like the Store's own pages: management changes carry the session's CSRF token (from /api/v1/publishing/me).
     const p = path.startsWith("http") ? new URL(path).pathname : path;
-    if (init.sameOrigin !== false && init.method && init.method !== "GET" && p.startsWith("/api/v1/publishing") && this.cookies.size && !headers.has("x-hcg-csrf") && (init as { csrf?: boolean }).csrf !== false) {
+    if (init.sameOrigin !== false && init.method && init.method !== "GET" && (p.startsWith("/api/v1/publishing") || p.startsWith("/api/v1/privacy")) && this.cookies.size && !headers.has("x-hcg-csrf") && (init as { csrf?: boolean }).csrf !== false) {
       if (this.csrf === undefined || this.csrfFor !== this.cookieHeader()) {
         const me = await fetch(this.origin + "/api/v1/publishing/me", { headers: { cookie: this.cookieHeader() } });
         this.csrf = me.ok ? ((await me.json()) as { csrfToken?: string }).csrfToken ?? "" : "";
@@ -151,6 +151,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     HCG_STORE_SILEO_PUBLIC_APPROVED: "founder-approved",
     // HCG Store administration (the browser Control Center) needs its own central grant; tests grant it explicitly.
     HCG_STORE_ADMIN_CENTRAL_ID: "store.admin",
+    // The release privacy gate (privacy-governance.ts) reports instead of blocking in tests written before it existed:
+    // they exercise approval and publication of fixture products that have no privacy declaration. The gate itself is
+    // tested with HCG_STORE_PRIVACY_GATE=enforce in privacy-governance.test.ts.
+    HCG_STORE_PRIVACY_GATE: "report",
     ...opts.env,
   });
   const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: true });

@@ -54,10 +54,35 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       const link = page.getByTestId("product-privacy-link").first();
       await expect(link).toBeVisible();
       await link.click();
-      await expect(page).toHaveURL(/\/privacy\/fixture-orbit-notes$/);
+      await expect(page).toHaveURL(/\/privacy\/products\/fixture-orbit-notes$/);
       await expect(page.getByRole("heading", { level: 1, name: "Fixture Orbit Notes Privacy Policy" })).toBeVisible();
       await page.getByTestId("footer-privacy").click();
       await expect(page).toHaveURL(/\/privacy$/);
+    });
+
+    test("Privacy Centre: the legacy address redirects, every page is public, and Norwegian works", async ({ page }) => {
+      const errors = collectErrors(page);
+      await page.goto(FIXTURE + "/privacy/fixture-orbit-notes");
+      await expect(page).toHaveURL(/\/privacy\/products\/fixture-orbit-notes$/);
+      await expect(page.getByTestId("privacy-declaration")).toBeVisible();
+      for (const [path, h1] of [["/privacy/products", "Product privacy"], ["/privacy/cookies", "Cookies and browser storage"], ["/privacy/rights", "Your privacy rights"], ["/privacy/changelog", "Changes"], ["/terms", "Terms of use"]] as const) {
+        await page.goto(FIXTURE + path);
+        await expect(page.getByRole("heading", { level: 1, name: h1 })).toBeVisible();
+        expect(await horizontalOverflow(page)).toBe(0);
+      }
+      await page.goto(FIXTURE + "/privacy/rights?lang=nb");
+      await expect(page.getByRole("heading", { level: 1, name: "Dine personvernrettigheter" })).toBeVisible();
+      await expect(page.getByTestId("privacy-request-closed")).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/rights-nb-${name}.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    });
+
+    test("the real build: HCG Mail's prepared declaration is marked as not reviewed", async ({ page }) => {
+      await page.goto(REAL + "/privacy/products/hcg-mail");
+      await expect(page.getByTestId("privacy-declaration-prepared")).toContainText("not yet reviewed or approved");
+      await expect(page.getByTestId("privacy-declaration-approved")).toHaveCount(0);
+      expect(await horizontalOverflow(page)).toBe(0);
+      await page.screenshot({ path: `${SHOTS}/real-hcg-mail-declaration-${name}.png`, fullPage: true });
     });
 
     test("the real build: every notice states that it is not published yet, without draft text", async ({ page }) => {

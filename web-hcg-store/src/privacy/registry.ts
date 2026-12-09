@@ -17,8 +17,14 @@ export function productNotice(slug: string): PrivacyEntry | null {
   return registry.notices.find((n) => n.scope === "product" && n.id === slug) ?? null;
 }
 
-/** The stable Store path of a product's privacy notice (/privacy/<slug>). */
-export const productPrivacyPath = (slug: string) => privacyPath({ scope: "product", id: slug });
+/**
+ * The Privacy Centre page of a product (/privacy/products/<slug>). The notice's stable published address,
+ * privacyPath() = /privacy/<slug>, redirects here, so links and metadata already handed out keep working.
+ */
+export const productPrivacyPath = (slug: string) => `/privacy/products/${slug}`;
+
+/** The stable published address of a product's notice (what the public API returns). */
+export const stableProductPrivacyPath = (slug: string) => privacyPath({ scope: "product", id: slug });
 
 export const STATUS_LABEL: Record<PrivacyEntry["status"], string> = {
   published: "Published",

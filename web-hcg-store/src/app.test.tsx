@@ -393,7 +393,7 @@ describe("privacy notices (shipped catalogue, signed out)", () => {
     expect(container.querySelector("[data-testid=privacy-meta]")).toBeNull();
     const apps = within(screen.getByTestId("privacy-app-list")).getAllByRole("link");
     expect(apps).toHaveLength(11); // every listed product; drafts are never listed
-    expect(apps.find((a) => a.textContent === "HCG Mail")).toHaveAttribute("href", "/privacy/hcg-mail");
+    expect(apps.find((a) => a.textContent === "HCG Mail")).toHaveAttribute("href", "/privacy/products/hcg-mail");
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex, nofollow");
   });
 
@@ -414,19 +414,67 @@ describe("privacy notices (shipped catalogue, signed out)", () => {
     }
   });
 
+  it("Privacy Centre: the legacy /privacy/<slug> address redirects; HCG Mail's prepared declaration is never shown as approved", async () => {
+    renderAt("/privacy/hcg-mail");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Mail Privacy Policy" })).toBeInTheDocument();
+    const decl = screen.getByTestId("privacy-declaration");
+    expect(within(decl).queryByTestId("privacy-declaration-approved")).toBeNull();
+    expect(within(decl).getByTestId("privacy-declaration-prepared")).toHaveTextContent("Prepared, not reviewed. This declaration has been prepared but not yet reviewed or approved");
+    expect(within(decl).getByTestId("privacy-declaration-ai")).toBeInTheDocument();
+    const topics = within(decl).getByTestId("privacy-topics").querySelectorAll("li.privacy-topic");
+    expect(topics).toHaveLength(19);
+    const children = decl.querySelector('[data-topic="children"]')!;
+    expect(children).toHaveAttribute("data-classification", "unverified");
+    expect(children).toHaveTextContent("This is not a confirmation that nothing happens.");
+    expect(decl.textContent).not.toMatch(/\/Users\//);
+    cleanup();
+    renderAt("/privacy/products");
+    const row = (await screen.findByTestId("privacy-products-table")).querySelector('tr[data-product="hcg-terminal"]')!;
+    expect(within(row as HTMLElement).getByTestId("privacy-declaration-status")).toHaveTextContent("Not declared yet");
+    expect(screen.getByTestId("privacy-products-table").textContent).not.toContain("Approved");
+  });
+
+  it("Privacy Centre: cookies, rights, changes and terms are public, honest about what is not published, and in Norwegian too", async () => {
+    server = { session: { configured: true, signedIn: false } };
+    renderAt("/privacy/cookies");
+    const table = await screen.findByTestId("privacy-cookie-table");
+    expect([...table.querySelectorAll("tbody code")].map((c) => c.textContent)).toEqual(["__Host-hcg_store_session", "hcg-store.theme", "hcg-store.effects", "hcg-store.uploads"]);
+    cleanup();
+    renderAt("/privacy/rights");
+    expect(await screen.findByRole("heading", { level: 1, name: "Your privacy rights" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("privacy-rights-list")).getAllByRole("term").map((t) => t.textContent)).toEqual(["Access", "Correction", "Deletion", "Restriction", "Objection", "Portability", "Withdraw consent"]);
+    expect(await screen.findByTestId("privacy-request-closed")).toBeInTheDocument();
+    expect(screen.queryByTestId("privacy-request-form")).toBeNull();
+    cleanup();
+    renderAt("/privacy/rights?lang=nb");
+    expect(await screen.findByRole("heading", { level: 1, name: "Dine personvernrettigheter" })).toBeInTheDocument();
+    expect(screen.getByTestId("privacy-rights")).toHaveAttribute("lang", "nb");
+    expect(within(screen.getByTestId("privacy-centre-nav")).getByRole("link", { name: "Informasjonskapsler" })).toHaveAttribute("href", "/privacy/cookies?lang=nb");
+    cleanup();
+    renderAt("/privacy/changelog");
+    expect(await screen.findByTestId("privacy-changelog-empty")).toBeInTheDocument();
+    cleanup();
+    const { container } = renderAt("/terms");
+    expect(await screen.findByTestId("terms-not-published")).toHaveTextContent("not published on this site yet");
+    const footer = within(container.querySelector(".site-footer")!);
+    expect(footer.getByTestId("footer-cookies")).toHaveAttribute("href", "/privacy/cookies");
+    expect(footer.getByTestId("footer-privacy-rights")).toHaveAttribute("href", "/privacy/rights");
+    expect(footer.getByTestId("footer-terms")).toHaveAttribute("href", "/terms");
+  });
+
   it("every product listing and the footer link to the privacy policy", async () => {
     const { container } = renderAt("/apps/hcg-terminal");
     expect(await screen.findByRole("heading", { level: 1, name: "HCG Terminal" })).toBeInTheDocument();
     const links = screen.getAllByTestId("product-privacy-link");
     expect(links.length).toBeGreaterThanOrEqual(2); // header and Documentation and support
-    for (const a of links) expect(a).toHaveAttribute("href", "/privacy/hcg-terminal");
+    for (const a of links) expect(a).toHaveAttribute("href", "/privacy/products/hcg-terminal");
     expect(within(container.querySelector(".site-footer")!).getByTestId("footer-privacy")).toHaveAttribute("href", "/privacy");
     cleanup();
     renderAt("/apps");
     await screen.findByRole("heading", { level: 1 });
     const cardLinks = [...document.querySelectorAll<HTMLAnchorElement>(".product-card__privacy")].map((a) => a.getAttribute("href"));
     expect(cardLinks.length).toBeGreaterThan(0);
-    expect(cardLinks.every((h) => /^\/privacy\/[a-z0-9-]+$/.test(h ?? ""))).toBe(true);
+    expect(cardLinks.every((h) => /^\/privacy\/products\/[a-z0-9-]+$/.test(h ?? ""))).toBe(true);
   });
 });
 
@@ -891,7 +939,7 @@ describe("Launch page (published product with landing content)", () => {
     expect(downloads[0]).toHaveTextContent("Download for Windows");
     expect(downloads[0]).toHaveTextContent("Windows x64 · EXE · 114 MB");
     expect(container.querySelector(".launch-hero__facts")).toHaveTextContent(/1\.0\.0-beta\.1.*Free.*Windows x64.*114 MB.*None required/);
-    expect(within(container.querySelector(".launch-hero__facts") as HTMLElement).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy/hcg-mail");
+    expect(within(container.querySelector(".launch-hero__facts") as HTMLElement).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy/products/hcg-mail");
     // The unsigned warning is next to the download, not hidden.
     expect(screen.getAllByText("Not code-signed.").length).toBeGreaterThan(0);
     // macOS is announced, never offered; nothing links to GitHub or another file host.

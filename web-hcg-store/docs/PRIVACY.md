@@ -6,10 +6,47 @@ phones and desktops. The URLs are stable and do not change when HCG's main websi
 | Notice | URL |
 | --- | --- |
 | HCG Store (the website, the Store server, sign-in, My Library, downloads, Control Center, the Sileo/Zebra service) | `https://store.hakmicapitalgroup.com/privacy` |
-| Each product | `https://store.hakmicapitalgroup.com/privacy/<product slug>`, e.g. `/privacy/hcg-mail` |
+| Each product | `https://store.hakmicapitalgroup.com/privacy/<product slug>`, e.g. `/privacy/hcg-mail` (stable address; it redirects to the product's Privacy Centre page) |
 
-Every product page links to its notice: in the header, in *Documentation and support*, in the launch page's facts, and
-on product cards. The site footer links to `/privacy`.
+Every product page links to its Privacy Centre page: in the header, in *Documentation and support*, in the launch
+page's facts, and on product cards. The site footer links to the privacy policy, product privacy, cookies, privacy
+rights and terms.
+
+## Privacy Centre
+
+Public pages, no sign-in, English and Norwegian (`?lang=nb`; nothing is stored on the visitor's device). The pages use
+the HCG mark and the Store's visual identity.
+
+| Page | Shows |
+| --- | --- |
+| `/privacy` | Overview and HCG Store's own notice (or its status) |
+| `/privacy/products` | Every listed product: notice status and declaration status |
+| `/privacy/products/<slug>` | The product's notice and its privacy declaration (`catalogue/privacy-declarations.json`) |
+| `/privacy/cookies` | The one cookie and the browser-storage keys the Store uses (tested against the code that sets them) |
+| `/privacy/rights` | The rights, the one-month deadline, and the request form once requests are switched on |
+| `/privacy/changelog` | Published notice versions and approved declarations |
+| `/terms` | The status of HCG Store's terms of use (not published yet) |
+
+Rules the pages follow:
+- Nothing is shown as approved unless a person approved it in HCG Store (founder or `store.privacy.review`).
+- A production build shows approved declarations only. Development and preview builds also show prepared declarations
+  under a "Prepared, not reviewed" banner so they can be reviewed.
+- A missing or `unverified` answer is shown as such, never as "no".
+- Notices and declarations are written in English; the Norwegian pages say so rather than machine-translating them.
+- The slugs `products`, `cookies`, `rights` and `changelog` are reserved (`npm run validate:catalogue`).
+
+Declarations, the review workflow, the release privacy gate and requests: `docs/privacy/CONTRACTS.md`. Audits:
+`docs/privacy/HCG-MAIL-AUDIT.md`, `docs/privacy/STORE-AUDIT.md`. The founder's general policy draft:
+`privacy-drafts/hcg-general-policy.md` (never published while it has open questions).
+
+### Central permissions to register (proposal for the Owner)
+
+| Permission on `hcg.store` | For | Store setting |
+| --- | --- | --- |
+| `store.privacy.review` | Approving product privacy declarations (personal grant) | `HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID` |
+| `store.privacy.requests` | Handling privacy rights requests (personal grant) | `HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID` |
+
+Until they exist, only HCG's confirmed founder policy can approve declarations, and requests stay off.
 
 ## Where the text lives
 

@@ -9,7 +9,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { validateCatalogue } from "../src/domain/catalogue";
 import { validateJailbreakPackages } from "../src/domain/jailbreak-packages";
+import { createHash } from "node:crypto";
 import { validatePrivacy } from "../src/domain/privacy";
+import { validateDeclarations } from "../src/domain/privacy-declaration";
 import { resolveStorefront } from "../src/storefront/resolve";
 
 const root = resolve(import.meta.dirname, "..");
@@ -45,6 +47,16 @@ if (result.ok) {
   else {
     const pv = validatePrivacy(read("privacy.json"), result.catalogue.products);
     if (!pv.ok) errors.push(...pv.errors);
+  }
+  // Product privacy declarations (docs/privacy/CONTRACTS.md): approved entries come only from HCG Store approvals.
+  if (!existsSync(join(dir, "privacy-declarations.json"))) errors.push("privacy-declarations.json is missing (docs/privacy/CONTRACTS.md); an empty list is valid.");
+  else {
+    const pd = validateDeclarations(read("privacy-declarations.json"), result.catalogue.products, (s) => createHash("sha256").update(s).digest("hex"));
+    if (!pd.ok) errors.push(...pd.errors);
+  }
+  // /privacy/<slug> is the legacy notice address; these segments are Privacy Centre pages, so no product may use them.
+  for (const p of result.catalogue.products) {
+    if (["products", "cookies", "rights", "changelog"].includes(p.slug)) errors.push(`${p.id}: the slug "${p.slug}" is reserved by the Privacy Centre (/privacy/${p.slug}).`);
   }
 }
 

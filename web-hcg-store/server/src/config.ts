@@ -101,6 +101,13 @@ export interface StoreConfig {
    */
   repoS2s: { keyId: string; secret: Buffer } | null;
   publishing: PublishingSettings;
+  /** Privacy Centre governance (privacy-governance.ts, docs/privacy/CONTRACTS.md). */
+  privacy: {
+    /** HCG_STORE_PRIVACY_GATE: "enforce" (default) refuses approval and publication of a public release without a covering approved privacy declaration; "report" only warns. */
+    gate: "enforce" | "report";
+    /** HCG_STORE_PRIVACY_REQUESTS=enabled accepts privacy requests from signed-in people online. Off by default until the founder approves. */
+    requestsEnabled: boolean;
+  };
   /** Package-manager payment provider (sileo.ts). Its profile and availability are set in the Payment Provider Studio. */
   sileo: {
     /**
@@ -144,6 +151,13 @@ export interface PublishingSettings {
   offersCentralId: string | null;
   /** Central permission for Store administration (browser Control Center); null: nobody is an administrator. */
   adminCentralId: string | null;
+  /**
+   * HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID (proposed central ID store.privacy.review): may approve product privacy
+   * declarations (a person only, personal grant). Unset: only a person HCG confirms as Founder for HCG Store approves.
+   */
+  privacyReviewerCentralId: string | null;
+  /** HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID (proposed store.privacy.requests): handles privacy requests. Unset: nobody does. */
+  privacyRequestsCentralId: string | null;
   maxUploadBytes: number;
   uploadUrlTtlSeconds: number;
   chunkBytes: number;
@@ -425,6 +439,17 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (offersCentralId && (!centralPermission.test(offersCentralId) || [publisherCentralId, approverCentralId, publicationCentralId].includes(offersCentralId))) {
     problems.push("HCG_STORE_OFFERS_CENTRAL_ID must be its own central permission, different from the three release permissions.");
   }
+  const privacyReviewerCentralId = env.HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID?.trim() || null;
+  const privacyRequestsCentralId = env.HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID?.trim() || null;
+  for (const [name, v] of [["HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID", privacyReviewerCentralId], ["HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID", privacyRequestsCentralId]] as const) {
+    if (v && (!centralPermission.test(v) || [publisherCentralId, approverCentralId, publicationCentralId, offersCentralId, adminCentralId].includes(v))) problems.push(`${name} must be its own central permission, different from the publishing, approval, publication, offers and administration permissions.`);
+  }
+  if (privacyReviewerCentralId && privacyReviewerCentralId === privacyRequestsCentralId) problems.push("HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID and HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID must differ.");
+  const privacyGate = (env.HCG_STORE_PRIVACY_GATE ?? "enforce").trim();
+  if (privacyGate !== "enforce" && privacyGate !== "report") problems.push(`HCG_STORE_PRIVACY_GATE must be "enforce" or "report".`);
+  const privacyRequests = (env.HCG_STORE_PRIVACY_REQUESTS ?? "disabled").trim();
+  if (privacyRequests !== "enabled" && privacyRequests !== "disabled") problems.push(`HCG_STORE_PRIVACY_REQUESTS must be "enabled" or "disabled".`);
+  if (privacyRequests === "enabled" && !privacyRequestsCentralId) problems.push("HCG_STORE_PRIVACY_REQUESTS=enabled needs HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID: somebody must be able to handle the requests.");
   const publicationProducts = (env.HCG_STORE_PUBLICATION_PRODUCTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (publicationProducts.some((x) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x))) problems.push("HCG_STORE_PUBLICATION_PRODUCTS must list catalogue product IDs, separated by commas.");
   // HCG_STORE_PUBLISHING_CLIENT_APPS: "<client-id>=<app>,…" names the desktop app behind an allow-listed client
@@ -536,6 +561,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
       publicationCentralId,
       offersCentralId,
       adminCentralId,
+      privacyReviewerCentralId,
+      privacyRequestsCentralId,
       maxUploadBytes: int("HCG_STORE_UPLOAD_MAX_MB", 4096, 1, 16384) * 1024 * 1024,
       uploadUrlTtlSeconds: int("HCG_STORE_UPLOAD_URL_TTL_SECONDS", 900, 60, 3600),
       chunkBytes: int("HCG_STORE_UPLOAD_CHUNK_MB", 8, 1, 64) * 1024 * 1024,
@@ -545,5 +572,6 @@ export function parseStoreConfig(env: Env): StoreConfig {
       founderWebExceptions: env.HCG_STORE_FOUNDER_WEB_EXCEPTIONS === "off" ? "off" : "central-founder",
     },
     sileo: { publicApproved: sileoPublic === "founder-approved" },
+    privacy: { gate: privacyGate === "report" ? "report" : "enforce", requestsEnabled: privacyRequests === "enabled" },
   };
 }

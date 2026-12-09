@@ -45,6 +45,7 @@
  * Nothing here publishes to external stores or TestFlight.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { releasePrivacyStatus } from "./privacy-governance";
 import { chmodSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, resolve, sep } from "node:path";
@@ -284,7 +285,7 @@ type ArtifactRow = {
 };
 
 type Provenance = { sourceCommit: string | null; buildProvider: string | null; toolchain: string | null; validationReport: { tool: string; passed: boolean; summary: string } | null };
-type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration";
+type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration" | "privacy";
 /** Why an action is refused now, in the dimension it belongs to (account, release state, files, signing, ...). */
 type Blocker = { category: BlockerCategory; message: string };
 /** The code_signing section of an HCG Executable Maker Release Passport: Maker's own measurement, kept as REPORTED. */
@@ -398,7 +399,18 @@ export function createPublishing(deps: PublishingDeps) {
   type Gate = { allowed: boolean; reasons: string[]; blockers: Blocker[]; resolution: { action: string; label: string } | null };
   const gate = (blockers: Blocker[], resolution: Gate["resolution"] = null): Gate => ({ allowed: blockers.length === 0, reasons: blockers.map((b) => b.message), blockers, resolution: blockers.length ? resolution : null });
   const tag = (category: BlockerCategory) => (messages: string[]): Blocker[] => messages.map((message) => ({ category, message }));
-  const AUTH = tag("authorization"), STATE = tag("state"), INTEGRITY = tag("integrity"), SEPARATION = tag("separation"), CONFIG = tag("configuration");
+  const AUTH = tag("authorization"), STATE = tag("state"), INTEGRITY = tag("integrity"), SEPARATION = tag("separation"), CONFIG = tag("configuration"), PRIVACY = tag("privacy");
+
+  /**
+   * Release privacy gate (privacy-governance.ts): a release for PUBLIC delivery needs an approved privacy declaration
+   * that covers it, and nothing Executable Maker reports may be missing from that declaration. With
+   * HCG_STORE_PRIVACY_GATE=report the reasons are warnings only.
+   */
+  function privacyOf(r: ReleaseRow, eligibility: string | null = null) {
+    const platforms = [...new Set(artifactsOf(r.id).filter((a) => a.status === "verified").map((a) => a.platform))];
+    const s = releasePrivacyStatus(db, cfg, eligibility ? { ...r, requested_eligibility: eligibility, approved_eligibility: eligibility } : r, platforms);
+    return { status: s, blocking: s.required && s.reviewRequired && cfg.privacy.gate === "enforce" ? s.reasons : [] };
+  }
 
   /**
    * Release Readiness Inspector: for this person and this release, what is ready, what is missing, and for each step
@@ -423,6 +435,7 @@ export function createPublishing(deps: PublishingDeps) {
     const separation = (step: string) => (sameParty && !exception && publicRequested ? [`You created or submitted this release, so ${step} for public delivery needs another person with the permission, or a founder-operated exception recorded for this exact release and these files.`] : []);
     const centralOk = productInfo(r.product_id)?.source === "catalogue" && !!productInfo(r.product_id)?.centralId;
     const pubOn = P.publicationEnabled && publicationOn(r.product_id);
+    const privacy = privacyOf(r);
 
     const submit = gate([
       ...AUTH(!may.submit ? [`HCG has not granted your account ${P.publisherCentralId} for HCG Store.`] : []),
@@ -458,6 +471,7 @@ export function createPublishing(deps: PublishingDeps) {
       ...SEPARATION(separation("approval")),
       ...(publicRequested ? signing : []),
       ...CONFIG(publicRequested && !centralOk ? ["Public release needs the product in HCG's catalogue with a confirmed central product ID."] : []),
+      ...PRIVACY(publicRequested ? privacy.blocking : []),
     ], r.status === "draft" && submit.allowed ? { action: "submit", label: "Submit for review" } : sameParty && !exception && publicRequested && founderGate.allowed ? { action: "founder-exception", label: "Record founder exception" } : null);
 
     const publish = gate([
@@ -470,6 +484,7 @@ export function createPublishing(deps: PublishingDeps) {
       ...SEPARATION(r.status === "approved" ? separation("publication") : []),
       ...(r.status === "approved" && r.approved_eligibility === "public" ? signing : []),
       ...INTEGRITY(r.status === "approved" && approvalBinding(r.id)?.matchesCurrent === false ? ["The approval covers different files than the release has now: submit and approve it again."] : []),
+      ...PRIVACY(r.status === "approved" && r.approved_eligibility === "public" ? privacy.blocking : []),
     ]);
     const review = (what: string) => gate([
       ...AUTH(!may.approve ? [`HCG has not granted your account ${P.approverCentralId} for HCG Store.`] : []),
@@ -516,6 +531,7 @@ export function createPublishing(deps: PublishingDeps) {
         independentReview: !sameParty,
       },
       steps, outstanding: next ? next.reasons : [], reviewNotes,
+      privacy: { ...privacy.status, warnings: privacy.status.required && privacy.status.reviewRequired && cfg.privacy.gate === "report" ? privacy.status.reasons : [] },
     };
   }
 
@@ -621,10 +637,11 @@ export function createPublishing(deps: PublishingDeps) {
     return STORE_CENTRAL_PRODUCT_ID;
   }
 
-  async function permitted(actor: Actor, permission: "publish" | "approve" | "publication" | "offers" | "admin", productId: string): Promise<boolean> {
+  async function permitted(actor: Actor, permission: "publish" | "approve" | "publication" | "offers" | "admin" | "privacy-review" | "privacy-requests", productId: string): Promise<boolean> {
     // A permission whose central key is not configured is never granted (offers until HCG issues it; approval and
     // publication in "uploads" mode; administration until HCG_STORE_ADMIN_CENTRAL_ID is set).
-    const feature = permission === "publish" ? P.publisherCentralId : permission === "approve" ? P.approverCentralId : permission === "publication" ? P.publicationCentralId : permission === "admin" ? P.adminCentralId : P.offersCentralId;
+    const feature = permission === "publish" ? P.publisherCentralId : permission === "approve" ? P.approverCentralId : permission === "publication" ? P.publicationCentralId : permission === "admin" ? P.adminCentralId
+      : permission === "privacy-review" ? P.privacyReviewerCentralId : permission === "privacy-requests" ? P.privacyRequestsCentralId : P.offersCentralId;
     if (!feature) return false;
     const subject: Subject = { sub: actor.sub, accessToken: actor.accessToken };
     // A central feature of the product (HCG's planned staff permissions `store.publish` and `store.release.approve`),
@@ -633,7 +650,7 @@ export function createPublishing(deps: PublishingDeps) {
     // and the answer is "not permitted".
     // Administration and Pricing and Offers count only HCG's personal operational grant: never the Founder all-products
     // policy, a licence, a purchase or app access, even if HCG answers "allowed" for one of those.
-    const r = await authority.checkFeature(subject, permissionScope(productId), feature, permission === "admin" || permission === "offers" ? { personalOnly: true } : undefined);
+    const r = await authority.checkFeature(subject, permissionScope(productId), feature, permission === "admin" || permission === "offers" || permission.startsWith("privacy-") ? { personalOnly: true } : undefined);
     if (r.status === "unavailable") throw new HttpError(503, "hcg_unavailable", "HCG could not confirm your publishing permission right now. Nothing was changed.");
     return r.status === "granted";
   }
@@ -1823,6 +1840,8 @@ export function createPublishing(deps: PublishingDeps) {
           if (productInfo(r.product_id)?.source !== "catalogue" || !productInfo(r.product_id)?.centralId) {
             throw new HttpError(409, "not_in_catalogue", "Public release needs the product in HCG's catalogue with a confirmed central product ID.");
           }
+          const privacyBlock = privacyOf(r, "public").blocking;
+          if (privacyBlock.length) throw new HttpError(409, "privacy_review_required", `Public release refused: ${privacyBlock.join(" ")} Approve it for private or internal testing, or have a person approve a privacy declaration that covers it.`);
           const signingProblems = publicSigningProblems(r.id);
           if (signingProblems.length) {
             throw new HttpError(409, "not_installable", `Public release refused: ${signingProblems.join(" ")} Approve it for private or internal testing, or ship correctly signed files. A founder exception never changes this.`);
@@ -1854,6 +1873,8 @@ export function createPublishing(deps: PublishingDeps) {
         if (r.approved_eligibility !== "public") throw new HttpError(409, "not_public", "Only a release approved for public delivery is published. Internal-testing releases are delivered to testers once approved.");
         if (r.availability !== "available") throw new HttpError(409, "not_available", `This release is ${r.availability}; it cannot be published.`);
         const publishException = separationOrException(r, actor.sub, "publish");
+        const privacyAtPublication = privacyOf(r).blocking;
+        if (privacyAtPublication.length) throw new HttpError(409, "privacy_review_required", `Publication refused: ${privacyAtPublication.join(" ")}`);
         const signingAtPublication = publicSigningProblems(r.id);
         if (signingAtPublication.length) throw new HttpError(409, "not_installable", `Publication refused: ${signingAtPublication.join(" ")}`);
         if (body.confirm !== r.version) throw new HttpError(400, "confirmation_required", `Type the version (${r.version}) to confirm.`);

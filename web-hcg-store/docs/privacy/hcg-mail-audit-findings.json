@@ -1,0 +1,854 @@
+{
+  "release": {
+    "storeApi": "https://hcg-store.fly.dev/api/public/v1/release-resolution/hcg-mail (fetched 2026-12-09T14:42Z)",
+    "releaseId": "rel-bc6c2096b73a977f",
+    "version": "1.0.0-beta.1",
+    "build": "1.0.0.0",
+    "channel": "beta",
+    "platform": "windows x64",
+    "fileName": "HCGMail.exe",
+    "kind": "portable-app",
+    "sizeBytes": 119023581,
+    "sha256": "0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf",
+    "signing": "unsigned",
+    "githubRelease": {
+      "apiChecked": false,
+      "apiNote": "gh api repos/F1r3srp3nt/HCG-Mail/releases returned HTTP 403 (GitHub API access not enabled for this session); attaching the repo with credentials was denied by the permission classifier. Release metadata (title, body, asset digest field, creation date, target_commitish) was therefore NOT read.",
+      "assetDownloadUrl": "https://github.com/F1r3srp3nt/HCG-Mail/releases/download/v1.0.0.0-beta.1-windows-x64/HCGMail.exe",
+      "downloaded": true,
+      "downloadedSizeBytes": 119023581,
+      "downloadedSha256": "0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf",
+      "matchesStore": true,
+      "conclusion": "The public GitHub release whose tag is v1.0.0.0-beta.1-windows-x64 serves an HCGMail.exe byte-identical to the file HCG Store distributes."
+    },
+    "sourceTag": "v1.0.0.0-beta.1-windows-x64",
+    "sourceTagType": "lightweight (points directly at a commit)",
+    "sourceCommit": "90726ae21d42f25cdc5ca81d97ab334d5dd5dfce",
+    "sourceCommitSubject": "Merge pull request #25: reorganize into \"HCG Mail Project\" and \"HCG Mail Distribution\" (2026-11-27)",
+    "sameCommitAlsoTagged": "v1.0.0-beta.1-macos-arm64",
+    "desktopSrcTree": "dc07a851b20f72fc8a72e4272cf40890ea053b95 (identical at 9e24860, 7ff2e88 and 90726ae; 7ff2e88 and 90726ae have identical 'HCG Mail Project/Desktop' trees)",
+    "binarySourceLink": {
+      "status": "consistent, not proven",
+      "method": [
+        "Extracted the .NET single-file bundle (header v6.0, 230 entries, bundle id yZFWkeVF9vkM) without executing it.",
+        "String-literal comparison: 873 of 941 string literals extracted from Desktop/src at 90726ae occur in the bundled HCG*.dll files (the misses are regex artefacts such as interpolation fragments). Literals introduced by every later commit that touched Desktop/src (a095331 ... 3f3f65b) are absent, apart from substrings that also exist at 90726ae; e.g. the a095331 welcome text 'You can also sign in with ' and identifiers AccountHealth, AutosaveAsync, AccountSignature, BackgroundColorLonghand, WelcomeScroller are absent, while the 90726ae welcome text ('...or sign in with a Microsoft account (Outlook.com, Hotmail, Microsoft 365) or a Google account...') is present.",
+        "Bundled package versions in HCGMail.deps.json equal Directory.Packages.props at 90726ae (unchanged in later commits, so not discriminating)."
+      ],
+      "differencesFromTaggedSource": [
+        "Version: tagged Directory.Build.props:9 says 0.1.0; the binary's assemblies say AssemblyVersion/FileVersion 1.0.0.0 and InformationalVersion 1.0.0 (deps.json: HCGMail/1.0.0). The build was given a version override; the exact build command is not recorded.",
+        "Build host: PDB paths embedded in all five HCG assemblies are an HCG Executable Maker workspace on a Mac, i.e. a local HCG Executable Maker build on macOS from a workspace copy of the repository, not CI and not scripts/publish-windows.* (those pass -p:DebugType=none). Whether that workspace copy had uncommitted changes cannot be determined.",
+        "No commit hash is embedded (Directory.Build.props:14 IncludeSourceRevisionInInformationalVersion=false); no reproducible rebuild was attempted (no .NET SDK here)."
+      ],
+      "conclusion": "Tag v1.0.0.0-beta.1-windows-x64 = commit 90726ae is confirmed (git ls-remote). The released binary's HCG code is consistent with Desktop/src at that commit and inconsistent with every later commit, but it was built locally with a version override, so a byte-level link to the commit is not established."
+    },
+    "ciWorkflowNote": ".github/workflows/release-windows.yml:9 triggers on any pushed v* tag; whether a CI run happened for this tag could not be checked (no GitHub API). Store notes say the file was attached by hand.",
+    "framework": ".NET 10.0.14 self-contained (win-x64), Avalonia 12.2.0 UI; no WebView2."
+  },
+  "questions": [
+    {
+      "id": "Q-A",
+      "question": "Does e-mail content (or any personal data) ever reach HCG infrastructure? List every outbound destination and when.",
+      "classification": "no",
+      "finding": "No code path contacts any Hakmi Capital Group host. The only network destinations are the user's own IMAP/SMTP servers, the system DNS resolvers, certificate-revocation endpoints fetched by Windows, remote-image hosts only after user consent, and (only if a user sets OAuth environment variables) Microsoft/Google sign-in and mail APIs. The HCG integration interface has no implementation. See networkDestinations.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Integrations/IHcgIntegration.cs:3-17",
+          "detail": "Extension point only; grep finds no implementation or registration anywhere in Desktop/src."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+          "detail": "Composition root: every networked service is MailKit (IMAP/SMTP), DnsClient, TCP probe, RemoteImageLoader, MSAL/Google (unconfigured)."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/ (all *.cs/*.axaml)",
+          "detail": "Searched all http(s) literals: only XAML namespaces, Microsoft Graph/Gmail/Google OAuth endpoints, six Mail Health reference links, example.com in preview data. No hakmicapitalgroup.com, fly.dev, supabase.co or other HCG host."
+        },
+        {
+          "kind": "binary",
+          "ref": "extracted bundle, all 230 files + HCGMail.exe",
+          "detail": "No occurrence (ASCII or UTF-16) of hakmicapitalgroup, fly.dev, supabase.co or hcg-store. URL hosts in HCG*.dll: graph.microsoft.com, gmail.googleapis.com, accounts.google.com, www.googleapis.com (scope URI), the six Mail Health links, example.com, 127.0.0.1/localhost."
+        }
+      ]
+    },
+    {
+      "id": "Q-B",
+      "question": "How are mail credentials and authentication tokens stored? Is OAuth reachable in the released build?",
+      "classification": "yes",
+      "finding": "Classification answers 'stored only in OS-protected storage, never in a plaintext file': yes. IMAP/SMTP passwords are Windows Credential Manager generic credentials named 'HCG Mail/account:<random id>' with CRED_PERSIST_LOCAL_MACHINE (per Windows user, this computer, not roamed; protection is Windows' own, HCG Mail adds none). accounts.json holds no password. Google refresh tokens would go to Credential Manager as 'HCG Mail/oauth:google:<sub>'; Microsoft tokens would go to a DPAPI-protected msal-token-cache.bin in the data folder, never a plaintext fallback. In the released binary the three OAuth AssemblyMetadata values are empty strings, so Microsoft and Google sign-in are not configured; the Add Microsoft/Google account buttons are still shown and open a 'not set up' dialog. OAuth becomes reachable only if the user sets the environment variables HCG_MAIL_MICROSOFT_CLIENT_ID or HCG_MAIL_GOOGLE_CLIENT_ID + HCG_MAIL_GOOGLE_CLIENT_SECRET, which are read at runtime before the build value.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Credentials/WindowsCredentialVault.cs:17-19,64-73",
+          "detail": "TargetPrefix 'HCG Mail/', CRED_TYPE_GENERIC, Persist=2 (LOCAL_MACHINE), UserName=key, Comment 'HCG Mail account password'."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Accounts/MailAccount.cs:59,66,69",
+          "detail": "Keys account:<id> and oauth:google:<sub>; id is a random GUID (line 61)."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Credentials/SessionCredentialVault.cs:37-44",
+          "detail": "Windows -> WindowsCredentialVault."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Microsoft/MsalMicrosoftAuth.cs:14,22-29,215-234",
+          "detail": "Runtime env var HCG_MAIL_MICROSOFT_CLIENT_ID overrides build metadata; token cache msal-token-cache.bin via MsalCacheHelper (DPAPI on Windows); no plaintext fallback."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Google/GoogleAuthOptions.cs:13-14,54-61",
+          "detail": "Runtime env vars HCG_MAIL_GOOGLE_CLIENT_ID / _SECRET override build metadata."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:76-90",
+          "detail": "Unconfigured -> UnconfiguredMicrosoftAuth / UnconfiguredGoogleAuth."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Services/SignInPresentation.cs:10; HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:143",
+          "detail": "Desktop offers unconfigured providers (buttons visible)."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/oauth-clients.props:29-30",
+          "detail": "Committed client IDs are empty."
+        },
+        {
+          "kind": "binary",
+          "ref": "HCGMail.dll custom-attribute blobs",
+          "detail": "AssemblyMetadata HcgMicrosoftClientId, HcgGoogleClientId, HcgGoogleClientSecret all have zero-length values (bytes '..ClientId 00 00 00')."
+        },
+        {
+          "kind": "binary",
+          "ref": "HCG.Mail.Infrastructure.dll",
+          "detail": "Contains HCG_MAIL_MICROSOFT_CLIENT_ID / HCG_MAIL_GOOGLE_CLIENT_ID env-var names and login/Google endpoints, confirming the runtime override path is compiled in."
+        }
+      ]
+    },
+    {
+      "id": "Q-C",
+      "question": "Is e-mail content cached locally (bodies, headers, attachments, search indexes, temp files, WebView2)?",
+      "classification": "no",
+      "finding": "HCG Mail's code writes no message bodies, attachments or search index to disk. The IMAP session keeps up to 6 recently opened parsed messages in memory per account; search is IMAP SEARCH on the server; drafts are appended to the server's Drafts folder. Exception: delivery-history.json persists metadata of send attempts (account address, SMTP host, Message-ID, recipient count, priority, server reply up to 300 characters, which can contain a recipient address). WebView2 is not used at all (no WebView2 package or assembly; HTML is rendered in-process by Avalonia.HtmlRenderer), so there is no WebView2 user-data folder, cookie store or image cache. Remote images, when allowed, are held in memory only. Not verified by execution: MailKit/MimeKit internal buffering and OS paging.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/AppPaths.cs:3,14-17",
+          "detail": "Data folder holds settings/accounts/delivery-history/logs only."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/ (grep File.*, FileStream, GetTempPath)",
+          "detail": "All disk writes: JsonFile (settings/accounts/history), FileLoggerProvider, attachment save, TlsDiagnosisCommand, CredentialStoreCheck. No GetTempPath use."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:35,49,519-540",
+          "detail": "In-memory LinkedList cache, MessageCacheSize = 6."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:112-121",
+          "detail": "Server-side IMAP SEARCH."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:267-272",
+          "detail": "Drafts saved to the server Drafts folder."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Services/RemoteImageLoader.cs:35-60",
+          "detail": "Images read into a MemoryStream, no disk cache."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Delivery/DeliveryRecord.cs:29-50; HCG.Mail.Email/Imap/MailKitMailSession.cs:613-623,697-702",
+          "detail": "Persisted send metadata."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/Directory.Packages.props",
+          "detail": "No WebView2 package."
+        },
+        {
+          "kind": "binary",
+          "ref": "bundle manifest",
+          "detail": "No Microsoft.Web.WebView2.* assembly; HTML renderer is Avalonia.HtmlRenderer 12.0.0."
+        }
+      ]
+    },
+    {
+      "id": "Q-D",
+      "question": "How are attachments handled (opening, saving, temp files, cleanup)?",
+      "classification": "no",
+      "finding": "Classification answers 'are attachments written anywhere other than where the user saves them': no. Received attachments are only saved, never opened by the app: to the Downloads folder (or a chosen folder / save dialog) with a sanitized unique name, streamed through '<name>.hcgpart' in the destination folder and renamed; the partial file is deleted in a finally block. Executable-type attachments require a confirmation. Saved files stay until the user deletes them (not removed with the account). The app does not add a Mark-of-the-Web (Zone.Identifier) to saved files. Outgoing attachments are read from the user's chosen files and not copied.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:641-695",
+          "detail": "Save flow, .hcgpart, finally delete, reveal in folder."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Mail/AttachmentFileNames.cs:11-60",
+          "detail": "Name sanitizing, dangerous extensions list."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/AppPaths.cs:48-53",
+          "detail": "Default Downloads folder."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Compose/OutgoingMessage.cs:51",
+          "detail": "Outgoing attachment read from FilePath."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/ (grep Zone.Identifier/MarkOfTheWeb)",
+          "detail": "No match."
+        }
+      ]
+    },
+    {
+      "id": "Q-E",
+      "question": "Do logs contain personal information (what, redaction, location, retention)?",
+      "classification": "yes",
+      "finding": "Daily file %LOCALAPPDATA%\\HCG\\HCG Mail\\logs\\hcg-mail-YYYYMMDD.log at Information level and above. HCG's own messages contain random account IDs, IMAP host:port, recipient counts, error kinds and exception type names; errors include the full exception text and stack trace. Every line passes a regex redactor (e-mail local parts -> ***@domain, Bearer/JWT/SASL payloads, password/token key-value pairs), but host names, e-mail domains, server reply text and any file paths in exception messages are not redacted. Retention: on each start, files whose last write is older than 7 days are deleted; nothing is deleted while the app is not started. Logs are never transmitted.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/FileLoggerProvider.cs:14,23,35-47,64-77",
+          "detail": "RetainDays=7, cleanup only in constructor, full exception appended then redacted."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/LogRedactor.cs:106-133",
+          "detail": "Redaction rules."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:36-51",
+          "detail": "Minimum Information; Debug provider + file provider."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:218,416",
+          "detail": "Logs account id, recipient count, IMAP host:port."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/App.axaml.cs:65-84",
+          "detail": "Unhandled exceptions logged."
+        }
+      ]
+    },
+    {
+      "id": "Q-F",
+      "question": "Are crash reports transmitted anywhere?",
+      "classification": "no",
+      "finding": "The app has no crash-reporting SDK or upload code; unhandled exceptions are written to the local log only. OS behaviour, not the app's: if the process terminates on an unhandled exception, Windows Error Reporting may collect and send a report to Microsoft according to the computer's WER/diagnostic-data settings.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/App.axaml.cs:65-84",
+          "detail": "Handlers only log/notify."
+        },
+        {
+          "kind": "binary",
+          "ref": "bundle manifest + strings",
+          "detail": "No Sentry, AppCenter, ApplicationInsights, Bugsnag, Raygun assemblies or strings ('Sentry' only as 'AsyncConstructionSentry' in System.Private.Xml.Linq)."
+        }
+      ]
+    },
+    {
+      "id": "Q-G",
+      "question": "Do analytics or telemetry exist?",
+      "classification": "no",
+      "finding": "No analytics/telemetry code or SDK in source or binary; Settings > About states 'No telemetry'. Library note: MSAL (bundled, unconfigured by default) contains OpenTelemetry metric instrumentation with no exporter in the app, and when used sends its standard x-client-* / x-client-current-telemetry headers to login.microsoftonline.com; reachable only if the user sets the Microsoft client-ID environment variable.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/Views/SettingsWindow.axaml:240",
+          "detail": "'No telemetry...' text."
+        },
+        {
+          "kind": "binary",
+          "ref": "bundle manifest + strings",
+          "detail": "No Segment, Mixpanel, Firebase, AppCenter, ApplicationInsights, OpenTelemetry exporter (OtlpExporter) assemblies; 'OpenTelemetry' strings only inside Microsoft.Identity.Client.dll."
+        }
+      ]
+    },
+    {
+      "id": "Q-H",
+      "question": "Does the app contact HCG update servers or any update endpoint?",
+      "classification": "no",
+      "finding": "No update check exists; the release notes say a new version is a new download. No updater framework (Squirrel, Velopack, NetSparkle) is bundled.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/ (all URL literals)",
+          "detail": "No update URL."
+        },
+        {
+          "kind": "binary",
+          "ref": "bundle manifest + strings",
+          "detail": "No Squirrel/Velopack/NetSparkle; no HCG host."
+        },
+        {
+          "kind": "store-api",
+          "ref": "release-resolution knownLimitations",
+          "detail": "'Updates are not automatic: a new version is a new download.'"
+        }
+      ]
+    },
+    {
+      "id": "Q-I",
+      "question": "Which third-party dependencies process personal information?",
+      "classification": "yes",
+      "finding": "MailKit/MimeKit (protocols, credentials, messages), BouncyCastle (DKIM verification of a received message in Mail Health), HtmlSanitizer + AngleSharp (message HTML), Avalonia.HtmlRenderer and the Avalonia/Skia/HarfBuzz UI stack (rendering), DnsClient (DNS names of the user's domain), Microsoft.Extensions.Logging (log content), and MSAL (only if Microsoft sign-in is enabled by environment variable). All run locally; none sends data to its vendor except MSAL to Microsoft when used. Avalonia.HtmlRenderer 12.0.0 contains oEmbed code that would fetch YouTube/Twitter/Instagram/Reddit/Bluesky/Threads/TikTok endpoints for <iframe> elements; HCG Mail's sanitizer drops iframes before rendering, so this is not reachable from message HTML (source + unit tests; not executed). See dependencies.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/Directory.Packages.props",
+          "detail": "Pinned versions."
+        },
+        {
+          "kind": "binary",
+          "ref": "extracted/HCGMail.deps.json",
+          "detail": "Resolved package list and versions."
+        },
+        {
+          "kind": "binary",
+          "ref": "Avalonia.HtmlRenderer.dll strings",
+          "detail": "https://www.youtube.com/oembed?url={0}..., https://api.instagram.com/oembed..., bsky.app, tiktok, CssBoxFrame.DiscoverOEmbedEndpointAsync."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Html/MailHtmlSanitizer.cs:19-42",
+          "detail": "Allow-list has no iframe; iframe/frame/object/embed dropped with content."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/ReceivedMessageAnalyzer.cs:5,255",
+          "detail": "BouncyCastle/MimeKit DkimVerifier."
+        }
+      ]
+    },
+    {
+      "id": "Q-J",
+      "question": "Does removing an e-mail account delete all local data for it?",
+      "classification": "no",
+      "finding": "After confirmation, removal rewrites accounts.json without the account, clears that account's entries in delivery-history.json, deletes its Credential Manager password (or, if configured, its Google token / MSAL cache entry); a failed credential deletion is queued in settings.json PendingCredentialDeletions and retried at each start. Nothing is deleted on the mail server. Remaining: log lines mentioning the account ID and server host (until the 7-day cleanup at a later start), settings.json LastAccountId (may keep the removed ID until another account is selected) and pending-deletion key names, any *.corrupt-* backup files, and saved attachments.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:875-981",
+          "detail": "RemoveAccountAsync steps 1-4."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:1020-1037",
+          "detail": "Retry of pending credential deletions."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:45,51",
+          "detail": "LastAccountId, PendingCredentialDeletions."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:315",
+          "detail": "LastAccountId set on selection; no code clears it on removal (grep)."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonFile.cs:24-28",
+          "detail": "Corrupt files moved to *.corrupt-<timestamp> and never deleted."
+        }
+      ]
+    },
+    {
+      "id": "Q-J2",
+      "question": "Is there an installer/uninstaller for this release?",
+      "classification": "no",
+      "finding": "The released file is the self-contained application itself (HCG Store kind 'portable-app'); it contains no Inno Setup or other installer, and nothing is registered with Windows' Apps & features. 'Uninstalling' means deleting HCGMail.exe; the data folder, logs, Credential Manager entries, saved attachments and the .NET extraction folder remain until the user deletes them. The repository's packaging can also produce an Inno Setup installer, but that is not what HCG Store distributes.",
+      "evidence": [
+        {
+          "kind": "store-api",
+          "ref": "options[0]",
+          "detail": "format exe, kind portable-app."
+        },
+        {
+          "kind": "binary",
+          "ref": "HCGMail.exe",
+          "detail": "PE32+ .NET singlefilehost with bundle; no 'Inno Setup' string; overlay is the .NET bundle."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/scripts/maker/package-windows.cs.template:33,70-75",
+          "detail": "Installer only with --installer."
+        }
+      ]
+    },
+    {
+      "id": "Q-K",
+      "question": "Is there any AI processing?",
+      "classification": "no",
+      "finding": "No AI/LLM code, SDK or endpoint in source or binary.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/",
+          "detail": "grep openai|anthropic|llm|gemini|copilot|ollama: no match."
+        },
+        {
+          "kind": "binary",
+          "ref": "all bundled files",
+          "detail": "no openai/anthropic strings."
+        }
+      ]
+    },
+    {
+      "id": "Q-L",
+      "question": "Is there advertising or tracking by the app?",
+      "classification": "no",
+      "finding": "No ad or tracking SDK. Sender tracking is limited: remote images blocked by default and remote stylesheets/fonts/CSS backgrounds always blocked; once the user loads images (or turns on 'load automatically'), tracking pixels are fetched like any image.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:35-39",
+          "detail": "LoadRemoteImagesAutomatically default false."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Html/MailHtmlSanitizer.cs:104-113,126-139,166-175",
+          "detail": "Remote img kept only when allowed; blocked tiny/alt-less images removed."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Views/MessageBodyView.axaml.cs:56-61",
+          "detail": "External stylesheets never fetched."
+        }
+      ]
+    },
+    {
+      "id": "Q-M",
+      "question": "Which permissions does the app request?",
+      "classification": "no",
+      "finding": "Classification answers 'does it request elevated or special permissions': no. The manifest has no requestedExecutionLevel (runs as the invoking user); Win32 apps have no capability prompts. It uses network, the per-user profile folder, Credential Manager, the default browser (links), Explorer (reveal saved file) and the clipboard (Mail Health 'copy report'). No camera, microphone, location or contacts access.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/app.manifest",
+          "detail": "No requestedExecutionLevel."
+        },
+        {
+          "kind": "binary",
+          "ref": "HCGMail.exe .rsrc manifest",
+          "detail": "Same manifest, no requestedExecutionLevel."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/Services/LinkOpener.cs:8-20",
+          "detail": "Browser/Explorer launch."
+        },
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/Views/MailHealthWindow.axaml.cs:14-16",
+          "detail": "Clipboard on click."
+        }
+      ]
+    },
+    {
+      "id": "Q-N",
+      "question": "Is there any age gating or children-specific handling?",
+      "classification": "no",
+      "finding": "No age gate, age question or child-specific handling exists in the source.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/",
+          "detail": "grep age/children/years old: no relevant match."
+        }
+      ]
+    },
+    {
+      "id": "Q-O",
+      "question": "Does HCG make international transfers of personal data through the app?",
+      "classification": "no",
+      "finding": "HCG receives nothing from the app (Q-A), so HCG makes no transfers. Data goes to the user's own mail provider and, if enabled by the user, Microsoft/Google, under their terms.",
+      "evidence": [
+        {
+          "kind": "source",
+          "ref": "HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+          "detail": "No HCG service registered."
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "MailKit",
+      "version": "4.18.2",
+      "processesPersonalData": "yes",
+      "what": "IMAP/SMTP client: user name, password (over TLS), all message data, EHLO with local IP literal."
+    },
+    {
+      "name": "MimeKit",
+      "version": "4.18.2",
+      "processesPersonalData": "yes",
+      "what": "Parses received and builds outgoing MIME messages; Message-ID uses the account's domain; DKIM verification in Mail Health."
+    },
+    {
+      "name": "BouncyCastle.Cryptography",
+      "version": "2.7.0",
+      "processesPersonalData": "yes",
+      "what": "Transitive (MimeKit); crypto for DKIM verification of a received message analysed in Mail Health."
+    },
+    {
+      "name": "HtmlSanitizer",
+      "version": "9.2.1039",
+      "processesPersonalData": "yes",
+      "what": "Sanitizes message HTML in memory."
+    },
+    {
+      "name": "AngleSharp / AngleSharp.Css",
+      "version": "1.7.2 / 1.0.2",
+      "processesPersonalData": "yes",
+      "what": "Transitive (HtmlSanitizer); parses message HTML/CSS in memory."
+    },
+    {
+      "name": "Avalonia.HtmlRenderer",
+      "version": "12.0.0",
+      "processesPersonalData": "yes",
+      "what": "Renders sanitized message HTML; image and stylesheet loads are intercepted by the app. Contains oEmbed fetch code for iframes (not reachable: iframes are stripped)."
+    },
+    {
+      "name": "Avalonia, .Desktop, .Themes.Fluent, .Fonts.Inter, .Skia (+ Win32, X11, Native, FreeDesktop transitive)",
+      "version": "12.2.0",
+      "processesPersonalData": "yes",
+      "what": "UI framework displaying mail data in memory; no network use found."
+    },
+    {
+      "name": "SkiaSharp / HarfBuzzSharp",
+      "version": "3.119.4 / 8.3.1.3",
+      "processesPersonalData": "yes",
+      "what": "Native rendering of displayed text/images (in memory); native DLLs extracted to the .NET bundle extraction folder."
+    },
+    {
+      "name": "DnsClient",
+      "version": "1.8.0",
+      "processesPersonalData": "yes",
+      "what": "Mail Health DNS queries (TXT/MX/A/AAAA/PTR) for the account's domain and servers, sent to the system's configured DNS servers."
+    },
+    {
+      "name": "Microsoft.Identity.Client (+ .Extensions.Msal, Microsoft.IdentityModel.Abstractions 8.14.0)",
+      "version": "4.91.1",
+      "processesPersonalData": "yes",
+      "what": "Microsoft sign-in tokens and account identity; only active if HCG_MAIL_MICROSOFT_CLIENT_ID is set (not configured in the release)."
+    },
+    {
+      "name": "Microsoft.Extensions.Logging (+ .Abstractions, .Debug)",
+      "version": "10.0.14",
+      "processesPersonalData": "yes",
+      "what": "Carries log messages (account IDs, hosts, redacted exception text) to the file and debug providers."
+    },
+    {
+      "name": "Microsoft.Extensions.DependencyInjection / Options / Primitives",
+      "version": "10.0.14",
+      "processesPersonalData": "no",
+      "what": "Composition only."
+    },
+    {
+      "name": "CommunityToolkit.Mvvm",
+      "version": "8.4.2",
+      "processesPersonalData": "no",
+      "what": "MVVM helpers."
+    },
+    {
+      "name": "Tmds.DBus.Protocol",
+      "version": "0.94.1",
+      "processesPersonalData": "no",
+      "what": "Linux D-Bus (Avalonia.FreeDesktop); not used on Windows."
+    },
+    {
+      "name": "MicroCom.Runtime",
+      "version": "0.11.7",
+      "processesPersonalData": "no",
+      "what": "COM interop helper for Avalonia."
+    },
+    {
+      "name": "Avalonia.Angle.Windows.Natives",
+      "version": "2.1.27548.20260419",
+      "processesPersonalData": "no",
+      "what": "GPU backend (av_libglesv2.dll)."
+    },
+    {
+      "name": ".NET runtime (Microsoft.NETCore.App, self-contained)",
+      "version": "10.0.14",
+      "processesPersonalData": "yes",
+      "what": "Hosts everything; SocketsHttpHandler for remote images; Windows TLS/revocation via SChannel/CryptoAPI."
+    }
+  ],
+  "storageLocations": [
+    {
+      "location": "%LOCALAPPDATA%\\HCG\\HCG Mail\\ (or the folder in env var HCG_MAIL_DATA_DIR)",
+      "written": "always (first start)",
+      "contents": "Data folder",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/AppPaths.cs:6,23-30"
+    },
+    {
+      "location": "...\\accounts.json",
+      "written": "account add/edit/remove",
+      "contents": "Id, display name, e-mail address, user name, IMAP/SMTP host/port/security, preset, provider, Microsoft/Google account id. No password.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonAccountStore.cs:41-60"
+    },
+    {
+      "location": "...\\settings.json",
+      "written": "settings change",
+      "contents": "Theme, download folder, ask-where-to-save, connect on startup, mark read, save sent copy, confirm links, view mode, load remote images, refresh interval, LastAccountId, PendingCredentialDeletions (key names).",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:14-51"
+    },
+    {
+      "location": "...\\delivery-history.json",
+      "written": "each SMTP send attempt",
+      "contents": "Last 300 send attempts across all accounts (any state): time, account id+address, SMTP host:port, state, Message-ID, recipient count, priority, SMTP code, server reply (<=300 chars), error text.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonDeliveryLog.cs:13-35"
+    },
+    {
+      "location": "...\\logs\\hcg-mail-YYYYMMDD.log",
+      "written": "continuously",
+      "contents": "Redacted operational log; files >7 days old deleted at next start.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/FileLoggerProvider.cs:14-77"
+    },
+    {
+      "location": "...\\<file>.corrupt-<UTC timestamp>",
+      "written": "only when a JSON file cannot be parsed",
+      "contents": "Unreadable previous accounts/settings/history file; never deleted by the app.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonFile.cs:24-28"
+    },
+    {
+      "location": "...\\.<file>.<guid>.tmp",
+      "written": "during each JSON save",
+      "contents": "Transient; moved over the target or deleted.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonFile.cs:41-57"
+    },
+    {
+      "location": "...\\msal-token-cache.bin",
+      "written": "only if Microsoft sign-in enabled via env var",
+      "contents": "DPAPI-protected MSAL token cache.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Microsoft/MsalMicrosoftAuth.cs:215-234"
+    },
+    {
+      "location": "...\\credential-store-check.txt",
+      "written": "only with --check-credential-store",
+      "contents": "Self-test report incl. OS description.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.App/CredentialStoreCheck.cs:54"
+    },
+    {
+      "location": "...\\tls-diagnosis-<host>-<port>.txt",
+      "written": "only with --diagnose-tls host",
+      "contents": "TLS/certificate report for that host.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.App/TlsDiagnosisCommand.cs:47-48"
+    },
+    {
+      "location": "Windows Credential Manager: 'HCG Mail/account:<id>'",
+      "written": "account add/password change",
+      "contents": "IMAP/SMTP password (same for both).",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Credentials/WindowsCredentialVault.cs:54-85"
+    },
+    {
+      "location": "Windows Credential Manager: 'HCG Mail/oauth:google:<sub>'",
+      "written": "only if Google sign-in enabled via env vars",
+      "contents": "Google refresh token.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Google/GoogleOAuth.cs:146"
+    },
+    {
+      "location": "Windows Credential Manager: 'HCG Mail/self-test:<guid>'",
+      "written": "only with --check-credential-store (deleted at end)",
+      "contents": "Dummy secret.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.App/CredentialStoreCheck.cs:26-45"
+    },
+    {
+      "location": "Downloads folder (default) or user-chosen folder",
+      "written": "when the user saves an attachment",
+      "contents": "Attachment file; transient <name>.hcgpart.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:654-694"
+    },
+    {
+      "location": "%TEMP%\\.net\\HCGMail\\<bundle id> (or DOTNET_BUNDLE_EXTRACT_BASE_DIR)",
+      "written": "at start (by the .NET single-file host, not app code)",
+      "contents": "Extracted native libraries libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll; no personal data. Location per .NET single-file documentation; not verified by execution.",
+      "evidence": "binary: bundle entries of type NativeBinary; HCGMail.exe strings DOTNET_BUNDLE_EXTRACT_BASE_DIR; publish built with IncludeNativeLibrariesForSelfExtract (scripts/publish-windows.sh:13 for the scripted path)"
+    },
+    {
+      "location": "Registry",
+      "written": "no registry writes in HCG Mail source",
+      "contents": "None by app code (grep 'Registry': no match). Avalonia/Windows behaviour not verified.",
+      "evidence": "HCG Mail Project/Desktop/src/ (grep)"
+    },
+    {
+      "location": "WebView2 user-data folder",
+      "written": "never",
+      "contents": "WebView2 is not used.",
+      "evidence": "Directory.Packages.props; bundle manifest"
+    }
+  ],
+  "networkDestinations": [
+    {
+      "destination": "User's IMAP server (host:port from account)",
+      "when": "At start if 'Connect on startup' (default on), on refresh/automatic refresh (off by default), opening folders/messages, search, flag/move/delete, saving drafts and Sent copies, connection test.",
+      "data": "User name + password (after TLS is established), mailbox commands and message data.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:395-416; HCG.Mail.Core/Settings/AppSettings.cs:27"
+    },
+    {
+      "destination": "User's SMTP server",
+      "when": "Sending and connection test.",
+      "data": "EHLO with the local IP address literal of the connection (e.g. [192.168.1.20]), credentials, the message.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Smtp/SmtpConnector.cs:34,46-57; MailKitMailSession.cs:608-636"
+    },
+    {
+      "destination": "System-configured DNS servers",
+      "when": "Resolving mail hosts; Mail Health and connection test queries (TXT/MX/A/AAAA/PTR, DKIM keys).",
+      "data": "Names of the user's mail servers and domain.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/MailDns.cs:39-48; Diagnostics/NetworkProbes.cs:16-31"
+    },
+    {
+      "destination": "CRL/OCSP endpoints named in the mail servers' certificates",
+      "when": "TLS handshakes (CheckCertificateRevocation=true); fetched by Windows (OS behaviour).",
+      "data": "Certificate status requests; reveal the user's IP to the CA.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Email/MailClientFactory.cs:52-55"
+    },
+    {
+      "destination": "Hosts of remote images in a message",
+      "when": "Only after 'Load images' for that message, or always if the user enables 'load remote images automatically' (off by default).",
+      "data": "HTTP(S) GET with User-Agent 'HCGMail/0.1', Accept image/*, no cookies; reveals IP address and time of opening. Plain http allowed.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Services/RemoteImageLoader.cs:15-41; Views/MessageBodyView.axaml.cs:103-127"
+    },
+    {
+      "destination": "Any URL the user clicks (via the default browser)",
+      "when": "Link click in a message (confirmation by default) or Mail Health reference links (postmaster.google.com, sendersupport.olc.protection.outlook.com, check.spamhaus.org, talosintelligence.com, mxtoolbox.com).",
+      "data": "Opened by the browser, not the app.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.App/Services/LinkOpener.cs:8; HCG.Mail.Email/Deliverability/MailHealthService.cs:17-31"
+    },
+    {
+      "destination": "Host given to --diagnose-tls and its certificate's OCSP/CRL URLs",
+      "when": "Only when run from the command line with that switch.",
+      "data": "TLS handshake; HTTP GET to revocation URLs.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.App/TlsDiagnosisCommand.cs:38-40; HCG.Mail.Email/Diagnostics/TlsDiagnostics.cs:103-148"
+    },
+    {
+      "destination": "login.microsoftonline.com, graph.microsoft.com",
+      "when": "Not reachable in the release unless the user sets HCG_MAIL_MICROSOFT_CLIENT_ID.",
+      "data": "Sign-in in the system browser; tokens; mail via Graph (UA HCGMail/0.1).",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Microsoft/MsalMicrosoftAuth.cs:22-29; HCG.Mail.Email/Graph/GraphClient.cs:20,48"
+    },
+    {
+      "destination": "accounts.google.com, oauth2.googleapis.com, gmail.googleapis.com",
+      "when": "Not reachable in the release unless the user sets HCG_MAIL_GOOGLE_CLIENT_ID and HCG_MAIL_GOOGLE_CLIENT_SECRET.",
+      "data": "Sign-in in the system browser, token exchange/refresh, mail via Gmail API.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Google/GoogleAuthOptions.cs:54-72; HCG.Mail.Email/Gmail/GmailClient.cs:19,47"
+    },
+    {
+      "destination": "127.0.0.1 / localhost loopback listener",
+      "when": "Only during OAuth sign-in (not reachable by default).",
+      "data": "Local redirect.",
+      "evidence": "HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Google/LoopbackRedirectListener.cs:8,24; MsalMicrosoftAuth.cs:20"
+    },
+    {
+      "destination": "Any Hakmi Capital Group host",
+      "when": "Never.",
+      "data": "None.",
+      "evidence": "source URL search; binary string search"
+    }
+  ],
+  "draftCorrections": [
+    {
+      "draftClaim": "basedOn tag v1.0.0.0-beta.1-windows-x64 / commit 90726ae",
+      "verdict": "partly confirmed",
+      "correction": "Tag -> 90726ae confirmed, and the GitHub release asset at that tag is byte-identical to the Store file. The binary's code matches Desktop/src at 90726ae, but it reports version 1.0.0 (tagged source says 0.1.0) and was built locally with HCG Executable Maker on macOS (embedded PDB paths); say 'built from the source at tag ..., with a version override, by hand' rather than implying an exact rebuild."
+    },
+    {
+      "draftClaim": "Uninstalling HCG Mail does not remove the settings and log folder ... or the Credential Manager entries",
+      "verdict": "wrong framing",
+      "correction": "The released file is a portable .exe with no installer or uninstaller. Say: 'HCG Mail is a single program file; deleting it does not remove ...' and also list saved attachments and the .NET extraction folder %TEMP%\\.net\\HCGMail."
+    },
+    {
+      "draftClaim": "Log files: ... one file per day, deleted after 7 days / deleted automatically after 7 days",
+      "verdict": "imprecise",
+      "correction": "Logs older than 7 days (by last write) are deleted when HCG Mail next starts; if it is not started they remain."
+    },
+    {
+      "draftClaim": "Technical events and errors ... subjects, message text and recipient lists are never logged",
+      "verdict": "overstated",
+      "correction": "HCG's own log messages contain account IDs, mail-server host:port and recipient counts; errors include full exception text and stack traces, redacted only for e-mail local parts, tokens and passwords, so server replies, host names, e-mail domains and file paths can appear."
+    },
+    {
+      "draftClaim": "Sending history: The last 300 messages you sent",
+      "verdict": "imprecise",
+      "correction": "The last 300 send attempts across all accounts, including attempts that were not sent, deferred or rejected (with the error text). Clearing in Mail Health is per account."
+    },
+    {
+      "draftClaim": "encrypted connections only (TLS 1.2 or 1.3; the app never falls back to an unencrypted connection)",
+      "verdict": "correct with nuance",
+      "correction": "On Windows 10 (builds before 22000) only TLS 1.2 is offered; TLS 1.3 only on Windows 11. Encryption is enforced (SSL/TLS or STARTTLS, connection refused if not secure). Certificate revocation checking is on, which makes Windows contact the certificate authority."
+    },
+    {
+      "draftClaim": "introduces itself to your outgoing server with your computer's local network address on that connection (not its name)",
+      "verdict": "confirmed",
+      "correction": "Correct (SmtpConnector.cs:34,46-57). Message-ID uses the account's e-mail domain, not the computer name."
+    },
+    {
+      "draftClaim": "Remote images are blocked by default, and tiny tracking images are removed",
+      "verdict": "misleading",
+      "correction": "Blocked-by-default is correct and remote stylesheets/fonts/CSS backgrounds are always blocked. Tiny images are only removed while images are blocked; once the user loads images (or enables automatic loading), tracking pixels are fetched like any other image, and plain http images are allowed."
+    },
+    {
+      "draftClaim": "Recently opened messages are kept in memory only while the app runs",
+      "verdict": "confirmed",
+      "correction": "Up to 6 parsed messages per IMAP account in memory (MailKitMailSession.cs:35,49)."
+    },
+    {
+      "draftClaim": "Removing an account deletes its entry, its sending history and its stored password",
+      "verdict": "incomplete",
+      "correction": "Also say what remains: log lines with the account ID/server (until cleanup), LastAccountId/pending-deletion key names in settings.json, any *.corrupt-* backups and saved attachments. If the password deletion fails it is retried at each start."
+    },
+    {
+      "draftClaim": "Microsoft and Google sign-in are not set up in it",
+      "verdict": "confirmed with nuance",
+      "correction": "Build values are empty in the binary, but the buttons are still shown (they open a 'not set up' dialog) and sign-in can be enabled by a user who sets HCG_MAIL_MICROSOFT_CLIENT_ID or HCG_MAIL_GOOGLE_CLIENT_ID/_SECRET environment variables; Microsoft/Google would then be recipients."
+    },
+    {
+      "draftClaim": "Settings: Theme, download folder, display options and similar preferences",
+      "verdict": "incomplete",
+      "correction": "settings.json also holds the last selected account ID and credential-store key names of removed accounts awaiting deletion."
+    },
+    {
+      "draftClaim": "The only parties it contacts are ... your mail servers, your DNS resolver, certificate services used by Windows, and ... image servers",
+      "verdict": "correct, incomplete",
+      "correction": "Add: links the user clicks and Mail Health reference sites are opened in the browser (by the browser); --diagnose-tls contacts the named host and its revocation URLs. No HCG host is contacted (confirmed)."
+    },
+    {
+      "draftClaim": "no crash reporting",
+      "verdict": "confirmed (app)",
+      "correction": "Add that Windows Error Reporting may send crash data to Microsoft according to Windows settings; that is OS behaviour, not HCG Mail's."
+    },
+    {
+      "draftClaim": "Passwords ... Stored by Windows for your user account on this computer and not roamed. HCG Mail adds no encryption of its own.",
+      "verdict": "confirmed",
+      "correction": "CRED_PERSIST_LOCAL_MACHINE generic credential 'HCG Mail/account:<id>'."
+    }
+  ],
+  "auditMeta": {
+    "date": "2026-12-09",
+    "method": "Static review of source at 90726ae and static inspection of the downloaded binary (never executed). No repository was modified."
+  }
+}

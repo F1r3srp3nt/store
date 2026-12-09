@@ -10,6 +10,8 @@ import { validateCatalogue, type Catalogue } from "../../src/domain/catalogue";
 import type { Edition, Product, Release } from "../../src/domain/schema";
 import { validateJailbreakPackages, type JailbreakPackage } from "../../src/domain/jailbreak-packages";
 import { privacyMetadata, validatePrivacy, type PrivacyPolicyMetadata, type PrivacyRegistry } from "../../src/domain/privacy";
+import { validateDeclarations, type DeclarationsDocument } from "../../src/domain/privacy-declaration";
+import { sha256Hex } from "./crypto";
 
 const kebab = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const centralId = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,79}$/);
@@ -91,6 +93,8 @@ export interface Registry {
   jailbreakPackages?: JailbreakPackage[];
   /** Privacy-notice registry (catalogue/privacy.json): every notice's status and stable URL; text of published ones. */
   privacy?: PrivacyRegistry;
+  /** Product privacy declarations (catalogue/privacy-declarations.json): prepared drafts and synced approvals. */
+  privacyDeclarations?: DeclarationsDocument;
 }
 
 export interface PublishedSource {
@@ -152,6 +156,12 @@ export function loadRegistry(opts: { catalogueDir: string; offersFile: string; a
     const pv = validatePrivacy(readJson(pvFile), result.catalogue.products);
     if (!pv.ok) throw new RegistryError(pv.errors);
     reg.privacy = pv.registry;
+  }
+  const pdFile = join(opts.catalogueDir, "privacy-declarations.json");
+  if (existsSync(pdFile)) {
+    const pd = validateDeclarations(readJson(pdFile), result.catalogue.products, sha256Hex);
+    if (!pd.ok) throw new RegistryError(pd.errors);
+    reg.privacyDeclarations = pd.document;
   }
   return reg;
 }

@@ -22,10 +22,15 @@ export function knownRoutes(slugs: string[]): string[] {
     "apps",
     "getting-started",
     "privacy",
+    "privacy/products",
+    "privacy/cookies",
+    "privacy/rights",
+    "privacy/changelog",
+    "terms",
     "account",
     "library",
     "checkout/return",
-    ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`, `privacy/${s}`]),
+    ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`, `privacy/${s}`, `privacy/products/${s}`]),
   ];
 }
 

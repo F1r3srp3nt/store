@@ -1,0 +1,5 @@
+{
+  "$comment": "Product privacy declarations (hcg.privacy-declaration v1, docs/privacy/CONTRACTS.md). Entries with source \"prepared\" are drafts for review. Approved entries come only from HCG Store approvals via `npm run privacy:sync`; never edit them by hand. A product without an entry has no declaration: every answer is unverified.",
+  "schemaVersion": 1,
+  "declarations": []
+}

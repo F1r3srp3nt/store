@@ -547,6 +547,86 @@ const MIGRATIONS: string[] = [
      BEGIN SELECT RAISE(ABORT, 'signing verifications are append-only'); END;
    CREATE TRIGGER artifact_signing_verifications_kept BEFORE DELETE ON artifact_signing_verifications
      BEGIN SELECT RAISE(ABORT, 'signing verifications are kept'); END;`,
+  // 17: Privacy Centre (privacy-governance.ts). Product privacy declarations and their human review; privacy manifests
+  // Executable Maker reports for releases; privacy requests (details sealed with the Store key). Events are append-only
+  // and hold no requester personal data. A declaration's content is frozen once submitted.
+  `CREATE TABLE privacy_declarations (
+     id TEXT PRIMARY KEY,
+     product_id TEXT NOT NULL,
+     declaration_version TEXT NOT NULL,
+     content TEXT NOT NULL,
+     content_sha256 TEXT NOT NULL,
+     status TEXT NOT NULL,
+     revision INTEGER NOT NULL DEFAULT 1,
+     prepared_origin TEXT NOT NULL,
+     prepared_note TEXT NOT NULL,
+     based_on TEXT,
+     created_by TEXT NOT NULL,
+     created_via TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     submitted_by TEXT,
+     submitted_at INTEGER,
+     decided_by TEXT,
+     decided_at INTEGER,
+     decided_role TEXT,
+     decided_via TEXT,
+     attestation TEXT,
+     confirmed_machine_topics TEXT,
+     decision_reason TEXT,
+     superseded_by TEXT,
+     UNIQUE (product_id, declaration_version)
+   );
+   CREATE INDEX privacy_declarations_product ON privacy_declarations (product_id, status);
+   CREATE TRIGGER privacy_declarations_frozen BEFORE UPDATE OF content, content_sha256, product_id, declaration_version ON privacy_declarations
+     WHEN OLD.status NOT IN ('draft', 'changes-requested')
+     BEGIN SELECT RAISE(ABORT, 'a submitted privacy declaration is frozen'); END;
+   CREATE TRIGGER privacy_declarations_kept BEFORE DELETE ON privacy_declarations
+     BEGIN SELECT RAISE(ABORT, 'privacy declarations are kept'); END;
+   CREATE TABLE privacy_events (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     at INTEGER NOT NULL,
+     declaration_id TEXT,
+     request_id TEXT,
+     release_id TEXT,
+     action TEXT NOT NULL,
+     actor TEXT NOT NULL,
+     via TEXT NOT NULL,
+     detail TEXT NOT NULL
+   );
+   CREATE INDEX privacy_events_declaration ON privacy_events (declaration_id, seq);
+   CREATE INDEX privacy_events_request ON privacy_events (request_id, seq);
+   CREATE TRIGGER privacy_events_append_only BEFORE UPDATE ON privacy_events
+     BEGIN SELECT RAISE(ABORT, 'privacy events are append-only'); END;
+   CREATE TRIGGER privacy_events_kept BEFORE DELETE ON privacy_events
+     BEGIN SELECT RAISE(ABORT, 'privacy events are kept'); END;
+   CREATE TABLE privacy_release_manifests (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     release_id TEXT NOT NULL,
+     received_at INTEGER NOT NULL,
+     received_by TEXT NOT NULL,
+     received_via TEXT NOT NULL,
+     manifest TEXT NOT NULL
+   );
+   CREATE INDEX privacy_release_manifests_release ON privacy_release_manifests (release_id, id);
+   CREATE TRIGGER privacy_release_manifests_append_only BEFORE UPDATE ON privacy_release_manifests
+     BEGIN SELECT RAISE(ABORT, 'privacy manifests are append-only'); END;
+   CREATE TABLE privacy_requests (
+     id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     product_id TEXT,
+     requester_sub TEXT NOT NULL,
+     identity_method TEXT NOT NULL,
+     details_sealed TEXT NOT NULL,
+     status TEXT NOT NULL,
+     received_at INTEGER NOT NULL,
+     due_at INTEGER NOT NULL,
+     extended_due_at INTEGER,
+     closed_at INTEGER,
+     revision INTEGER NOT NULL DEFAULT 1
+   );
+   CREATE INDEX privacy_requests_requester ON privacy_requests (requester_sub, received_at);
+   CREATE INDEX privacy_requests_open ON privacy_requests (status, due_at);`,
 ];
 
 /**
