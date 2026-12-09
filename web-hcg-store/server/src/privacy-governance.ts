@@ -62,9 +62,10 @@ export const PrivacyManifest = z.strictObject({
   generatedBy: z.strictObject({ tool: z.string().min(1).max(100), version: z.string().min(1).max(64), origin: z.enum(["automated", "ai-assisted"]) }),
   declarationVersion: z.string().regex(/^\d+\.\d+$/).optional(),
   detected: z.strictObject({
-    permissions: z.array(z.string().min(1).max(200)).max(200).optional(),
-    networkHosts: z.array(z.string().min(1).max(253)).max(400).optional(),
-    dependencies: z.array(z.string().min(1).max(200)).max(800).optional(),
+    // The same limits as a declaration's inventory (src/domain/privacy-declaration.ts), so anything detected can be declared.
+    permissions: z.array(z.string().min(1).max(200)).max(100).optional(),
+    networkHosts: z.array(z.string().min(1).max(253)).max(200).optional(),
+    dependencies: z.array(z.string().min(1).max(200)).max(400).optional(),
   }),
   notes: z.array(z.string().min(1).max(500)).max(40).optional(),
 });

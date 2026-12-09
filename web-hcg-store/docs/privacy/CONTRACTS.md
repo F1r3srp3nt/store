@@ -156,6 +156,19 @@ under "Approval rules".
 - `declarationVersion` is optional: the version the publisher believes covers this build.
 - `detected` holds the facts the tool actually found. A list that is absent means "not detected". It never means
   "none".
+- Limits: at most 100 permissions, 200 network hosts and 400 dependencies (the same as a declaration's inventory),
+  each entry up to 200 characters (hosts 253); at most 40 notes of up to 500 characters. Larger manifests get `400`.
+- Entries are raw identifiers exactly as the platform names them: Info.plist usage-description keys and entitlement
+  keys, MSIX capability names, host names, package names (NuGet, Debian, framework). Declarations list them the same
+  way; matching is exact.
+- Only additions require a new review. `changes.removed` is information only: a tool that can see only part of a
+  list (for example hosts) may report items as removed that are still present.
+- Executable Maker posts the manifest once, right after `releases.create`. Platforms are known only after files are
+  uploaded, so it reads `GET …/privacy` again after the upload; the status can change between the two calls. A
+  continued draft (retry, added files) only reads the status and never posts a partial manifest.
+- `If-Match` is not needed on this endpoint: the manifest is append-only, the newest one counts.
+- `404 unknown_release` means the release does not exist. A `404` with any other code (or none) means the Store does
+  not support privacy declarations yet; the client then says "privacy status unknown" and continues the upload.
 
 Release privacy status:
 
