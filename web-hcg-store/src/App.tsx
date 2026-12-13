@@ -1,3 +1,4 @@
+import { GuestCheckoutPage, PurchaseCompletePage, RecoverPurchasesPage } from "./pages/GuestPurchasePages";
 import { useMemo } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AccountProvider } from "./account/account-context";
@@ -38,6 +39,9 @@ export function AppRoutes() {
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />
         <Route path="checkout/return" element={<CheckoutReturnPage />} />
+        <Route path="buy/:productId" element={<GuestCheckoutPage />} />
+        <Route path="purchase/complete" element={<PurchaseCompletePage />} />
+        <Route path="purchases/recover" element={<RecoverPurchasesPage />} />
         {/* Product short links (catalogue showcase.social.shortPath, e.g. /lifeos); any other single segment is not found. */}
         <Route path=":short" element={<ShortLinkPage />} />
         <Route path="*" element={<NotFoundPage />} />

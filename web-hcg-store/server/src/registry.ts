@@ -337,9 +337,9 @@ export function offerWindow(o: Pick<Offer, "availableFrom" | "availableUntil">, 
 /** True only for an offer that may be sold right now: approved for sale and inside its availability window. */
 export const offerOnSale = (o: Offer, now: number = Date.now()): boolean => o.status === "approved-for-sale" && offerWindow(o, now) === "open";
 
-/** Approved, sellable offers for a product edition (inside their availability window). */
+/** Approved, sellable offers for a product edition (inside their availability window), for HCG Connect customers. */
 export function offersFor(reg: Registry, product: Product, editionId: string | null, now: number = Date.now()): Offer[] {
-  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && offerOnSale(o, now));
+  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.customerTypes.includes("connected") && offerOnSale(o, now));
 }
 
 /** Every offer that was approved for sale for this edition, whatever its window: purchase history must outlive an offer's end. */
@@ -357,7 +357,7 @@ export function publicOffers(reg: Registry, product: Product, now: number, check
     .map((o) => ({
       id: o.id, title: o.title, editionId: o.editionId, kind: o.kind, interval: o.interval, currency: o.currency, unitAmount: o.unitAmount,
       status: o.status as "announced" | "approved-for-sale", availableFrom: o.availableFrom, availableUntil: o.availableUntil,
-      window: offerWindow(o, now), purchasable: checkoutAvailable && offerOnSale(o, now),
+      window: offerWindow(o, now), purchasable: checkoutAvailable && o.customerTypes.includes("connected") && offerOnSale(o, now),
     }));
 }
 

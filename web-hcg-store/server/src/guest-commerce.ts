@@ -749,7 +749,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 <style>body{font:16px system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem}.b{border:2px dashed #b45309;padding:1rem;border-radius:.5rem}button{font:inherit;padding:.6rem 1rem;margin:.25rem .5rem .25rem 0}</style></head>
 <body><div class="b"><p><strong>TEST MODE — simulated HCG Payments.</strong> No card is asked for and no money moves.</p>
 <p>Amount: <strong>${amount}</strong> (tax included: ${(view.tax_amount / 100).toFixed(2)})</p>
-<form method="post"><button name="outcome" value="pay">Simulate successful payment</button><button name="outcome" value="fail">Simulate declined payment</button><button name="outcome" value="cancel">Cancel</button></form></div></body></html>`);
+<form method="post"><button name="outcome" value="pay">Simulate successful payment</button><button name="outcome" value="fail">Simulate declined payment</button><button name="outcome" value="cancel">Cancel</button></form></div></body></html>`,
+      // Browsers send "Origin: null" for form posts from a no-referrer page; this page must prove it is same-origin.
+      { "referrer-policy": "same-origin" });
   }
 
   // ------------------------------------------------------------ routes

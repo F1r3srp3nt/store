@@ -23,6 +23,8 @@
  *   GET  /api/v1/account/receipts/:purchaseId  a purchase receipt (the account's own)
  *   /api/v1/commerce/*, /api/v1/repo/packages  commerce administration and the HCG Repo package contract (commerce-admin.ts)
  *   /api/s2s/v1/repo/*                         HCG Repo server-to-server contract (repo-s2s.ts; HMAC; off by default)
+ *   /api/v1/orders*, /api/v1/recovery/*, /api/v1/claims*, /api/s2s/v1/payments/events, /api/public/v1/licences/*
+ *                                              guest commerce (guest-commerce.ts; test mode only, off by default)
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
 import { privacyMetadata } from "../../src/domain/privacy";
