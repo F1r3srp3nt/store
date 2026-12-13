@@ -30,6 +30,9 @@ function formatIssues(prefix: string, error: z.ZodError, doc: unknown): string[]
 }
 
 /** Validates both catalogue documents and all cross-references. Pure: safe in Node and the browser. */
+/** First path segments the storefront itself uses; a product short path cannot take one. */
+export const RESERVED_SHORT_PATHS = ["apps", "getting-started", "privacy", "terms", "account", "library", "checkout", "control", "admin", "api", "auth", "media", "assets", "test-checkout", "sileo", "repo", "releases", "release-manager", "control-center", "404", "index", "robots.txt", "sitemap.xml"];
+
 export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -58,6 +61,7 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
     products.flatMap((x) => (x.registry.centralId ? [x.registry.centralId] : [])),
     "central registry id",
   );
+  dupes(products.flatMap((x) => (x.showcase?.social.shortPath ? [x.showcase.social.shortPath] : [])), "showcase short path");
 
   for (const product of products) {
     for (const m of product.media) {
@@ -139,6 +143,20 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
       if (i.status === "available" && (!product.currentReleaseId || (other && !other.currentReleaseId))) {
         errors.push(`Product "${product.id}": the integration with "${i.with}" can be "available" only when both have an approved current release.`);
       }
+    }
+    if (product.showcase) {
+      const sc = product.showcase;
+      if (product.visibility === "draft") errors.push(`Draft product "${product.id}" cannot have a showcase.`);
+      for (const f of sc.features) {
+        if (f.status === "available" && !product.currentReleaseId)
+          errors.push(`Product "${product.id}" showcase feature "${f.id}" can be "available" only when the product has an approved current release.`);
+        if (f.media && f.media.kind !== "screenshot") errors.push(`Product "${product.id}" showcase feature "${f.id}": only genuine screenshots are shown with a feature.`);
+      }
+      dupes(sc.features.map((f) => f.id), `showcase feature id in "${product.id}"`);
+      if (sc.mascot && !sc.features.some((f) => f.id === sc.mascot!.featureId))
+        errors.push(`Product "${product.id}" showcase mascot points to unknown feature "${sc.mascot.featureId}".`);
+      if (sc.social.shortPath && RESERVED_SHORT_PATHS.includes(sc.social.shortPath))
+        errors.push(`Product "${product.id}" short path "/${sc.social.shortPath}" is a storefront route.`);
     }
     if (product.visibility === "draft") {
       if (product.currentReleaseId) errors.push(`Draft product "${product.id}" cannot have a current release.`);

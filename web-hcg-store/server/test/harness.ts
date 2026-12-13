@@ -106,6 +106,12 @@ export interface HarnessOptions {
   /** fetch used for HCG Repo's public index (integration studio). */
   repoFetch?: typeof fetch;
   withStaticDir?: string;
+  /** Offers appended to TEST_OFFERS for this harness only. */
+  extraOffers?: object[];
+  /** Replaces TEST_OFFERS entirely. */
+  offers?: object[];
+  /** Run against the shipped catalogue (catalogue/), with no test offers or protected artifacts (the fixtures' products are not in it). */
+  shippedCatalogue?: boolean;
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -119,8 +125,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     writeFileSync(join(storage, k), v);
   }
   const fixtures = mkdtempSync(join(tmpdir(), "hcg-store-registry-"));
-  writeFileSync(join(fixtures, "offers.json"), JSON.stringify(TEST_OFFERS));
-  writeFileSync(join(fixtures, "artifacts.json"), JSON.stringify(testArtifacts()));
+  writeFileSync(join(fixtures, "offers.json"), JSON.stringify({ offers: [...(opts.offers ?? (opts.shippedCatalogue ? [] : TEST_OFFERS.offers)), ...(opts.extraOffers ?? [])] }));
+  writeFileSync(join(fixtures, "artifacts.json"), JSON.stringify(opts.shippedCatalogue ? { artifacts: [] } : testArtifacts()));
 
   const server: Server = createServer();
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -144,7 +150,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     HCG_STORE_PROTECTED_DOWNLOADS: "enabled",
     HCG_STORE_ARTIFACT_STORAGE_DIR: storage,
     HCG_STORE_STATIC_DIR: opts.withStaticDir ?? "",
-    HCG_CATALOGUE_DIR: FIXTURE_CATALOGUE,
+    HCG_CATALOGUE_DIR: opts.shippedCatalogue ? join(ROOT, "catalogue") : FIXTURE_CATALOGUE,
     HCG_STORE_OFFERS_FILE: join(fixtures, "offers.json"),
     HCG_STORE_ARTIFACTS_FILE: join(fixtures, "artifacts.json"),
     HCG_STORE_DATA_DIR: ":memory:",

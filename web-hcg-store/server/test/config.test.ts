@@ -65,15 +65,34 @@ describe("offers and protected artifacts", () => {
   };
   const base = TEST_OFFERS.offers[0] as Offer;
 
-  it("ships with no offers and no protected artifacts for the real catalogue", () => {
+  it("ships with nothing for sale and no protected artifacts for the real catalogue", () => {
     const reg = loadRegistry({
       catalogueDir: join(ROOT, "catalogue"),
       offersFile: join(ROOT, "server/data/offers.json"),
       artifactsFile: join(ROOT, "server/data/artifacts.json"),
       testMode: false,
     });
-    expect(reg.offers).toEqual([]);
+    // Only announced offers (founder-supplied prices, never purchasable). Approving one for sale is a founder decision.
+    expect(reg.offers.filter((o) => o.status !== "announced")).toEqual([]);
+    expect(reg.offers.filter((o) => o.testOnly)).toEqual([]);
     expect(reg.artifacts).toEqual([]);
+  });
+
+  it("ends the LifeOS Founding Player offer at 1 January 2027 00:00 Europe/Oslo, and starts the regular licence then", () => {
+    const reg = loadRegistry({
+      catalogueDir: join(ROOT, "catalogue"),
+      offersFile: join(ROOT, "server/data/offers.json"),
+      artifactsFile: join(ROOT, "server/data/artifacts.json"),
+      testMode: false,
+    });
+    const osloMidnight = Date.parse("2026-12-31T23:00:00Z"); // CET, UTC+1, in winter
+    const founding = reg.offers.find((o) => o.id === "lifeos-founding-player")!;
+    const regular = reg.offers.find((o) => o.id === "lifeos-standalone")!;
+    expect(founding).toMatchObject({ currency: "NOK", unitAmount: 69900, status: "announced" });
+    expect(regular).toMatchObject({ currency: "NOK", unitAmount: 99900, status: "announced" });
+    expect(Date.parse(founding.availableUntil!)).toBe(osloMidnight);
+    expect(Date.parse(regular.availableFrom!)).toBe(osloMidnight);
+    expect(reg.offers.some((o) => o.productId === "hcg-lifeos" && o.kind === "subscription")).toBe(false); // not approved
   });
 
   it("ignores test-only offers outside test mode", () => {

@@ -59,6 +59,8 @@ export interface AccessDeps {
   authority: EntitlementAuthority;
   sessions: SessionStore;
   paymentsReady: boolean;
+  /** The server clock (offer windows); wall-clock time when absent. */
+  now?: () => number;
 }
 
 export function publicOffer(o: Offer): PublicOffer {
@@ -96,7 +98,7 @@ export async function decideAccess(
   sessionUnavailable = false,
 ): Promise<EditionAccess> {
   const { cfg, registry, authority } = deps;
-  const offers = offersFor(registry, product, editionId).map(publicOffer);
+  const offers = offersFor(registry, product, editionId, deps.now?.() ?? Date.now()).map(publicOffer);
   const released = !!currentReleaseOf(registry.catalogue, product);
   const centralId = product.registry.centralId;
 

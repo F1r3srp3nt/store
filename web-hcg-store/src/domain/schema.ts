@@ -186,6 +186,81 @@ export const LandingSchema = z.strictObject({
   principle: text.max(80).nullable().default(null),
 });
 
+export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "planned"] as const;
+
+/**
+ * Pre-release product showcase (catalogue v4): the commercial presentation of a product that HCG has announced but not
+ * yet released. Shown when the product has no current release (the launch page takes over once it has one).
+ *
+ * Never written here: prices, release versions, download links or availability. Prices come only from HCG Store's
+ * offer registry (server/data/offers.json via /api/public/v1/offers), referenced here by offer ID. Features are
+ * "available" only once the product has an approved current release (checked by validateCatalogue).
+ */
+export const ShowcaseSchema = z.strictObject({
+  headline: text.max(80),
+  description: text.max(400),
+  /** Founder-supplied promotional artwork, shown whole (never cropped, redrawn or overlaid). */
+  hero: ArtworkImageSchema,
+  /** Shown beside the hero artwork when it carries its own price tiles. */
+  heroNote: text.max(300).nullable().default(null),
+  /** The commercial stage in plain words, e.g. "Final consumer qualification". Never a version or release claim. */
+  stage: z.strictObject({ label: text.max(60), text: text.max(400) }),
+  /** Positioning: what the product is (and is not). */
+  pillars: z.array(z.strictObject({ title: text.max(60), text: text.max(240) })).max(6).default([]),
+  features: z
+    .array(
+      z.strictObject({
+        id: kebab,
+        title: text.max(60),
+        text: text.max(320),
+        status: z.enum(SHOWCASE_FEATURE_STATUS),
+        /** A genuine screenshot of the public build. null: no approved screenshot yet (nothing is drawn in its place). */
+        media: MediaSchema.nullable().default(null),
+      }),
+    )
+    .max(16)
+    .default([]),
+  /** Official mascot artwork (with provenance), shown beside its feature. */
+  mascot: z.strictObject({ featureId: kebab, image: ArtworkImageSchema }).nullable().default(null),
+  /** The illustrative workflow demo: labelled as an illustration, never a screenshot. */
+  demo: z.strictObject({ title: text.max(80), note: text.max(300) }).nullable().default(null),
+  /** Ways to use the product: standalone, with optional HCG systems, and future separately-licensed integrations. */
+  modes: z
+    .array(z.strictObject({ title: text.max(60), status: z.enum(["included", "optional", "future"]), text: text.max(400) }))
+    .max(4)
+    .default([]),
+  licensing: z.strictObject({
+    /** Offers shown with their live HCG Store price (IDs in server/data/offers.json). */
+    offerIds: z.array(kebab).max(4).default([]),
+    /** Licence types without a public price yet (subscriptions, organisations, partnerships). */
+    pending: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(6).default([]),
+    notes: z.array(text.max(400)).max(6).default([]),
+  }),
+  organizations: z
+    .strictObject({
+      headline: text.max(80),
+      text: text.max(400),
+      points: z.array(z.strictObject({ title: text.max(60), text: text.max(240) })).max(6).default([]),
+      /** Partnership inquiry. null: no approved contact channel yet (the button is shown disabled and says so). */
+      inquiry: publicLink.nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  platform: z.strictObject({
+    statement: text.max(500),
+    items: z.array(z.strictObject({ label: text.max(60), status: text.max(60), text: text.max(300) })).max(6).default([]),
+  }),
+  social: z.strictObject({
+    title: text.max(90),
+    description: text.max(200),
+    /** Open Graph / social sharing image (1200×630). */
+    ogImage: relativeAsset,
+    /** Short path at the site root (e.g. "lifeos" for /lifeos), redirected to the product page. */
+    shortPath: kebab.nullable().default(null),
+  }),
+  disclaimer: text.max(400).nullable().default(null),
+});
+
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */
 export const HcgRepoLinkSchema = z.strictObject({
   /** Product key in HCG Repo's config/products.toml; the page is <repo>/products/<key>/. */
@@ -264,6 +339,8 @@ export const ProductSchema = z.strictObject({
    * publication updates the page without touching this block.
    */
   landing: LandingSchema.nullable().default(null),
+  /** Pre-release showcase (see ShowcaseSchema). Shown while the product has no current release. */
+  showcase: ShowcaseSchema.nullable().default(null),
 });
 
 export const ArtifactSchema = z
@@ -365,6 +442,7 @@ export const ReleasesDocumentSchema = z.strictObject({
 });
 
 export type Media = z.infer<typeof MediaSchema>;
+export type Showcase = z.infer<typeof ShowcaseSchema>;
 export type PlatformEntry = z.infer<typeof PlatformEntrySchema>;
 export type Product = z.infer<typeof ProductSchema>;
 export type Artifact = z.infer<typeof ArtifactSchema>;

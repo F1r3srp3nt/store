@@ -19,3 +19,25 @@ describe("GitHub Pages hosting helpers", () => {
     expect(csp).not.toContain("frame-ancestors");
   });
 });
+
+describe("static product pages (GitHub Pages)", async () => {
+  const { staticProductPages } = await import("./hosting-plugin");
+  const { realCatalogue } = await import("../src/test/fixtures");
+  const shell = '<!doctype html><html><head>\n<meta name="description" content="default" />\n<title>HCG Store</title>\n</head><body></body></html>';
+  const pages = staticProductPages(realCatalogue(), "https://store.example.test", shell);
+
+  it("gives the LifeOS page and its short link the showcase's social head", () => {
+    const page = pages.find((p) => p.route === "apps/hcg-lifeos")!;
+    const short = pages.find((p) => p.route === "lifeos")!;
+    expect(short.html).toBe(page.html);
+    expect(page.html).toContain('<meta property="og:image" content="https://store.example.test/media/products/hcg-lifeos/og-1200x630.jpg" />');
+    expect(page.html).toContain('<link rel="canonical" href="https://store.example.test/apps/hcg-lifeos" />');
+    expect(page.html).toContain("<title>HCG LifeOS: Your life. Your quests. Your progress. · HCG Store</title>");
+    expect(page.html).not.toContain("default");
+  });
+
+  it("covers every listed product and no draft", () => {
+    const listed = realCatalogue().products.filter((p) => p.visibility !== "draft" && !p.supersededBy);
+    expect(pages.filter((p) => p.route.startsWith("apps/")).map((p) => p.route).sort()).toEqual(listed.map((p) => `apps/${p.slug}`).sort());
+  });
+});

@@ -28,6 +28,8 @@ type ServerStub = null | {
   productsFailures?: number;
   /** Extra fields of /api/v1/health (e.g. hcgEnvironment). */
   health?: Record<string, unknown>;
+  /** /api/public/v1/offers/<product>. */
+  publicOffers?: unknown;
 };
 let server: ServerStub = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -40,6 +42,7 @@ beforeEach(() => {
       if (!server) throw new TypeError("Failed to fetch");
       const path = String(input);
       if (path.endsWith("/api/v1/session")) return json({ user: null, ...server.session });
+      if (path.includes("/api/public/v1/offers/")) return server.publicOffers ? json(server.publicOffers) : json({ error: { code: "not_found", message: "Not found." } }, 404);
       if (path.endsWith("/api/v1/health"))
         return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled", ...server.health });
       const m = /\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(path);
@@ -295,7 +298,6 @@ describe("store pages with the shipped catalogue", () => {
 
   it.each([
     ["hcg-clarity", "HCG Clarity"],
-    ["hcg-lifeos", "HCG LifeOS"],
     ["hcg-one-unleashed", "HCG ONE: Unleashed"],
   ])("%s shows its framed icon whole, next to an HTML heading", async (slug, name) => {
     const { container } = renderAt(`/apps/${slug}`);
@@ -1033,3 +1035,130 @@ describe("Launch page (published product with landing content)", () => {
     expect(container.querySelector(".launch")).toBeNull();
   });
 });
+
+describe("LifeOS showcase (announced product, no release)", () => {
+  const OSLO_MIDNIGHT = Date.parse("2027-01-01T00:00:00+01:00");
+  const at = (ms: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(ms);
+  };
+  afterEach(() => vi.useRealTimers());
+  /** Nothing is sold from the page, no "was" price, no countdown, no unapproved subscription price. */
+  const expectHonestPricing = (container: HTMLElement) => {
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/\bwas\b\s*\d|previously|\bsave\s+\d|\d+\s*%\s*off|hours? left|days? left|only \d+ left|countdown/i);
+    expect(text).not.toMatch(/79\s*NOK/);
+    expect(screen.queryByRole("link", { name: /^download/i })).toBeNull();
+    for (const b of screen.queryAllByRole("button", { name: /purchas|buy/i })) expect(b).toBeDisabled();
+    for (const re of FORBIDDEN) expect(text).not.toMatch(re);
+  };
+
+  it("presents the founding offer from HCG Store's registry on a static host, with purchasing disabled", async () => {
+    at(Date.parse("2026-12-13T12:00:00Z"));
+    const { container } = renderAt("/apps/hcg-lifeos");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG LifeOS Your life. Your quests. Your progress." })).toBeInTheDocument();
+    expect(screen.getByText(/Transform everyday responsibilities into quests/)).toBeInTheDocument();
+    const offer = container.querySelector(".showcase-offer") as HTMLElement;
+    await within(offer).findByText("Founding Player Edition");
+    expect(offer).toHaveTextContent("699 NOK");
+    expect(offer).toHaveTextContent("Introductory price through 31 December 2026.");
+    expect(offer).toHaveTextContent("Planned regular price from 1 January 2027: 999 NOK");
+    expect(within(offer).getByRole("button", { name: /Purchasing opens after approval/ })).toBeDisabled();
+    // The artwork is the real image, whole, with the founder's provenance; one high-priority image.
+    const hero = container.querySelector(".showcase-hero__art img")!;
+    expect(hero.getAttribute("src")).toBe("/media/products/hcg-lifeos/showcase-1672.webp");
+    expect(container.querySelectorAll("img[fetchpriority='high']")).toHaveLength(1);
+    expect(screen.getByText(/Subscription pricing shown in the artwork is not yet approved/)).toBeInTheDocument();
+    // Licences: both perpetual offers, subscriptions and organisations without prices.
+    const licences = container.querySelector(".showcase-licences") as HTMLElement;
+    expect(licences.querySelector("[data-offer='lifeos-founding-player']")).toHaveTextContent("699 NOK");
+    expect(licences.querySelector("[data-offer='lifeos-standalone']")).toHaveTextContent(/Planned from 1 January 2027.*999 NOK/);
+    expect(within(licences).getByText("Monthly and annual subscriptions").closest("article")).toHaveTextContent("Price pending approval");
+    expect(screen.getByText(/planned regular price after the introductory period\. It is not a previous selling price\./)).toBeInTheDocument();
+    expect(screen.getByText(/offer registry/)).toBeInTheDocument();
+    expectHonestPricing(container);
+  });
+
+  it("shows only the regular licence once the introductory offer has ended (1 January 2027, 00:00 Oslo)", async () => {
+    at(OSLO_MIDNIGHT);
+    const { container } = renderAt("/apps/hcg-lifeos");
+    const offer = await waitForOffer(container);
+    await within(offer).findByText("Lifetime License");
+    expect(offer).toHaveTextContent("999 NOK");
+    expect(container.textContent).not.toMatch(/Founding Player Edition|Introductory price/);
+    expectHonestPricing(container);
+  });
+
+  it("prefers live prices from the HCG Store server", async () => {
+    at(Date.parse("2026-12-13T12:00:00Z"));
+    server = {
+      session: { configured: true, signedIn: false },
+      publicOffers: {
+        format: "hcg.store.offers/1", product: { id: "hcg-lifeos", slug: "hcg-lifeos", name: "HCG LifeOS" }, serverTime: "2026-12-13T12:00:00Z", checkoutAvailable: false,
+        offers: [{ id: "lifeos-founding-player", title: "Founding Player Edition", editionId: null, kind: "one-time", interval: null, currency: "NOK", unitAmount: 69900, status: "announced", availableFrom: null, availableUntil: "2027-01-01T00:00:00+01:00", window: "open", purchasable: false }],
+      },
+    };
+    const { container } = renderAt("/apps/hcg-lifeos");
+    expect(await screen.findByText(/served by HCG Store/)).toBeInTheDocument();
+    expect(container.querySelector(".showcase-offer")).toHaveTextContent("699 NOK");
+    expect(container.querySelector("[data-offer='lifeos-standalone']")).toBeNull();
+    expectHonestPricing(container);
+  });
+
+  it("labels every feature with its status (none is available before a release) and draws no fake screenshots", async () => {
+    const { container } = renderAt("/apps/hcg-lifeos");
+    await screen.findByRole("heading", { level: 2, name: "Everything in one progression system." });
+    const features = [...container.querySelectorAll(".showcase-feature")];
+    expect(features).toHaveLength(12);
+    expect(features.every((f) => ["in-qualification", "planned"].includes(f.getAttribute("data-status")!))).toBe(true);
+    expect(container.querySelector("#feature-intelligent-organization")).toHaveTextContent("Planned");
+    expect(container.querySelector(".showcase-feature__shot")).toBeNull();
+    expect(screen.getByText(/Nothing on this page is a mock-up of the app/)).toBeInTheDocument();
+    expect(container.querySelector("#feature-pip img")).toHaveAttribute("src", "/media/products/hcg-lifeos/pip-480.webp");
+    // Standalone, optional HCG Connect, FR33D0M separately licensed and not included.
+    expect(screen.getByText("Standalone LifeOS").closest("li")).toHaveTextContent("Included");
+    expect(screen.getByText("HCG Connect").closest("li")).toHaveTextContent(/Optional.*never required/);
+    expect(screen.getByText("FR33D0M integration").closest("li")).toHaveTextContent(/separate licence.*does not include FR33D0M/);
+    // Organisations: no prices, and the inquiry button says why it is disabled.
+    expect(screen.getByRole("heading", { level: 2, name: "Bring LifeOS to your organization." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Partnership inquiry" })).toBeDisabled();
+    // Development status: no release claim and no "never compiled" claim.
+    expect(container.textContent).not.toMatch(/has not (yet )?been compiled|1\.0 (is )?released|available now/i);
+    expect(container.textContent).toMatch(/0\.3\.0 macOS candidate/);
+  });
+
+  it("runs the illustrative quest demo, clearly labelled, without storing anything", async () => {
+    const user = userEvent.setup();
+    const { container } = renderAt("/apps/hcg-lifeos");
+    const demo = (await screen.findByRole("group", { name: /Illustration/ })) as HTMLElement;
+    const input = within(demo).getByLabelText("A responsibility");
+    await user.clear(input);
+    await user.type(input, "Water the plants");
+    await user.click(within(demo).getByRole("button", { name: "Make it a quest" }));
+    expect(within(demo).getByText("Water the plants")).toBeInTheDocument();
+    await user.selectOptions(within(demo).getByLabelText("Realm"), "Home");
+    await user.selectOptions(within(demo).getByLabelText("Priority"), "high");
+    await user.click(within(demo).getByRole("button", { name: "Add to the board" }));
+    await user.click(within(demo).getByRole("button", { name: /Complete quest/ }));
+    expect(within(demo).getByText("Level up! On to the next quest.")).toBeInTheDocument();
+    expect(within(demo).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
+    expect(container.querySelector(".quest-demo [aria-current='step']")).toHaveTextContent("Level up");
+    await user.click(within(demo).getByRole("button", { name: "Start again" }));
+    expect(within(demo).getByRole("button", { name: "Make it a quest" })).toBeInTheDocument();
+  });
+
+  it("forwards the /lifeos short link to the product page", async () => {
+    renderAt("/lifeos?utm_source=instagram");
+    expect(await screen.findByRole("heading", { level: 1, name: /^HCG LifeOS/ })).toBeInTheDocument();
+  });
+
+  it("keeps unknown single-segment paths as not found", async () => {
+    renderAt("/no-such-short-link");
+    expect(await screen.findByRole("heading", { level: 1, name: /not found/i })).toBeInTheDocument();
+  });
+});
+
+async function waitForOffer(container: HTMLElement): Promise<HTMLElement> {
+  await screen.findByRole("heading", { level: 2, name: /Edition|License/ });
+  return container.querySelector(".showcase-offer") as HTMLElement;
+}

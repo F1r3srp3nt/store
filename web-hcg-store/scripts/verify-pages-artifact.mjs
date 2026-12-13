@@ -28,7 +28,25 @@ if (!/http-equiv="Content-Security-Policy"/.test(shell)) problems.push("index.ht
 
 const products = JSON.parse(readFileSync(join(process.cwd(), process.env.HCG_CATALOGUE_DIR ?? "catalogue", "products.json"), "utf8")).products;
 const routes = ["apps", "getting-started", "account", "library", "checkout/return", ...products.flatMap((p) => [`apps/${p.slug}`, `apps/${p.slug}/releases`])];
-for (const r of [...routes.map((r) => `${r}.html`), "404.html"]) {
+// Product pages and short links carry the product's own <head> (build/hosting-plugin.ts staticProductPages): they must
+// be the app shell apart from the title, description, canonical link, social tags and SoftwareApplication data.
+const headed = new Set([
+  ...products.filter((p) => p.visibility !== "draft" && !p.supersededBy).map((p) => `apps/${p.slug}.html`),
+  ...products.flatMap((p) => (p.showcase?.social?.shortPath ? [`${p.showcase.social.shortPath}.html`] : [])),
+]);
+const headless = (html) =>
+  html
+    .replace(/<title>[^<]*<\/title>/g, "")
+    .replace(/<meta (name|property)="(description|og:[a-z:_]+|twitter:[a-z:_]+)" content="[^"]*" \/>/g, "")
+    .replace(/<link rel="canonical" href="https:\/\/[^"]*" \/>/g, "")
+    .replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, "")
+    .replace(/\s+/g, " ");
+for (const r of headed) {
+  if (!existsSync(join(dir, r))) problems.push(`missing product page ${r}`);
+  else if (headless(read(r)) !== headless(shell)) problems.push(`${r} differs from index.html beyond the product head`);
+  else if (!/<link rel="canonical" href="https:\/\/[^"]+" \/>/.test(read(r))) problems.push(`${r} has no product head`);
+}
+for (const r of [...routes.map((r) => `${r}.html`), "404.html"].filter((r) => !headed.has(r))) {
   if (!existsSync(join(dir, r))) problems.push(`missing route page ${r}`);
   else if (read(r) !== shell) problems.push(`${r} differs from index.html`);
 }

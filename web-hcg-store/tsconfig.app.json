@@ -22,5 +22,5 @@
       "@catalogue/*": ["./catalogue/*"]
     }
   },
-  "include": ["src", "catalogue/*.json"]
+  "include": ["src", "catalogue/*.json", "server/data/offers.json"]
 }

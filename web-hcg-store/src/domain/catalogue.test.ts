@@ -334,3 +334,41 @@ describe("approved product artwork mapping (catalogue is the single source)", ()
     expect(product("hcg-reprompter").artwork.cover).toBeNull();
   });
 });
+
+describe("showcase (catalogue v4)", () => {
+  const withShowcase = (edit: (sc: Record<string, unknown>, p: Record<string, unknown>) => void) => {
+    const products = clone(raw.realProducts) as { products: Record<string, unknown>[] };
+    const p = products.products.find((x) => x.id === "hcg-lifeos")!;
+    edit(p.showcase as Record<string, unknown>, p);
+    return validateCatalogue(products, raw.realReleases);
+  };
+
+  it("the shipped LifeOS showcase claims no released feature, no price and no fake screenshot", () => {
+    const sc = realCatalogue().products.find((p) => p.id === "hcg-lifeos")!.showcase!;
+    expect(sc.features.every((f) => f.status !== "available" && f.media === null)).toBe(true);
+    expect(JSON.stringify(sc)).not.toMatch(/\b(699|999|79)\s*NOK|\bkr\b/i); // prices come only from HCG Store's offers
+    expect(sc.licensing.offerIds).toEqual(["lifeos-founding-player", "lifeos-standalone"]);
+    expect(sc.social.shortPath).toBe("lifeos");
+    expect(sc.hero.provenance).toMatch(/supplied by the founder/);
+  });
+
+  it("refuses an available feature before the product has a release", () => {
+    const r = withShowcase((sc) => ((sc.features as { status: string }[])[0]!.status = "available"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/can be "available" only when the product has an approved current release/);
+  });
+
+  it("refuses concept art in place of a feature screenshot", () => {
+    const r = withShowcase((sc) => {
+      (sc.features as Record<string, unknown>[])[0]!.media = { kind: "concept", src: "media/x.webp", alt: "x", width: 10, height: 10, caption: "x", provenance: "x" };
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/only genuine screenshots/);
+  });
+
+  it("refuses a short path that is a storefront route", () => {
+    const r = withShowcase((sc) => ((sc.social as Record<string, unknown>).shortPath = "privacy"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/is a storefront route/);
+  });
+});

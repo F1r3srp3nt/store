@@ -39,7 +39,7 @@ import type { CentralGrantOutbox } from "./grants";
 import type { HcgConnectClient } from "./hcg-connect";
 import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, parseCookies, readBody, readJson, redirect, safeReturnTo, send } from "./http";
 import { PaymentLedger, signTestEvent, TEST_SIGNATURE_HEADER, verifyTestEvent, type PaymentEventType } from "./payments";
-import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, productPrivacy, type ProtectedArtifact, type Registry } from "./registry";
+import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, offerOnSale, offerWindow, productPrivacy, publicOffers, type ProtectedArtifact, type Registry } from "./registry";
 import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
 import { createProductPages } from "./product-pages";
@@ -113,7 +113,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     }
     return local;
   }
-  const accessDeps: AccessDeps = { cfg, registry, authority, sessions, paymentsReady };
+  const accessDeps: AccessDeps = { cfg, registry, authority, sessions, paymentsReady, now };
   const commerce = new Commerce(db, cfg, registry, now);
   const staticRoot = cfg.staticDir ? resolve(cfg.staticDir) : "";
 
@@ -635,8 +635,11 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (fresh.unavailable) return errorJson(res, 503, "hcg_unavailable", "HCG Connect could not be reached. Nothing was charged.");
     if (!fresh.session) return errorJson(res, 401, "sign_in_required", "Sign in with HCG Connect before buying.");
     if (!paymentsReady) return errorJson(res, 403, "checkout_not_available", "Checkout is not available yet.");
-    const offer = registry.offers.find((o) => o.id === body.offerId && o.status === "approved-for-sale");
-    if (!offer) return errorJson(res, 404, "offer_not_found", "This product is not for sale.");
+    const listed = registry.offers.find((o) => o.id === body.offerId && o.status === "approved-for-sale");
+    if (!listed) return errorJson(res, 404, "offer_not_found", "This product is not for sale.");
+    // The availability window is the server's: an offer that has ended (or not started) is never sold, whatever the page shows.
+    if (!offerOnSale(listed, now())) return errorJson(res, 410, "offer_not_available", offerWindow(listed, now()) === "ended" ? "This offer has ended. Nothing was charged." : "This offer has not started yet. Nothing was charged.");
+    const offer = listed;
     const product = findProduct(registry, offer.productId)!;
     const access = await decideAccess(accessDeps, product, offer.editionId, fresh.session);
     if (access.state === "unavailable") return errorJson(res, 503, "hcg_unavailable", "Your access could not be checked. Nothing was charged.");
@@ -877,7 +880,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       return json(res, 200, {
         checkoutAvailable: paymentsReady,
         testMode: cfg.paymentProvider === "test" || cfg.paymentProvider === "hcg-payments",
-        offers: registry.offers.filter((o) => o.status === "approved-for-sale").map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
+        offers: registry.offers.filter((o) => offerOnSale(o, now())).map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
       });
     }
     if ((match = /^\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(p)) && m === "GET") {
@@ -997,6 +1000,18 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         throw e;
       }
     }
+    if ((match = /^\/api\/public\/v1\/offers\/([a-z0-9-]+)$/.exec(p)) && (m === "GET" || m === "OPTIONS")) {
+      // Public, read-only: the prices HCG has announced or approved for a product, with the server's availability window.
+      // Nothing here is a checkout: `purchasable` is false unless the offer is approved for sale, open and payments are live.
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-max-age": "86400", vary: "Origin" };
+      if (m === "OPTIONS") return send(res, 204, "", cors);
+      const product = registry.catalogue.products.find((x) => x.visibility !== "draft" && (x.id === match![1] || x.slug === match![1]));
+      if (!product) return errorJson(res, 404, "not_found", "Unknown product.", cors);
+      return json(res, 200, {
+        format: "hcg.store.offers/1", product: { id: product.id, slug: product.slug, name: product.name }, serverTime: new Date(now()).toISOString(),
+        checkoutAvailable: paymentsReady, offers: publicOffers(registry, product, now(), paymentsReady),
+      }, { ...cors, "cache-control": "public, max-age=60" });
+    }
     if ((match = /^\/api\/public\/v1\/privacy(?:\/([a-z0-9-]+))?$/.exec(p)) && (m === "GET" || m === "OPTIONS")) {
       // Public, read-only: the stable privacy-policy URL of HCG Store and of each listed product, and whether it is
       // published, so apps and distribution listings can link to it. No account data.
@@ -1043,6 +1058,16 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (p.startsWith("/repo-api/v1/files/")) return errorJson(res, 410, "gone", "This download link is no longer valid. Start the download again in your package manager.");
     if (p.startsWith("/api/v1/account/")) return account(req, res, p, m);
     if (p.startsWith("/api/") || p.startsWith("/auth/") || p.startsWith("/repo-api/")) return errorJson(res, 404, "not_found", "Not found.");
+    if ((m === "GET" || m === "HEAD") && (match = /^\/([a-z0-9-]+)\/?$/.exec(p))) {
+      // Product short links (catalogue showcase.social.shortPath, e.g. /lifeos): a permanent redirect to the product
+      // page that keeps the query string (campaign parameters from social posts).
+      const short = match[1]!;
+      const target = registry.catalogue.products.find((x) => x.visibility !== "draft" && x.showcase?.social.shortPath === short);
+      if (target) {
+        res.writeHead(301, { location: `/apps/${target.slug}${url.search}`, "cache-control": "public, max-age=3600" });
+        return res.end();
+      }
+    }
     if (m === "GET" || m === "HEAD") return serveStatic(req, res, p, url.searchParams.has("pagePreview"));
     return errorJson(res, 405, "method_not_allowed", "Method not allowed.");
   }

@@ -3,7 +3,8 @@
 **Status:** checkout works in **TEST MODE ONLY**. No live payment provider is implemented, because
 HCG has no approved payment integration. Live payments are refused by the server's configuration
 (`HCG_STORE_PAYMENT_PROVIDER` accepts only `none` or `test`, and `test` only in test mode). No price
-exists for any real product (`server/data/offers.json` is empty).
+is approved for sale for any real product: `server/data/offers.json` holds only **announced** offers
+(founder-supplied LifeOS prices, never purchasable; see [LIFEOS-COMMERCE.md](LIFEOS-COMMERCE.md)).
 
 ## What was inspected
 
@@ -60,7 +61,27 @@ Mapping to HCG (`server/data/offers.json`, validated at start):
 
 Each verified purchase becomes one central grant per granted edition (`store:<provider>:<environment>:<purchase>:<edition>`)
 through the outbox, with exactly those features. Refunds, disputes and expiry revoke that purchase's grants only.
-`offers.json` stays empty: HCG has set no price and approved no provider.
+No offer in `offers.json` is `approved-for-sale`: HCG has approved no provider and no sale.
+
+### Offer status and availability window
+
+| `status` | Shown publicly | Can be bought |
+| --- | --- | --- |
+| `draft` | no | no |
+| `announced` | yes, with its price, through `GET /api/public/v1/offers/<product>` | **never**; checkout answers 404 `offer_not_found` |
+| `approved-for-sale` | yes | only while its window is open, checkout is available and the edition has an approved current release |
+
+`availableFrom` (inclusive) and `availableUntil` (exclusive) are absolute instants with an offset, enforced by
+the server clock. At `availableUntil` the offer disappears from listings for everyone, and checkout answers 410
+`offer_not_available` ("This offer has ended. Nothing was charged.") however the request was made or retried.
+There is no per-visitor countdown, no reset and no client flag. A start that is not before the end is refused at
+startup. Purchase history keeps counting an ended offer (update eligibility uses `offersEverSold`), so buyers keep
+what they bought.
+
+`GET /api/public/v1/offers/<id or slug>` (CORS `*`, cached 60 s) returns `{format: "hcg.store.offers/1", product,
+serverTime, checkoutAvailable, offers[]}`. Each offer has `id, title, editionId, kind, interval, currency, unitAmount,
+status, availableFrom, availableUntil, window (upcoming|open), purchasable`. Ended offers, drafts, grants and
+central IDs are never included.
 
 Preorders: none. An offer can be `approved-for-sale` only for an edition with an approved current
 release. The server refuses to start otherwise.
