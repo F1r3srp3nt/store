@@ -1,5 +1,5 @@
 {
-  "$comment": "Server-authoritative offers (prices) for HCG Store. Nothing here is for sale: no payment provider is approved, and an offer can be approved for sale only for a product edition with an approved current release (no preorder policy exists). `announced` offers show a founder-supplied price publicly and can never be bought; their availability window is enforced by the server. HCG LifeOS prices supplied by the founder on 13 December 2026 (mission STORE-LIFEOS-001); subscription prices are not set and are deliberately absent. See docs/PAYMENTS.md and docs/LIFEOS-COMMERCE.md.",
+  "$comment": "Server-authoritative offers (prices) for HCG Store. Nothing here is for sale: no payment provider is approved, and an offer can be approved for sale only for a product edition with an approved current release (no preorder policy exists). `announced` offers show a founder-supplied price publicly and can never be bought; their availability window is enforced by the server. HCG LifeOS prices supplied by the founder on 13 December 2026 (mission STORE-LIFEOS-001); subscription prices are not set and are deliberately absent. See docs/PAYMENTS.md and docs/LIFEOS-COMMERCE.md. Mission STORE-COMMERCE-002: LifeOS offers may be bought by guests (email only) as well as HCG Connect customers once approved; their tax treatment and licence terms are not decided (null), so neither can be approved for guest sale yet (docs/GUEST-COMMERCE.md).",
   "offers": [
     {
       "id": "lifeos-founding-player",
@@ -15,6 +15,9 @@
       "status": "announced",
       "availableFrom": null,
       "availableUntil": "2027-01-01T00:00:00+01:00",
+      "customerTypes": ["guest", "connected"],
+      "tax": null,
+      "licence": null,
       "testOnly": false
     },
     {
@@ -31,6 +34,9 @@
       "status": "announced",
       "availableFrom": "2027-01-01T00:00:00+01:00",
       "availableUntil": null,
+      "customerTypes": ["guest", "connected"],
+      "tax": null,
+      "licence": null,
       "testOnly": false
     }
   ]

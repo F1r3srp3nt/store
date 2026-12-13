@@ -63,9 +63,23 @@ export const OfferSchema = z.strictObject({
    * checks that the amount and currency match this offer exactly.
    */
   payments: z.strictObject({ productId: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,80}$/), priceId: z.string().regex(/^[A-Za-z0-9_-]{3,120}$/) }).optional(),
+  /**
+   * Who may buy it: "connected" (signed in with HCG Connect, the existing checkout) and/or "guest" (email address only,
+   * docs/GUEST-COMMERCE.md). Guest purchase also needs `tax` and an `licence` description.
+   */
+  customerTypes: z.array(z.enum(["connected", "guest"])).min(1).default(["connected"]),
+  /** Tax included in `unitAmount` (consumer prices). Null: tax treatment not decided, so no guest checkout. */
+  tax: z.strictObject({ jurisdiction: z.string().regex(/^[A-Z]{2}$/), rateBasisPoints: z.number().int().min(0).max(10000), inclusive: z.literal(true), label: z.string().min(1).max(40) }).nullable().default(null),
+  /** The licence a guest purchase issues (hcg.license/1). Perpetual standalone licences only until subscriptions are approved. */
+  licence: z.strictObject({ type: z.enum(["perpetual"]), updates: z.enum(["all", "same-major"]), major: z.number().int().min(0).nullable().default(null) }).nullable().default(null),
   /** Test-mode offers are ignored outside test mode. */
   testOnly: z.boolean(),
 });
+
+/** Tax included in an amount (minor units, rounded half up): amount × rate / (1 + rate). */
+export function includedTax(amount: number, rateBasisPoints: number): number {
+  return Math.round((amount * rateBasisPoints) / (10000 + rateBasisPoints));
+}
 export type Offer = z.infer<typeof OfferSchema>;
 
 /** HCG Store's staff permissions (store.publish, store.release.approve, …): HCG grants them per person, never a purchase. */
@@ -198,7 +212,8 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
   };
 
   const seenOffers = new Set<string>();
-  const liveOffers = offers.filter((o) => usable(o, "Offer"));
+  // Offers built in code (tests, tools) get the schema's defaults for fields added later.
+  const liveOffers = offers.map((o) => ({ ...o, customerTypes: o.customerTypes ?? ["connected"], tax: o.tax ?? null, licence: o.licence ?? null })).filter((o) => usable(o, "Offer"));
   for (const o of liveOffers) {
     if (seenOffers.has(o.id)) problems.push(`Duplicate offer id "${o.id}".`);
     seenOffers.add(o.id);
@@ -228,6 +243,10 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
       }
     }
     if (o.availableFrom && o.availableUntil && Date.parse(o.availableFrom) >= Date.parse(o.availableUntil)) problems.push(`Offer "${o.id}": availableFrom must be before availableUntil.`);
+    if (o.customerTypes.includes("guest")) {
+      if (o.kind !== "one-time") problems.push(`Offer "${o.id}": guest purchase is for one-time perpetual licences only (subscriptions are not approved).`);
+      if (o.status === "approved-for-sale" && (!o.tax || !o.licence)) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its tax and licence described.`);
+    }
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
     if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {
       // No preorder policy exists, so an unreleased product or edition is never charged for.

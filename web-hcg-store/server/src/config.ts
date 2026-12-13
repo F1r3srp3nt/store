@@ -6,7 +6,8 @@
  */
 import { PUBLISHING_APP_IDS, type PublishingApp } from "../../src/domain/publishing-clients";
 import type { GrantSettings } from "./grants";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 export type StoreMode = "test" | "production";
 
@@ -73,6 +74,8 @@ export interface StoreConfig {
   testPaymentWebhookSecret: string | null;
   /** HCG Payments (provider "hcg-payments" only). */
   hcgPayments: HcgPaymentsSettings | null;
+  /** Guest commerce (guest-commerce.ts, docs/GUEST-COMMERCE.md). Off unless HCG_STORE_GUEST_COMMERCE=test (test mode only). */
+  guestCommerce: GuestCommerceSettings;
   /** Launch switch for protected file delivery. Off unless explicitly enabled. */
   /** Entitlement-based (licensed, purchased, owner) downloads: HCG_STORE_PROTECTED_DOWNLOADS=enabled only. */
   protectedDownloads: boolean;
@@ -116,6 +119,24 @@ export interface StoreConfig {
      */
     publicApproved: boolean;
   };
+}
+
+/**
+ * Guest commerce: purchases with an email address only (no HCG account), paid through HCG Payments
+ * (contract hcg.store-payments/1) and licensed with Store-signed offline licences (hcg.license/1).
+ */
+export interface GuestCommerceSettings {
+  enabled: boolean;
+  /** "simulated": the Store's own simulated payment service (test mode only). "hcg-payments": HCG Payments' store-orders API. */
+  gateway: "simulated" | "hcg-payments";
+  /** HMAC key HCG Payments signs its payment events to the Store with (never a payment provider key). */
+  eventsSecret: Buffer | null;
+  /** Ed25519 licence-signing key. Test mode without HCG_STORE_LICENSE_SIGNING_KEY_FILE: an ephemeral "test-" key. */
+  licenseKey: { kid: string; privateKeyPem: string } | null;
+  /** "test-capture": recovery mail is kept in the database for tests; "none": no approved mail service (nothing is sent). */
+  mail: "none" | "test-capture";
+  /** Version of the purchase terms a guest accepts (draft until approved). */
+  termsVersion: string;
 }
 
 /**
@@ -363,6 +384,36 @@ export function parseStoreConfig(env: Env): StoreConfig {
     if (secret.length < 32 || /\s/.test(secret)) problems.push("HCG_STORE_PAYMENTS_CLIENT_SECRET is missing or not valid (at least 32 characters, no spaces).");
     if (url && clientId && secret.length >= 32 && !/\s/.test(secret)) hcgPayments = { url: url.replace(/\/$/, ""), clientId, secret };
   }
+  const guestMode = env.HCG_STORE_GUEST_COMMERCE ?? "disabled";
+  if (!["disabled", "test"].includes(guestMode)) problems.push('HCG_STORE_GUEST_COMMERCE must be "disabled" or "test". Live guest purchases need the founder\'s approval.');
+  if (guestMode === "test" && !test) problems.push("Guest commerce can only be used in test mode. Live purchases need the founder's explicit approval.");
+  const guestGateway = (env.HCG_STORE_GUEST_PAYMENTS ?? "simulated") as GuestCommerceSettings["gateway"];
+  if (!["simulated", "hcg-payments"].includes(guestGateway)) problems.push('HCG_STORE_GUEST_PAYMENTS must be "simulated" or "hcg-payments".');
+  if (guestMode === "test" && guestGateway === "hcg-payments" && !hcgPayments) problems.push("Guest purchases through HCG Payments need HCG_STORE_PAYMENTS_URL, _CLIENT_ID and _CLIENT_SECRET.");
+  let eventsSecret: Buffer | null = null;
+  if (env.HCG_STORE_PAYMENTS_EVENTS_SECRET) {
+    eventsSecret = Buffer.from(env.HCG_STORE_PAYMENTS_EVENTS_SECRET, "base64");
+    if (eventsSecret.length < 32) problems.push("HCG_STORE_PAYMENTS_EVENTS_SECRET must be at least 32 bytes, base64-encoded.");
+  } else if (guestMode === "test") eventsSecret = randomBytes(32);
+  let licenseKey: GuestCommerceSettings["licenseKey"] = null;
+  if (env.HCG_STORE_LICENSE_SIGNING_KEY_FILE) {
+    const kid = env.HCG_STORE_LICENSE_KEY_ID ?? "";
+    if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(kid)) problems.push("HCG_STORE_LICENSE_KEY_ID is missing or not valid.");
+    if (test === false && kid.startsWith("test-")) problems.push('A "test-" licence key cannot be used outside test mode.');
+    try {
+      const pem = readFileSync(env.HCG_STORE_LICENSE_SIGNING_KEY_FILE, "utf8");
+      if (!pem.includes("PRIVATE KEY")) problems.push("HCG_STORE_LICENSE_SIGNING_KEY_FILE is not a PEM private key.");
+      else licenseKey = { kid, privateKeyPem: pem };
+    } catch {
+      problems.push("HCG_STORE_LICENSE_SIGNING_KEY_FILE could not be read.");
+    }
+  } else if (guestMode === "test") {
+    const { privateKey } = generateKeyPairSync("ed25519");
+    licenseKey = { kid: `test-${randomBytes(4).toString("hex")}`, privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+  }
+  const mail = (env.HCG_STORE_MAIL ?? (guestMode === "test" ? "test-capture" : "none")) as GuestCommerceSettings["mail"];
+  if (!["none", "test-capture"].includes(mail)) problems.push('HCG_STORE_MAIL must be "none" or "test-capture" (no mail service is approved yet).');
+  if (mail === "test-capture" && !test) problems.push("Captured test mail can only be used in test mode.");
   const testPaymentWebhookSecret = env.HCG_STORE_TEST_PAYMENT_WEBHOOK_SECRET ?? (paymentProvider === "test" ? randomBytes(24).toString("hex") : null);
 
   const downloadsMode = env.HCG_STORE_PROTECTED_DOWNLOADS ?? "disabled";
@@ -540,6 +591,14 @@ export function parseStoreConfig(env: Env): StoreConfig {
     paymentProvider,
     testPaymentWebhookSecret,
     hcgPayments,
+    guestCommerce: {
+      enabled: guestMode === "test",
+      gateway: guestGateway,
+      eventsSecret,
+      licenseKey,
+      mail,
+      termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",
+    },
     protectedDownloads,
     freeDownloads,
     anonymousFreeProducts,
