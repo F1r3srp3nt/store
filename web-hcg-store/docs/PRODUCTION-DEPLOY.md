@@ -435,6 +435,11 @@ approves: a payment provider with verified webhooks, the HCG grant credential (D
 feature checks (D2, D3). Checkout redirects and browser flags never unlock anything; only signature-verified payment
 events, through the idempotent grant/revoke outbox, do.
 
+The server clock must be synchronised (NTP). Founding Player eligibility compares HCG Payments' provider confirmation time
+(`succeeded_at`) with the order's reservation deadline, both of which come from server clocks
+(docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md). Fly.io machines synchronise their clocks; a self-hosted server must
+run an NTP client, and its offset is checked as part of the launch checks.
+
 ## Rollback
 
 | Problem | Action | Time |

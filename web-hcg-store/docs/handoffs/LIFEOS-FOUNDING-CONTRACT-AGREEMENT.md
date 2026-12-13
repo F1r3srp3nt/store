@@ -26,6 +26,32 @@ live. Part B is **not implemented**: it waits for HCG Payments' agreement and th
 | **B5** A replayed or late event cannot change a recorded decision | **Confirmed.** Events are deduplicated by `event_id` (`payment_event_receipts`). `payment.confirmed` for an order already paid answers `already_confirmed` and changes nothing. Confirmation needs the authenticated read-back to say `succeeded`. The decision is written once, in the confirmation's transaction, and will be protected by triggers. A late-delivered event no longer matters, because the decision uses `succeeded_at`, not delivery time. Today a delayed delivery of an on-time payment would count as late, which B3 and B4 fix. |
 | **B6** A payment that succeeds after the reservation | **For the founder.** What each option needs: (a) fulfil as a standard lifetime licence without the keys, tell the customer and offer a refund. The Store does the first part today (late payments are honoured and flagged). Telling the customer needs an approved mail service (F-7), and the refund is made in HCG Payments, because the Store cannot request one under `/1`. (b) Automatic refund needs either a Store-to-HCG Payments refund request, which is new and not in `/1`, or HCG Payments refunding on its own when `succeeded_at > expires_at`. The draft terms (standard-eula 0.2.0 B13.4) state the eligibility rule and are written so that either option can be added. Consumer-law note for counsel: delivering a licence without the ordered founding items is not what was ordered, so (a) must at least tell the customer and offer the refund. With cards, a late success is rare once B2 holds, because the checkout closes at the deadline. |
 
+## Update after HCG Payments' answer (HCG-Payments `claude/wonderful-wright-gh10pc` @ d00e27c, docs/proposals/FOUNDING-RESERVATION.md)
+
+HCG Payments proposes to **actively expire** the Stripe Checkout session at `expires_at`. That removes the objection
+behind the B1 counter-proposal. The Store withdraws it and agrees:
+
+1. **Reservation = `expires_at` = order `created_at` + 30 minutes**, set once when the order is created and immutable
+   (enforced by a trigger). The Store sends it as `expires_at`; the optional `reservation_until` field is not needed.
+   - The Store proposes **one** payment window for every guest order (30 minutes instead of today's 35), so there is
+     one deadline and one rule.
+   - A new order is a new reservation. It can only be created while the offer is on sale, and is refused
+     (`offer_ended`) from the deadline on. An order never gets a second payment request.
+2. **Active expiry at `expires_at`** by HCG Payments: agreed. It replaces `max(expires_at, now + 31 min)`.
+3. **`succeeded_at`**: agreed. It is set once by HCG Payments from the provider's confirmation, and read by the Store
+   only from the authenticated read-back.
+   - Eligibility is `succeeded_at ≤ expires_at`, decided once at `payment_confirmed` and recorded immutably (B4), with
+     `pat = succeeded_at`.
+   - The comparison uses Stripe's clock against the Store's, so the Store server must run NTP. This is added to the
+     production deployment requirements.
+   - The bounds check from B3 stays: `created_at ≤ succeeded_at ≤` receipt time + 2 minutes, with a recorded fallback.
+4. **Late payments, interim:** compatible with today's Store behaviour.
+   - The Store honours the payment as a standard lifetime licence without the founding keys and flags it
+     (`late_payment`, reason `paid_after_reservation`) for the manual ERP decision.
+   - If the decision is a refund, HCG Payments refunds and the Store revokes as usual.
+   - An automatic refund, and the final rule, are the founder's (B6).
+5. **Payment methods card + Link** (Klarna if the founder wants): agreed. No delayed method can then succeed after expiry.
+
 ## Next steps (proposed)
 
 1. HCG Payments answers B2 and B3: the exact Stripe timestamp and the `window_too_short` behaviour.
