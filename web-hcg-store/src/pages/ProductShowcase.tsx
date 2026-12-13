@@ -6,7 +6,7 @@ import { useAdminMe } from "../admin/useAdminMe";
 import { IconArrowRight, IconCheck, IconInfo, IconLock, IconShield } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
 import { PrivacyPolicyLink } from "../components/PrivacyPolicyLink";
-import { ProductMark } from "../components/ProductArt";
+import { ArtFrame, ProductMark } from "../components/ProductArt";
 import type { Catalogue } from "../domain/catalogue";
 import type { Product, Showcase } from "../domain/schema";
 import { arrangeOffers, formatAmount, osloDate, snapshotOffers } from "../domain/showcase-offers";
@@ -84,7 +84,12 @@ export function ProductShowcase({ product }: { catalogue: Catalogue; product: Pr
             <OfferCard offers={offers} primary={primary} upcoming={upcoming} />
           </div>
           <figure className="showcase-hero__art">
-            <ArtPicture image={sc.hero} sizes="(max-width: 900px) calc(100vw - 32px), 760px" eager />
+            {product.artwork.heroMode === "custom" && product.artwork.hero ? (
+              // A hero image published from the Control Center replaces the catalogue's showcase art, in its own frame.
+              <ArtFrame art={product.artwork.hero} surface="banner" sizes="(max-width: 900px) calc(100vw - 32px), 760px" priority className="showcase-hero__frame" />
+            ) : (
+              <ArtPicture image={sc.hero} sizes="(max-width: 900px) calc(100vw - 32px), 760px" eager />
+            )}
             {sc.heroNote && <figcaption className="showcase-hero__note">{sc.heroNote}</figcaption>}
           </figure>
         </div>

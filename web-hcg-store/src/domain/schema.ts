@@ -14,6 +14,7 @@ import {
   RELEASE_CHANNEL_IDS,
   SIGNING_STATUS_IDS,
 } from "./taxonomy";
+import { Presentation } from "./media-presentation";
 import { isSemver } from "./version";
 
 /** Bump when the catalogue file format changes incompatibly. */
@@ -144,6 +145,11 @@ export const ArtworkImageSchema = z.strictObject({
    * Its pixel aspect ratio is the slot's, so the image is shown cropped, never stretched. null: the whole image.
    */
   crop: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().gt(0).max(1), h: z.number().gt(0).max(1) }).nullable().default(null),
+  /**
+   * How the image is framed (STORE-MEDIA-002, src/domain/media-presentation.ts): frame ratio and contain / cover /
+   * adaptive. null: the image is shown in the shape of its crop, or whole at its own ratio (the behaviour before).
+   */
+  presentation: Presentation.nullable().default(null),
 });
 
 export const ProductArtworkSchema = z.strictObject({
