@@ -64,7 +64,8 @@ export const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
 /** Statuses in which money was taken (the purchase exists for the customer, whatever happens next). */
 const PAID: readonly OrderStatus[] = ["payment_confirmed", "fulfillment_pending", "fulfilled", "refunded", "disputed"];
 
-const ORDER_PAYMENT_WINDOW_MS = 30 * 60 * 1000;
+/** 35 minutes: Stripe Checkout sessions must stay open at least 30 minutes after HCG Payments creates them. */
+const ORDER_PAYMENT_WINDOW_MS = 35 * 60 * 1000;
 const PURCHASE_SESSION_MS = 14 * 24 * 3600 * 1000;
 const RECOVERY_SESSION_MS = 30 * 60 * 1000;
 const RECOVERY_CHALLENGE_MS = 15 * 60 * 1000;
@@ -488,12 +489,16 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!ready || !g.eventsSecret || !gateway) return err(404, "not_found", "Not found.");
     const sig = verifyServiceRequest(db, g.eventsSecret, "hcg-payments", headers, method, "/api/s2s/v1/payments/events", raw, now());
     if (!sig.ok) return err(401, sig.code, "The event is not signed by HCG Payments.");
-    let event: PaymentEvent;
+    let parsedJson: unknown;
     try {
-      event = PaymentEventSchema.parse(JSON.parse(raw));
+      parsedJson = JSON.parse(raw);
     } catch {
-      return err(400, "bad_event", "The event is not a hcg.store-payments/1 event.");
+      return err(400, "bad_event", "The event is not JSON.");
     }
+    if ((parsedJson as { contract?: unknown } | null)?.contract !== STORE_PAYMENTS_CONTRACT) return err(400, "unsupported_contract", "This Store speaks hcg.store-payments/1 only.");
+    const parsedEvent = PaymentEventSchema.safeParse(parsedJson);
+    if (!parsedEvent.success) return err(400, "bad_event", "The event is not a hcg.store-payments/1 event.");
+    const event: PaymentEvent = parsedEvent.data;
     if (cfg.mode === "test" && event.mode !== "test") return err(422, "wrong_mode", "This Store accepts test-mode payment events only.");
     if (db.prepare("SELECT 1 FROM payment_event_receipts WHERE event_id = ?").get(event.event_id)) return { status: 200, body: { outcome: "duplicate" } };
     const o = getOrder(event.store_order_id);

@@ -61,7 +61,8 @@ export const PaymentRequestViewSchema = z.object({
 });
 export type PaymentRequestView = z.infer<typeof PaymentRequestViewSchema>;
 
-export const PaymentEventSchema = z.strictObject({
+/** Fields may be added within /1 (additive only), so unknown fields are ignored, never trusted. */
+export const PaymentEventSchema = z.object({
   contract: z.literal(STORE_PAYMENTS_CONTRACT),
   event_id: z.string().min(8).max(100),
   type: z.enum([
@@ -75,6 +76,10 @@ export const PaymentEventSchema = z.strictObject({
   correlation_id: z.string().max(100).optional(),
   /** refund.*: cumulative refunded amount (minor units). */
   refunded_amount: z.number().int().min(0).optional(),
+  /** Diagnostics only (HCG Payments review): the read-back of the payment request remains the confirmation. */
+  amount: z.number().int().optional(),
+  currency: z.string().optional(),
+  payment_request_status: z.string().optional(),
 });
 export type PaymentEvent = z.infer<typeof PaymentEventSchema>;
 
@@ -241,6 +246,7 @@ export class SimulatedPayments implements PaymentGateway {
     const event: PaymentEvent = {
       contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type, occurred_at: new Date(this.now()).toISOString(), mode: "test",
       store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, ...(refunded !== undefined ? { refunded_amount: refunded } : {}),
+      amount: req.amount, currency: req.currency, payment_request_status: this.row(id)!.status,
     };
     if (opts.send !== false) await this.send(event);
     return event;

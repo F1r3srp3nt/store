@@ -1,6 +1,8 @@
 # Contract `hcg.store-payments/1`: HCG Store ⇄ HCG Payments
 
-Status: **proposed by HCG Store, implemented on the Store side, not yet implemented by HCG Payments.** Test mode only.
+Status: **proposed by HCG Store, implemented on the Store side, reviewed by the HCG Payments session (13 December 2026,
+changes below adopted), not yet implemented by HCG Payments.** Test mode only. HCG Payments implements it only after the
+founder confirms the guest ownership path in the HCG Payments session.
 Owner review: the founder, and the HCG Payments development session. Store implementation: `server/src/payments-contract.ts`,
 `server/src/guest-commerce.ts`. Mission STORE-COMMERCE-002.
 
@@ -65,14 +67,23 @@ payment request; with a different body, `409 idempotency_conflict`. Never create
 ```
 
 - Amounts are **integer minor units**. `amount` includes tax.
-- `customer` is `{ "type": "guest", "ref", "email" }` or `{ "type": "connected", "sub" }`. The email is for the
-  provider receipt only; HCG Payments must not create or link an HCG account from it.
-- **HCG Payments must re-check `amount` and `currency` against its own catalogue price** for the product/price and
-  refuse a mismatch (`422 price_mismatch`). The Store already refuses any client-supplied price.
+- `customer` is `{ "type": "guest", "ref", "email" }` or `{ "type": "connected", "sub" }`.
+- **Email minimisation:** HCG Payments passes the email to Stripe as `customer_email` only (the receipt), stores only a
+  salted hash for matching, never logs it, and never creates or links an HCG account from it.
+- **Price authority is HCG Payments'.** It holds price versions with `valid_from`/`valid_until` (Founding Player until
+  2026-12-31T23:00:00Z), chooses the version by its own clock when the payment request is created, locks it on the
+  request, and refuses any other amount (`422 price_mismatch`; the Store then cancels the order, nothing is charged).
+  The Store's `410 offer_ended` is a Store-side courtesy check, and the Store refuses any client-supplied price.
+- **Tax:** the `tax` block is the Store's assertion. HCG Payments stores it as `store_asserted` (shown on receipts only
+  if the founder approves) and keeps VAT treatment UNDETERMINED until the accountant reviews it.
 - `return_destinations` are **identifiers**, never URLs. HCG Payments maps them to return URLs it has registered for the
   Store's origin: `store.purchase-complete` → `https://<store>/purchase/complete?order={store_order_id}`,
   `store.checkout-cancelled` → `https://<store>/purchase/complete?order={store_order_id}&cancelled=1`.
-- `expires_at` is the Store's payment window (30 min). The Stripe Checkout session must not outlive it.
+- `expires_at` is the Store's payment window: **35 minutes** from order creation, because Stripe Checkout sessions must
+  stay open at least 30 minutes after creation. HCG Payments sets Stripe's expiry to `max(expires_at, now + 31 min)` and
+  reports the request expired at `expires_at`; money that arrives later is still confirmed (the Store fulfils it as a
+  late payment).
+- Unknown `x-hcg-contract` → `400 unsupported_contract`. Within `/1` fields are only ever added, never changed or removed.
 
 ### `GET /v1/store-orders/payment-requests/:id`
 
@@ -99,6 +110,9 @@ simulated gateway, to its own `/api/v1/test-payments/…` page). Anything else c
   "correlation_id": "cor_…", "refunded_amount": 0 }
 ```
 
+Events may also carry `amount`, `currency` and `payment_request_status` for audit and diagnostics; the read-back stays
+the confirmation. Unknown fields are ignored; another `contract` value is refused (`400 unsupported_contract`).
+
 Types: `payment.processing`, `payment.confirmed`, `payment.failed`, `payment_request.expired`,
 `payment_request.cancelled`, `refund.succeeded` (cumulative `refunded_amount`), `refund.failed`, `dispute.opened`,
 `dispute.won`, `dispute.lost`.
@@ -116,6 +130,16 @@ Store behaviour:
    payment and never causes a second charge.
 
 Any non-2xx answer except `duplicate` should be retried by HCG Payments with backoff.
+
+## Who does what for each customer type
+
+- **Connected customers** (`{type:"connected"}`) keep the existing v1 path: HCG Payments sends the central licensing
+  grant and the Store reads ownership from central licensing. The Store's guest fulfilment is not used for them.
+- **Guests** are fulfilled by the Store (entitlement and signed offline licence). When a guest claims a purchase into
+  an HCG Library account, the Store sends a central grant at that moment (`CentralGrantOutbox`), so from then on
+  ownership and revocation run through central licensing like any connected purchase.
+- **Refunds** are started only in HCG Payments, as requests the owner approves in the ERP. The Store never starts a
+  refund; it only receives `refund.*` events.
 
 ## Order states (Store)
 
@@ -135,12 +159,15 @@ Any non-2xx answer except `duplicate` should be retried by HCG Payments with bac
 
 The Store decides the offer window with its own clock at order creation (e.g. the Founding Player offer ends at
 1 January 2027 00:00 Europe/Oslo = 2026-12-31T23:00:00Z). An order created before the boundary keeps its price for its
-30-minute payment window, even if payment completes after the boundary. New orders from the boundary get `410
-offer_ended`. HCG Payments must accept a payment request created before the boundary at the price it was created with.
+35-minute payment window, even if payment completes after the boundary. New orders from the boundary get `410
+offer_ended`. HCG Payments locks the price version on the payment request when it is created, by its own clock, and
+accepts payment for it after the boundary.
 
 ## What HCG Payments needs to implement
 
-1. The two store-orders endpoints above, with idempotency, its own price re-check, and destination-ID mapping.
+1. The two store-orders endpoints above, with idempotency, versioned prices locked per request, destination-ID mapping,
+   Stripe expiry `max(expires_at, now + 31 min)`, and `400 unsupported_contract`.
+   A LifeOS product and its prices in HCG Payments' catalogue (the founder supplies the real IDs, prices and window).
 2. Guest customers: a Stripe Checkout session without an HCG `sub`, with the email as receipt address only, no central
    licensing grant for guest orders (the Store fulfils them).
 3. The Payments → Store event delivery with its own signing secret, retries and at-least-once delivery.

@@ -180,6 +180,9 @@ describe("Founding Player boundary (server clock, 1 January 2027 00:00 Europe/Os
     to(h, -10 * 60_000);
     const c = h.anonymous();
     const o = await body(await order(h, c, FOUNDING));
+    // The payment window is 35 minutes (Stripe needs at least 30 after HCG Payments creates the session).
+    to(h, 24 * 60_000);
+    expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).status).toBe("awaiting_payment");
     to(h, 25 * 60_000);
     expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).status).toBe("expired");
     await h.app.guest.simulated!.act(paymentRequestOf(h, o.orderId), "pay");
@@ -284,6 +287,12 @@ describe("HCG Payments events (hcg.store-payments/1)", () => {
     const notPaid = await (await signedEvent(h, ev)).send();
     expect(notPaid.status).toBe(409);
     expect((await body(notPaid)).error.code).toBe("not_confirmed");
+    // Another contract version is refused; additive fields within /1 are accepted but never trusted.
+    const v2 = await (await signedEvent(h, { ...ev, event_id: "evt_v2_000000001", contract: "hcg.store-payments/2" })).send();
+    expect(v2.status).toBe(400);
+    expect((await body(v2)).error.code).toBe("unsupported_contract");
+    const additive = await (await signedEvent(h, { ...ev, event_id: "evt_add_00000001", amount: 1, payment_request_status: "succeeded", future_field: true })).send();
+    expect((await body(additive)).error.code).toBe("not_confirmed");
     // A live-mode event is refused by a test-mode Store.
     expect((await (await signedEvent(h, { ...ev, event_id: "evt_live_00000001", mode: "live" })).send()).status).toBe(422);
     // An event for another order's payment request is refused.
