@@ -112,6 +112,15 @@ describe("guest checkout", () => {
     expect(row.email_hash).not.toContain("guest");
   });
 
+  it("without a legal document set (test only), the receipt says so instead of an empty document list or a missing consent time", async () => {
+    h = await start();
+    const o = await purchase(h, h.anonymous(), FOUNDING, "rita@example.test");
+    const receipt = capturedMail(h.cfg, h.db, "rita@example.test").find((m) => m.template === "receipt")!;
+    expect(receipt.body).toContain(`No legal document set is configured (test only). Terms version: ${h.cfg.guestCommerce.termsVersion}`);
+    expect(receipt.body).not.toContain("(—)");
+    expect(receipt.body).toContain(o.reference);
+  });
+
   it("refuses a client-supplied price, unknown fields, unaccepted terms and missing delivery consent", async () => {
     h = await start();
     const c = h.anonymous();

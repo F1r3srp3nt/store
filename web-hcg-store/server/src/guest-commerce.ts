@@ -863,12 +863,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       lines.push(
         nb ? "Levering: straks etter bekreftet betaling, etter ditt uttrykkelige ønske." : "Delivery: immediately after confirmed payment, at your express request.",
         nb
-          ? `Du ga samtykke til straks levering og bekreftet at angreretten går tapt når leveringen begynner (${c ? oslo(c.at, lang) : "—"}). Angreretten gjelder derfor ikke etter at lisensen er levert.`
-          : `You consented to immediate delivery and acknowledged that the right of withdrawal is lost once delivery begins (${c ? oslo(c.at, lang) : "—"}). The right of withdrawal therefore no longer applies once the licence has been delivered.`,
+          ? `Du ga samtykke til straks levering og bekreftet at angreretten går tapt når leveringen begynner${c ? ` (${oslo(c.at, lang)})` : ""}. Angreretten gjelder derfor ikke etter at lisensen er levert.`
+          : `You consented to immediate delivery and acknowledged that the right of withdrawal is lost once delivery begins${c ? ` (${oslo(c.at, lang)})` : ""}. The right of withdrawal therefore no longer applies once the licence has been delivered.`,
         nb ? "Retten til å klage på mangler etter digitalytelsesloven gjelder uansett." : "Your rights if the product is faulty (digitalytelsesloven) apply in any case.",
       );
     }
     lines.push("", nb ? "Dokumenter som gjelder for kjøpet (nøyaktig versjon):" : "Documents that apply to this purchase (exact versions):");
+    // Only a test Store without a legal document set records none; say so rather than print an empty list.
+    if (!agreementsOf(o.id).length) lines.push(nb ? `  Ingen juridiske dokumenter er satt opp (kun test). Vilkårsversjon: ${o.terms_version}` : `  No legal document set is configured (test only). Terms version: ${o.terms_version}`);
     for (const a of agreementsOf(o.id)) {
       lines.push(`  - ${a.document_id} ${a.language} v${a.version}${a.document_status === "draft" ? (nb ? " (UTKAST)" : " (DRAFT)") : ""}${a.role === "informed" ? (nb ? " – til informasjon" : " – for information") : ""}`,
         `    ${cfg.publicOrigin}/legal/${a.document_id}/${a.language}/${a.version}  SHA-256 ${a.sha256}`);
