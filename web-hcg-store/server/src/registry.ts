@@ -9,6 +9,9 @@ import { z } from "zod";
 import { validateCatalogue, type Catalogue } from "../../src/domain/catalogue";
 import type { Edition, Product, Release } from "../../src/domain/schema";
 import { validateJailbreakPackages, type JailbreakPackage } from "../../src/domain/jailbreak-packages";
+import { privacyMetadata, validatePrivacy, type PrivacyPolicyMetadata, type PrivacyRegistry } from "../../src/domain/privacy";
+import { validateDeclarations, type DeclarationsDocument } from "../../src/domain/privacy-declaration";
+import { sha256Hex } from "./crypto";
 
 const kebab = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const centralId = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,79}$/);
@@ -43,7 +46,18 @@ export const OfferSchema = z.strictObject({
       }),
     )
     .min(1),
-  status: z.enum(["draft", "approved-for-sale"]),
+  /**
+   * draft: not shown. announced: price shown publicly (founder-supplied), never purchasable. approved-for-sale:
+   * purchasable once payments are live, within its availability window.
+   */
+  status: z.enum(["draft", "announced", "approved-for-sale"]),
+  /**
+   * Availability window, enforced by the server: before `availableFrom` and from `availableUntil` on, the offer is
+   * neither shown as current nor sold. ISO 8601 with an explicit offset (e.g. 2027-01-01T00:00:00+01:00 for midnight
+   * in Europe/Oslo). Null means no bound. There is no reset: the instant is fixed in the offers file.
+   */
+  availableFrom: z.string().datetime({ offset: true }).nullable().default(null),
+  availableUntil: z.string().datetime({ offset: true }).nullable().default(null),
   /**
    * HCG Payments product and price this offer is sold as (provider "hcg-payments"). HCG Payments prices it; the Store
    * checks that the amount and currency match this offer exactly.
@@ -88,6 +102,10 @@ export interface Registry {
    * reviewed package ↔ product ↔ entitlement policy ↔ approved build association every channel must agree with.
    */
   jailbreakPackages?: JailbreakPackage[];
+  /** Privacy-notice registry (catalogue/privacy.json): every notice's status and stable URL; text of published ones. */
+  privacy?: PrivacyRegistry;
+  /** Product privacy declarations (catalogue/privacy-declarations.json): prepared drafts and synced approvals. */
+  privacyDeclarations?: DeclarationsDocument;
 }
 
 export interface PublishedSource {
@@ -144,7 +162,25 @@ export function loadRegistry(opts: { catalogueDir: string; offersFile: string; a
     if (!jp.ok) throw new RegistryError(jp.errors);
     reg.jailbreakPackages = jp.packages;
   }
+  const pvFile = join(opts.catalogueDir, "privacy.json");
+  if (existsSync(pvFile)) {
+    const pv = validatePrivacy(readJson(pvFile), result.catalogue.products);
+    if (!pv.ok) throw new RegistryError(pv.errors);
+    reg.privacy = pv.registry;
+  }
+  const pdFile = join(opts.catalogueDir, "privacy-declarations.json");
+  if (existsSync(pdFile)) {
+    const pd = validateDeclarations(readJson(pdFile), result.catalogue.products, sha256Hex);
+    if (!pd.ok) throw new RegistryError(pd.errors);
+    reg.privacyDeclarations = pd.document;
+  }
   return reg;
+}
+
+/** Public privacy-policy metadata of a product (null when the catalogue has no privacy registry). */
+export function productPrivacy(registry: Registry, productId: string, origin: string): PrivacyPolicyMetadata | null {
+  const e = registry.privacy?.notices.find((n) => n.scope === "product" && n.productId === productId);
+  return e ? privacyMetadata(e, origin) : null;
 }
 
 export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: ProtectedArtifact[], testMode: boolean): Registry {
@@ -191,6 +227,7 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
         problems.push(`Offer "${o.id}" grants edition "${g.edition}", which has no central edition key.`);
       }
     }
+    if (o.availableFrom && o.availableUntil && Date.parse(o.availableFrom) >= Date.parse(o.availableUntil)) problems.push(`Offer "${o.id}": availableFrom must be before availableUntil.`);
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
     if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {
       // No preorder policy exists, so an unreleased product or edition is never charged for.
@@ -214,6 +251,15 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
       if (ca.fileName !== a.fileName) problems.push(`Protected artifact "${a.id}" file name differs from the catalogue ("${ca.fileName}").`);
       if (ca.editionId !== a.editionId) problems.push(`Protected artifact "${a.id}" edition differs from the catalogue.`);
       if (ca.sha256 && ca.sha256 !== a.sha256) problems.push(`Protected artifact "${a.id}" SHA-256 differs from the catalogue.`);
+    }
+  }
+
+  // A showcase shows prices only through offers; one it names that does not exist (here) is simply not shown.
+  for (const p of catalogue.products) {
+    for (const id of p.showcase?.licensing.offerIds ?? []) {
+      const o = liveOffers.find((x) => x.id === id);
+      if (!o) warnings.push(`Product "${p.id}" showcase names offer "${id}", which is not in the offer registry; it is not shown.`);
+      else if (o.productId !== p.id) problems.push(`Product "${p.id}" showcase names offer "${id}" of another product ("${o.productId}").`);
     }
   }
 
@@ -262,9 +308,38 @@ export function findByPackageId(reg: Registry, packageId: string): { product: Pr
   return null;
 }
 
-/** Approved, sellable offers for a product edition. */
-export function offersFor(reg: Registry, product: Product, editionId: string | null): Offer[] {
+/** Where an offer's availability window stands at `now` (epoch ms). */
+export function offerWindow(o: Pick<Offer, "availableFrom" | "availableUntil">, now: number): "upcoming" | "open" | "ended" {
+  if (o.availableFrom && now < Date.parse(o.availableFrom)) return "upcoming";
+  if (o.availableUntil && now >= Date.parse(o.availableUntil)) return "ended";
+  return "open";
+}
+
+/** True only for an offer that may be sold right now: approved for sale and inside its availability window. */
+export const offerOnSale = (o: Offer, now: number = Date.now()): boolean => o.status === "approved-for-sale" && offerWindow(o, now) === "open";
+
+/** Approved, sellable offers for a product edition (inside their availability window). */
+export function offersFor(reg: Registry, product: Product, editionId: string | null, now: number = Date.now()): Offer[] {
+  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && offerOnSale(o, now));
+}
+
+/** Every offer that was approved for sale for this edition, whatever its window: purchase history must outlive an offer's end. */
+export function offersEverSold(reg: Registry, product: Product, editionId: string | null): Offer[] {
   return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.status === "approved-for-sale");
+}
+
+/**
+ * Offers shown publicly for a product: announced or approved, not yet ended. `purchasable` is true only for an offer
+ * on sale while checkout is available; an announced offer never is.
+ */
+export function publicOffers(reg: Registry, product: Product, now: number, checkoutAvailable: boolean) {
+  return reg.offers
+    .filter((o) => o.productId === product.id && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, now) !== "ended")
+    .map((o) => ({
+      id: o.id, title: o.title, editionId: o.editionId, kind: o.kind, interval: o.interval, currency: o.currency, unitAmount: o.unitAmount,
+      status: o.status as "announced" | "approved-for-sale", availableFrom: o.availableFrom, availableUntil: o.availableUntil,
+      window: offerWindow(o, now), purchasable: checkoutAvailable && offerOnSale(o, now),
+    }));
 }
 
 /** Edition key used for entitlements. Products without editions use "default". */

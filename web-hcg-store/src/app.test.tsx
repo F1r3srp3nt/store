@@ -1,3 +1,4 @@
+import { resetStoreHealthForTests } from "./account/useStoreHealth";
 import { applyLivePublications } from "./domain/live-publications";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,6 +26,10 @@ type ServerStub = null | {
   /** /api/v1/publishing/products: "fail" answers 503 (the first `productsFailures` requests only, when set). */
   products?: "fail";
   productsFailures?: number;
+  /** Extra fields of /api/v1/health (e.g. hcgEnvironment). */
+  health?: Record<string, unknown>;
+  /** /api/public/v1/offers/<product>. */
+  publicOffers?: unknown;
 };
 let server: ServerStub = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -37,8 +42,9 @@ beforeEach(() => {
       if (!server) throw new TypeError("Failed to fetch");
       const path = String(input);
       if (path.endsWith("/api/v1/session")) return json({ user: null, ...server.session });
+      if (path.includes("/api/public/v1/offers/")) return server.publicOffers ? json(server.publicOffers) : json({ error: { code: "not_found", message: "Not found." } }, 404);
       if (path.endsWith("/api/v1/health"))
-        return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled" });
+        return json({ status: "ok", mode: "test", hcgConnect: "configured", entitlementAuthority: "test-ledger", payments: "test-mode", protectedDownloads: "disabled", ...server.health });
       const m = /\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(path);
       if (m) return json({ productId: m[1], signedIn: server.session.signedIn, editions: server.access?.(m[1]!) ?? [] });
       if (path.endsWith("/api/v1/publishing/me")) {
@@ -292,7 +298,6 @@ describe("store pages with the shipped catalogue", () => {
 
   it.each([
     ["hcg-clarity", "HCG Clarity"],
-    ["hcg-lifeos", "HCG LifeOS"],
     ["hcg-one-unleashed", "HCG ONE: Unleashed"],
   ])("%s shows its framed icon whole, next to an HTML heading", async (slug, name) => {
     const { container } = renderAt(`/apps/${slug}`);
@@ -375,6 +380,120 @@ describe("store pages with the shipped catalogue", () => {
     await screen.findByRole("heading", { level: 1, name: "Getting started" });
     expect(container.textContent).toMatch(/Downloading an .ipa file does not install it/);
     expect(container.textContent).not.toMatch(/disable (gatekeeper|smartscreen|sip)|spctl --master-disable|run anyway/i);
+  });
+});
+
+describe("privacy notices (shipped catalogue, signed out)", () => {
+  it("/privacy: the Store's notice is not published yet, shows only its factual status (no draft text), and lists every app's notice", async () => {
+    server = { session: { configured: true, signedIn: false } };
+    const { container } = renderAt("/privacy");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Store Privacy Policy" })).toBeInTheDocument();
+    const page = screen.getByTestId("privacy-page");
+    expect(page).toHaveAttribute("data-status", "in-preparation");
+    expect(within(page).getByTestId("privacy-not-published")).toHaveTextContent("HCG Store's privacy notice is being finalised and is not published yet.");
+    expect(container.textContent).not.toMatch(/⟦|Q\d+⟧|TBD|placeholder/);
+    expect(container.querySelector("[data-testid=privacy-meta]")).toBeNull();
+    const apps = within(screen.getByTestId("privacy-app-list")).getAllByRole("link");
+    expect(apps).toHaveLength(11); // every listed product; drafts are never listed
+    expect(apps.find((a) => a.textContent === "HCG Mail")).toHaveAttribute("href", "/privacy/products/hcg-mail");
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex, nofollow");
+  });
+
+  it("/privacy/<slug>: each app's notice has its own stable URL; the Store's processing is kept apart", async () => {
+    renderAt("/privacy/hcg-mail");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Mail Privacy Policy" })).toBeInTheDocument();
+    expect(screen.getByTestId("privacy-not-published")).toHaveTextContent("The privacy notice for HCG Mail is being finalised");
+    expect(within(screen.getByTestId("privacy-store-note")).getByRole("link", { name: "HCG Store's Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    cleanup();
+    renderAt("/privacy/hcg-terminal");
+    expect(await screen.findByTestId("privacy-not-published")).toHaveTextContent("HCG Terminal is not distributed through HCG Store yet.");
+    cleanup();
+    // Unknown and unlisted (draft) products have no page.
+    for (const path of ["/privacy/not-a-product", "/privacy/hcg-ads"]) {
+      renderAt(path);
+      expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("Privacy Centre: the legacy /privacy/<slug> address redirects; HCG Mail's prepared declaration is never shown as approved", async () => {
+    renderAt("/privacy/hcg-mail");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Mail Privacy Policy" })).toBeInTheDocument();
+    const decl = screen.getByTestId("privacy-declaration");
+    expect(within(decl).queryByTestId("privacy-declaration-approved")).toBeNull();
+    expect(within(decl).getByTestId("privacy-declaration-prepared")).toHaveTextContent("Prepared, not reviewed. This declaration has been prepared but not yet reviewed or approved");
+    expect(within(decl).getByTestId("privacy-declaration-ai")).toBeInTheDocument();
+    const topics = within(decl).getByTestId("privacy-topics").querySelectorAll("li.privacy-topic");
+    expect(topics).toHaveLength(19);
+    const children = decl.querySelector('[data-topic="children"]')!;
+    expect(children).toHaveAttribute("data-classification", "unverified");
+    expect(children).toHaveTextContent("This is not a confirmation that nothing happens.");
+    expect(decl.textContent).not.toMatch(/\/Users\//);
+    cleanup();
+    renderAt("/privacy/products");
+    const row = (await screen.findByTestId("privacy-products-table")).querySelector('tr[data-product="hcg-terminal"]')!;
+    expect(within(row as HTMLElement).getByTestId("privacy-declaration-status")).toHaveTextContent("Not declared yet");
+    expect(screen.getByTestId("privacy-products-table").textContent).not.toContain("Approved");
+  });
+
+  it("Privacy Centre: cookies, rights, changes and terms are public, honest about what is not published, and in Norwegian too", async () => {
+    server = { session: { configured: true, signedIn: false } };
+    renderAt("/privacy/cookies");
+    const table = await screen.findByTestId("privacy-cookie-table");
+    expect([...table.querySelectorAll("tbody code")].map((c) => c.textContent)).toEqual(["__Host-hcg_store_session", "hcg-store.theme", "hcg-store.effects", "hcg-store.uploads"]);
+    cleanup();
+    renderAt("/privacy/rights");
+    expect(await screen.findByRole("heading", { level: 1, name: "Your privacy rights" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("privacy-rights-list")).getAllByRole("term").map((t) => t.textContent)).toEqual(["Access", "Correction", "Deletion", "Restriction", "Objection", "Portability", "Withdraw consent"]);
+    expect(await screen.findByTestId("privacy-request-closed")).toBeInTheDocument();
+    expect(screen.queryByTestId("privacy-request-form")).toBeNull();
+    cleanup();
+    renderAt("/privacy/rights?lang=nb");
+    expect(await screen.findByRole("heading", { level: 1, name: "Dine personvernrettigheter" })).toBeInTheDocument();
+    expect(screen.getByTestId("privacy-rights")).toHaveAttribute("lang", "nb");
+    expect(within(screen.getByTestId("privacy-centre-nav")).getByRole("link", { name: "Informasjonskapsler" })).toHaveAttribute("href", "/privacy/cookies?lang=nb");
+    cleanup();
+    renderAt("/privacy/changelog");
+    expect(await screen.findByTestId("privacy-changelog-empty")).toBeInTheDocument();
+    cleanup();
+    const { container } = renderAt("/terms");
+    expect(await screen.findByTestId("terms-not-published")).toHaveTextContent("not published on this site yet");
+    const footer = within(container.querySelector(".site-footer")!);
+    expect(footer.getByTestId("footer-cookies")).toHaveAttribute("href", "/privacy/cookies");
+    expect(footer.getByTestId("footer-privacy-rights")).toHaveAttribute("href", "/privacy/rights");
+    expect(footer.getByTestId("footer-terms")).toHaveAttribute("href", "/terms");
+  });
+
+  it("every product listing and the footer link to the privacy policy", async () => {
+    const { container } = renderAt("/apps/hcg-terminal");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG Terminal" })).toBeInTheDocument();
+    const links = screen.getAllByTestId("product-privacy-link");
+    expect(links.length).toBeGreaterThanOrEqual(2); // header and Documentation and support
+    for (const a of links) expect(a).toHaveAttribute("href", "/privacy/products/hcg-terminal");
+    expect(within(container.querySelector(".site-footer")!).getByTestId("footer-privacy")).toHaveAttribute("href", "/privacy");
+    cleanup();
+    renderAt("/apps");
+    await screen.findByRole("heading", { level: 1 });
+    const cardLinks = [...document.querySelectorAll<HTMLAnchorElement>(".product-card__privacy")].map((a) => a.getAttribute("href"));
+    expect(cardLinks.length).toBeGreaterThan(0);
+    expect(cardLinks.every((h) => /^\/privacy\/products\/[a-z0-9-]+$/.test(h ?? ""))).toBe(true);
+  });
+});
+
+describe("staging test Store", () => {
+  it("a Store trusting HCG's STAGING issuer says so on every page; a production Store shows no such banner", async () => {
+    resetStoreHealthForTests();
+    server = { session: { configured: true, signedIn: false }, health: { hcgEnvironment: "staging", hcgConnectIssuer: "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1" } };
+    renderAt("/");
+    const banner = await screen.findByTestId("staging-banner");
+    expect(banner).toHaveTextContent("STAGING (synthetic accounts).");
+    expect(banner).toHaveTextContent("https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1");
+    cleanup();
+    resetStoreHealthForTests();
+    server = { session: { configured: true, signedIn: false }, health: { hcgEnvironment: "production" } };
+    renderAt("/");
+    expect(await screen.findByRole("heading", { level: 1, name: /HCG Store/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("staging-banner")).toBeNull();
   });
 });
 
@@ -822,6 +941,7 @@ describe("Launch page (published product with landing content)", () => {
     expect(downloads[0]).toHaveTextContent("Download for Windows");
     expect(downloads[0]).toHaveTextContent("Windows x64 · EXE · 114 MB");
     expect(container.querySelector(".launch-hero__facts")).toHaveTextContent(/1\.0\.0-beta\.1.*Free.*Windows x64.*114 MB.*None required/);
+    expect(within(container.querySelector(".launch-hero__facts") as HTMLElement).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy/products/hcg-mail");
     // The unsigned warning is next to the download, not hidden.
     expect(screen.getAllByText("Not code-signed.").length).toBeGreaterThan(0);
     // macOS is announced, never offered; nothing links to GitHub or another file host.
@@ -915,3 +1035,130 @@ describe("Launch page (published product with landing content)", () => {
     expect(container.querySelector(".launch")).toBeNull();
   });
 });
+
+describe("LifeOS showcase (announced product, no release)", () => {
+  const OSLO_MIDNIGHT = Date.parse("2027-01-01T00:00:00+01:00");
+  const at = (ms: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(ms);
+  };
+  afterEach(() => vi.useRealTimers());
+  /** Nothing is sold from the page, no "was" price, no countdown, no unapproved subscription price. */
+  const expectHonestPricing = (container: HTMLElement) => {
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/\bwas\b\s*\d|previously|\bsave\s+\d|\d+\s*%\s*off|hours? left|days? left|only \d+ left|countdown/i);
+    expect(text).not.toMatch(/79\s*NOK/);
+    expect(screen.queryByRole("link", { name: /^download/i })).toBeNull();
+    for (const b of screen.queryAllByRole("button", { name: /purchas|buy/i })) expect(b).toBeDisabled();
+    for (const re of FORBIDDEN) expect(text).not.toMatch(re);
+  };
+
+  it("presents the founding offer from HCG Store's registry on a static host, with purchasing disabled", async () => {
+    at(Date.parse("2026-12-13T12:00:00Z"));
+    const { container } = renderAt("/apps/hcg-lifeos");
+    expect(await screen.findByRole("heading", { level: 1, name: "HCG LifeOS Your life. Your quests. Your progress." })).toBeInTheDocument();
+    expect(screen.getByText(/Transform everyday responsibilities into quests/)).toBeInTheDocument();
+    const offer = container.querySelector(".showcase-offer") as HTMLElement;
+    await within(offer).findByText("Founding Player Edition");
+    expect(offer).toHaveTextContent("699 NOK");
+    expect(offer).toHaveTextContent("Introductory price through 31 December 2026.");
+    expect(offer).toHaveTextContent("Planned regular price from 1 January 2027: 999 NOK");
+    expect(within(offer).getByRole("button", { name: /Purchasing opens after approval/ })).toBeDisabled();
+    // The artwork is the real image, whole, with the founder's provenance; one high-priority image.
+    const hero = container.querySelector(".showcase-hero__art img")!;
+    expect(hero.getAttribute("src")).toBe("/media/products/hcg-lifeos/showcase-1672.webp");
+    expect(container.querySelectorAll("img[fetchpriority='high']")).toHaveLength(1);
+    expect(screen.getByText(/Subscription pricing shown in the artwork is not yet approved/)).toBeInTheDocument();
+    // Licences: both perpetual offers, subscriptions and organisations without prices.
+    const licences = container.querySelector(".showcase-licences") as HTMLElement;
+    expect(licences.querySelector("[data-offer='lifeos-founding-player']")).toHaveTextContent("699 NOK");
+    expect(licences.querySelector("[data-offer='lifeos-standalone']")).toHaveTextContent(/Planned from 1 January 2027.*999 NOK/);
+    expect(within(licences).getByText("Monthly and annual subscriptions").closest("article")).toHaveTextContent("Price pending approval");
+    expect(screen.getByText(/planned regular price after the introductory period\. It is not a previous selling price\./)).toBeInTheDocument();
+    expect(screen.getByText(/offer registry/)).toBeInTheDocument();
+    expectHonestPricing(container);
+  });
+
+  it("shows only the regular licence once the introductory offer has ended (1 January 2027, 00:00 Oslo)", async () => {
+    at(OSLO_MIDNIGHT);
+    const { container } = renderAt("/apps/hcg-lifeos");
+    const offer = await waitForOffer(container);
+    await within(offer).findByText("Lifetime License");
+    expect(offer).toHaveTextContent("999 NOK");
+    expect(container.textContent).not.toMatch(/Founding Player Edition|Introductory price/);
+    expectHonestPricing(container);
+  });
+
+  it("prefers live prices from the HCG Store server", async () => {
+    at(Date.parse("2026-12-13T12:00:00Z"));
+    server = {
+      session: { configured: true, signedIn: false },
+      publicOffers: {
+        format: "hcg.store.offers/1", product: { id: "hcg-lifeos", slug: "hcg-lifeos", name: "HCG LifeOS" }, serverTime: "2026-12-13T12:00:00Z", checkoutAvailable: false,
+        offers: [{ id: "lifeos-founding-player", title: "Founding Player Edition", editionId: null, kind: "one-time", interval: null, currency: "NOK", unitAmount: 69900, status: "announced", availableFrom: null, availableUntil: "2027-01-01T00:00:00+01:00", window: "open", purchasable: false }],
+      },
+    };
+    const { container } = renderAt("/apps/hcg-lifeos");
+    expect(await screen.findByText(/served by HCG Store/)).toBeInTheDocument();
+    expect(container.querySelector(".showcase-offer")).toHaveTextContent("699 NOK");
+    expect(container.querySelector("[data-offer='lifeos-standalone']")).toBeNull();
+    expectHonestPricing(container);
+  });
+
+  it("labels every feature with its status (none is available before a release) and draws no fake screenshots", async () => {
+    const { container } = renderAt("/apps/hcg-lifeos");
+    await screen.findByRole("heading", { level: 2, name: "Everything in one progression system." });
+    const features = [...container.querySelectorAll(".showcase-feature")];
+    expect(features).toHaveLength(12);
+    expect(features.every((f) => ["in-qualification", "planned"].includes(f.getAttribute("data-status")!))).toBe(true);
+    expect(container.querySelector("#feature-intelligent-organization")).toHaveTextContent("Planned");
+    expect(container.querySelector(".showcase-feature__shot")).toBeNull();
+    expect(screen.getByText(/Nothing on this page is a mock-up of the app/)).toBeInTheDocument();
+    expect(container.querySelector("#feature-pip img")).toHaveAttribute("src", "/media/products/hcg-lifeos/pip-480.webp");
+    // Standalone, optional HCG Connect, FR33D0M separately licensed and not included.
+    expect(screen.getByText("Standalone LifeOS").closest("li")).toHaveTextContent("Included");
+    expect(screen.getByText("HCG Connect").closest("li")).toHaveTextContent(/Optional.*never required/);
+    expect(screen.getByText("FR33D0M integration").closest("li")).toHaveTextContent(/separate licence.*does not include FR33D0M/);
+    // Organisations: no prices, and the inquiry button says why it is disabled.
+    expect(screen.getByRole("heading", { level: 2, name: "Bring LifeOS to your organization." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Partnership inquiry" })).toBeDisabled();
+    // Development status: no release claim and no "never compiled" claim.
+    expect(container.textContent).not.toMatch(/has not (yet )?been compiled|1\.0 (is )?released|available now/i);
+    expect(container.textContent).toMatch(/0\.3\.0 macOS candidate/);
+  });
+
+  it("runs the illustrative quest demo, clearly labelled, without storing anything", async () => {
+    const user = userEvent.setup();
+    const { container } = renderAt("/apps/hcg-lifeos");
+    const demo = (await screen.findByRole("group", { name: /Illustration/ })) as HTMLElement;
+    const input = within(demo).getByLabelText("A responsibility");
+    await user.clear(input);
+    await user.type(input, "Water the plants");
+    await user.click(within(demo).getByRole("button", { name: "Make it a quest" }));
+    expect(within(demo).getByText("Water the plants")).toBeInTheDocument();
+    await user.selectOptions(within(demo).getByLabelText("Realm"), "Home");
+    await user.selectOptions(within(demo).getByLabelText("Priority"), "high");
+    await user.click(within(demo).getByRole("button", { name: "Add to the board" }));
+    await user.click(within(demo).getByRole("button", { name: /Complete quest/ }));
+    expect(within(demo).getByText("Level up! On to the next quest.")).toBeInTheDocument();
+    expect(within(demo).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
+    expect(container.querySelector(".quest-demo [aria-current='step']")).toHaveTextContent("Level up");
+    await user.click(within(demo).getByRole("button", { name: "Start again" }));
+    expect(within(demo).getByRole("button", { name: "Make it a quest" })).toBeInTheDocument();
+  });
+
+  it("forwards the /lifeos short link to the product page", async () => {
+    renderAt("/lifeos?utm_source=instagram");
+    expect(await screen.findByRole("heading", { level: 1, name: /^HCG LifeOS/ })).toBeInTheDocument();
+  });
+
+  it("keeps unknown single-segment paths as not found", async () => {
+    renderAt("/no-such-short-link");
+    expect(await screen.findByRole("heading", { level: 1, name: /not found/i })).toBeInTheDocument();
+  });
+});
+
+async function waitForOffer(container: HTMLElement): Promise<HTMLElement> {
+  await screen.findByRole("heading", { level: 2, name: /Edition|License/ });
+  return container.querySelector(".showcase-offer") as HTMLElement;
+}

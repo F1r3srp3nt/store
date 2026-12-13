@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useAdminMe } from "../admin/useAdminMe";
 import { CatalogueGate } from "../app/catalogue-context";
 import { AccessPanel } from "../components/AccessPanel";
@@ -12,6 +12,7 @@ import {
 } from "../components/Icons";
 import { MediaImage } from "../components/MediaImage";
 import { PageMeta } from "../components/PageMeta";
+import { PrivacyPolicyLink } from "../components/PrivacyPolicyLink";
 import { ScreenshotGallery } from "../components/ScreenshotGallery";
 import { ACCENT_RGB, ProductBanner, ProductMark } from "../components/ProductArt";
 import { ReleasePanel } from "../components/Release";
@@ -28,6 +29,7 @@ import {
 import { assetUrl } from "../lib/format";
 import { NotFoundContent } from "./NotFoundPage";
 import { ProductLaunch } from "./ProductLaunch";
+import { ProductShowcase } from "./ProductShowcase";
 
 export function ProductPage() {
   const { slug = "" } = useParams();
@@ -38,12 +40,34 @@ export function ProductPage() {
         // Draft entries (named by HCG, not yet described) have no page.
         const product = found && found.visibility !== "draft" ? found : undefined;
         // A product with launch content and a current published release gets the launch page; release facts on it come
-        // from HCG Store. Every other product keeps the detail page.
+        // from HCG Store. An announced product with a showcase and no release yet gets the showcase. Every other product
+        // keeps the detail page.
+        const released = product ? !!currentRelease(c, product) : false;
         return product ? (
-          product.landing && currentRelease(c, product) ? <ProductLaunch catalogue={c} product={product} /> : <ProductDetail catalogue={c} product={product} />
+          product.landing && released ? (
+            <ProductLaunch catalogue={c} product={product} />
+          ) : product.showcase && !released && !product.supersededBy ? (
+            <ProductShowcase catalogue={c} product={product} />
+          ) : (
+            <ProductDetail catalogue={c} product={product} />
+          )
         ) : (
           <NotFoundContent what="product" />
         );
+      }}
+    </CatalogueGate>
+  );
+}
+
+/** /<short path> (e.g. /lifeos) → the product page. Unknown paths render the storefront's "not found" page. */
+export function ShortLinkPage() {
+  const { short = "" } = useParams();
+  const { search, hash } = useLocation();
+  return (
+    <CatalogueGate>
+      {(c) => {
+        const p = c.products.find((x) => x.visibility !== "draft" && x.showcase?.social.shortPath === short.toLowerCase());
+        return p ? <Navigate to={{ pathname: `/apps/${p.slug}`, search, hash }} replace /> : <NotFoundContent what="page" />;
       }}
     </CatalogueGate>
   );
@@ -134,6 +158,9 @@ function ProductDetail({
                   : "Platforms not announced"}
               </span>
             </div>
+            <p className="product-hero__privacy">
+              <PrivacyPolicyLink slug={product.slug} />
+            </p>
             {product.hcgRepo.length > 0 && (
               <p className="product-hero__repo">
                 {product.hcgRepo.map((l) => (
@@ -328,10 +355,15 @@ function ProductResources({
   product: Product;
 }) {
   const related = relatedProductsOf(catalogue, product);
-  if (!product.documentation.length && !product.support.length && !related.length) return null;
   return (
     <section aria-labelledby="resources-title" className="panel">
       <h2 id="resources-title">Documentation and support</h2>
+      <div>
+        <h3 className="feature-heading">Privacy</h3>
+        <ul className="feature-list feature-list--plain">
+          <li><PrivacyPolicyLink slug={product.slug} /></li>
+        </ul>
+      </div>
       {[
         ["Documentation", product.documentation],
         ["Support", product.support],

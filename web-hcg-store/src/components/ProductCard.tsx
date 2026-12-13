@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { PrivacyPolicyLink } from "./PrivacyPolicyLink";
 import { hcgRepoProductUrl } from "../config/runtime";
 import type { Catalogue } from "../domain/catalogue";
 import { availability, currentRelease } from "../domain/model";
@@ -133,6 +134,7 @@ export function ProductCard({
               HCG Repo <IconExternal />
             </a>
           )}
+          <PrivacyPolicyLink slug={product.slug} className="product-card__privacy" />
         </div>
       </div>
     </article>

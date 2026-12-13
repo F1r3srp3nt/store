@@ -1,0 +1,112 @@
+/* ---------- Adaptive product media (STORE-MEDIA-002) ----------
+ * Cover and banner artwork in the frame chosen in the Control Center (src/domain/media-presentation.ts):
+ *   --ar / --ar-m           the frame's aspect ratio at desktop / mobile widths (already within the layout's limits)
+ *   --cw / --cw-m           the content's width as a share of the frame (100% unless the frame was clamped)
+ *   --content-ar            the visible content's own aspect ratio (the crop's, or the whole image's)
+ * The content box always has the content's own shape, so the image inside is never stretched; a clamped frame shows
+ * neutral space around it instead of cropping. */
+.art-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: var(--ar);
+  overflow: hidden;
+}
+.art-frame__content {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--cw);
+  aspect-ratio: var(--content-ar);
+  overflow: hidden;
+}
+.art-frame__content > .art-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.art-frame__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The box already has the image's shape; contain is a guard, never a crop. */
+  object-fit: contain;
+}
+.art-frame__img--crop {
+  position: absolute;
+  max-width: none;
+  /* Sized by percentages that keep the image's own proportions (see ArtFrame). */
+  object-fit: fill;
+}
+@media (max-width: 700px) {
+  .art-frame {
+    aspect-ratio: var(--ar-m);
+  }
+  .art-frame__content {
+    width: var(--cw-m);
+  }
+}
+
+/* Card covers: the frame sizes the cover (the 16:10 panel applies only to screenshots and marks). */
+.product-cover--art {
+  aspect-ratio: auto;
+  display: flex;
+  align-items: center;
+}
+/* Phones give card art a 2:1 panel (for screenshots and marks). Cover artwork sizes its own frame instead: a taller
+ * frame would be cut by 2:1, and a 3:1 cover would sit in empty bands. */
+@media (max-width: 600px) {
+  .product-card__art:has(> .product-cover--art) {
+    aspect-ratio: auto;
+  }
+}
+/* Product page banner: the frame sizes the banner. */
+.product-banner {
+  display: flex;
+  align-items: center;
+}
+
+/*
+ * Cards with different cover shapes in one row keep their text aligned: each card is a two-row subgrid (art, body), so
+ * every card in a row gets the row's tallest art area, and a shorter cover is centred in it on the card's dark panel.
+ * Rows where every cover has the same shape (all 3:1, the default) look exactly as before.
+ */
+@supports (grid-template-rows: subgrid) {
+  .product-grid > li,
+  .shelf__item {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .shelf__track {
+    grid-template-rows: auto 1fr;
+  }
+  .product-grid > li > .product-card,
+  .shelf__item > .product-card,
+  .featured > .product-card--card {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .featured > .product-card--feature {
+    grid-row: span 2;
+  }
+  .product-grid > li > .product-card--no-art > .product-card__body,
+  .shelf__item > .product-card--no-art > .product-card__body,
+  .featured > .product-card--no-art > .product-card__body {
+    grid-row: 1 / span 2;
+  }
+  .product-grid > li > .product-card > .product-card__art,
+  .shelf__item > .product-card > .product-card__art,
+  .featured > .product-card--card > .product-card__art {
+    display: flex;
+    align-items: center;
+    background: #000;
+  }
+  .product-card__art > .product-cover {
+    width: 100%;
+  }
+}

@@ -385,3 +385,22 @@ html[data-theme="frost"] .cc-unknown { color: #8a5a00; }
   .adm-top__logo { height: 24px; }
   .adm-top__tag { font-size: 9px; padding: 1px 6px; }
 }
+
+/* ---------- Adaptive product media in the page editor (STORE-MEDIA-002) ---------- */
+.ppe-slot__preview--framed { display: block; border-style: solid; background: #000; }
+.ppe-pres { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); min-width: 0; }
+.ppe-pres legend { padding: 0 4px; font-weight: 600; }
+.ppe-pres__fits { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.ppe-pres__fit { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+.ppe-pres__fit.is-on { border-color: var(--cyan-glow); background: rgb(var(--accent-rgb) / 0.06); }
+.ppe-pres__fit span { display: grid; gap: 2px; }
+.ppe-pres__fit small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.ppe-pres__custom { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ppe-pres__custom input { width: 5em; }
+.ppe-frames { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.ppe-frames__item { margin: 0; display: grid; gap: 4px; max-width: 100%; }
+.ppe-frames__box { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; background: #000; }
+.ppe-sizes { display: grid; gap: 4px; }
+/* Fixed-width frame previews must never widen the slot on a phone. */
+.ppe-slot { grid-template-columns: minmax(0, 1fr); }
+.ppe-frames__item > figcaption { overflow-wrap: anywhere; }

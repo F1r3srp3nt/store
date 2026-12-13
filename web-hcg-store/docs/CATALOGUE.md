@@ -203,6 +203,27 @@ left out of My HCG apps. Publish one by filling in HCG's facts and setting `visi
 The test fixture in `tests/fixtures/catalogue-demo/` is labelled fake data and is never built for
 production.
 
+## Pre-release showcases (`showcase`)
+
+A product HCG has announced but not released can carry a `showcase` block (schema `ShowcaseSchema`). While the
+product has **no** current release, its page uses the showcase template (`src/pages/ProductShowcase.tsx`); once a
+release is current, the launch page (or the detail page) takes over. First use: HCG LifeOS
+([LIFEOS-COMMERCE.md](LIFEOS-COMMERCE.md)).
+
+- **Marketing and status only.** Headline, description, the founder-supplied hero artwork (shown whole, with
+  provenance), positioning, feature cards, the optional mascot, the illustrative demo, the ways to use the product,
+  licence types without prices, organisations, platform statements and social metadata.
+- **Feature status is explicit:** `in-qualification`, `planned`, or `available`. `available` is refused until the
+  product has an approved current release. A feature's `media` may only be a genuine `screenshot`; with none, nothing
+  is drawn in its place.
+- **No prices in the catalogue.** `licensing.offerIds` names offers in HCG Store's offer registry
+  (`server/data/offers.json`); the page reads their prices from `/api/public/v1/offers/<product>` (or, on a static
+  host, from the registry bundled at build time). See [PAYMENTS.md](PAYMENTS.md#offer-status-and-availability-window).
+- **Short link.** `social.shortPath` (e.g. `lifeos`) redirects `/<short>` to the product page, keeping the query string.
+  Storefront route names are refused, and two products cannot share one.
+- **Social head.** `social.title`, `social.description` and the 1200×630 `social.ogImage` are used for the page's
+  `<title>`, Open Graph and Twitter tags, by the server and in the GitHub Pages build (`staticProductPages`).
+
 ## Launch pages for published products (`landing`)
 
 A product with a `landing` block **and** a current published release gets the launch page template

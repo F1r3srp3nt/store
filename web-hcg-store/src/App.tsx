@@ -8,11 +8,12 @@ import { BrowsePage } from "./pages/BrowsePage";
 import { CheckoutReturnPage } from "./pages/CheckoutReturnPage";
 import { ControlCenterPage } from "./pages/ControlCenterPage";
 import { GettingStartedPage } from "./pages/GettingStartedPage";
+import { LegacyProductPrivacyRedirect, PrivacyChangelogPage, PrivacyCookiesPage, PrivacyPage, PrivacyProductsPage, PrivacyRightsPage, ProductPrivacyPage, TermsPage } from "./pages/PrivacyPage";
 import { HomePage } from "./pages/HomePage";
 import { ReleaseManagerPage } from "./pages/ReleaseManagerPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { ProductPage } from "./pages/ProductPage";
+import { ProductPage, ShortLinkPage } from "./pages/ProductPage";
 import { ReleaseHistoryPage } from "./pages/ReleaseHistoryPage";
 import { selectCatalogueProvider, type CatalogueProvider } from "./providers";
 
@@ -25,10 +26,20 @@ export function AppRoutes() {
         <Route path="apps/:slug" element={<ProductPage />} />
         <Route path="apps/:slug/releases" element={<ReleaseHistoryPage />} />
         <Route path="getting-started" element={<GettingStartedPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="privacy/products" element={<PrivacyProductsPage />} />
+        <Route path="privacy/products/:slug" element={<ProductPrivacyPage />} />
+        <Route path="privacy/cookies" element={<PrivacyCookiesPage />} />
+        <Route path="privacy/rights" element={<PrivacyRightsPage />} />
+        <Route path="privacy/changelog" element={<PrivacyChangelogPage />} />
+        <Route path="privacy/:slug" element={<LegacyProductPrivacyRedirect />} />
+        <Route path="terms" element={<TermsPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />
         <Route path="checkout/return" element={<CheckoutReturnPage />} />
+        {/* Product short links (catalogue showcase.social.shortPath, e.g. /lifeos); any other single segment is not found. */}
+        <Route path=":short" element={<ShortLinkPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       {/* HCG Store administration: its own layout, outside the public storefront (administrators only). */}

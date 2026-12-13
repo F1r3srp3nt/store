@@ -1,0 +1,24 @@
+{
+  "apiBaseUrl" : "https://migration.hakmicapitalgroup.com",
+  "authorizationEndpoint" : "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1/oauth/authorize",
+  "clientId" : "2bf540c6-9313-428f-b60b-f6c40e4fa595",
+  "contractVersion" : "hcg.store-manager.connect/1",
+  "ecosystemApiPath" : "/api/public/ecosystem/v1",
+  "integrationKey" : "hcg-store-manager-macos-testing",
+  "issuer" : "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1",
+  "jwksEndpoint" : "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1/.well-known/jwks.json",
+  "productId" : "hcg.store.manager",
+  "redirectUris" : [
+    "http://127.0.0.1:47830/callback",
+    "http://127.0.0.1:47831/callback",
+    "http://127.0.0.1:47832/callback"
+  ],
+  "scopes" : [
+    "openid",
+    "email",
+    "profile"
+  ],
+  "storeURL" : "http://127.0.0.1:8787",
+  "test" : true,
+  "tokenEndpoint" : "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1/oauth/token"
+}

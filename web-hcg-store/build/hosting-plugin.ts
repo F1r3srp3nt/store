@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { findSecretLikePublicEnvNames, parseDeploymentConfig, type DeploymentConfig } from "../src/config/deployment";
+import { validateCatalogue, type Catalogue } from "../src/domain/catalogue";
+import { productHead, withProductHead, type LiveRelease } from "../server/src/product-head";
 
 interface Options {
   env: Record<string, string>;
@@ -21,10 +23,16 @@ export function knownRoutes(slugs: string[]): string[] {
   return [
     "apps",
     "getting-started",
+    "privacy",
+    "privacy/products",
+    "privacy/cookies",
+    "privacy/rights",
+    "privacy/changelog",
+    "terms",
     "account",
     "library",
     "checkout/return",
-    ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`]),
+    ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`, `privacy/${s}`, `privacy/products/${s}`]),
   ];
 }
 
@@ -78,6 +86,41 @@ export function securityHeaders(cfg: DeploymentConfig, env: Record<string, strin
   };
   if (!cfg.indexingAllowed) headers["X-Robots-Tag"] = "noindex, nofollow";
   return headers;
+}
+
+/** The catalogue as the app sees it (validated, defaults applied), or null when it does not validate. */
+function readCatalogue(dir: string): Catalogue | null {
+  try {
+    const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown;
+    const r = validateCatalogue(read("products.json"), read("releases.json"));
+    return r.ok ? r.catalogue : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Static pages with a product's own <head> (title, description, canonical URL, Open Graph image), for hosts without
+ * the HCG Store server: link previews on social networks do not run JavaScript. Release facts come from the
+ * catalogue's current release; a pre-release showcase uses its social title and image. Short links (e.g. /lifeos)
+ * get the same head; the app then forwards them to the product page, keeping the query string.
+ */
+export function staticProductPages(catalogue: Catalogue, origin: string, shell: string): { route: string; html: string }[] {
+  const out: { route: string; html: string }[] = [];
+  for (const p of catalogue.products) {
+    if (p.visibility === "draft" || p.supersededBy) continue;
+    const rel = p.currentReleaseId ? catalogue.releases.find((r) => r.id === p.currentReleaseId) : undefined;
+    const live: LiveRelease[] = rel
+      ? [{ version: rel.version, channel: rel.channel, files: rel.artifacts.map((a) => ({ platform: a.platform, architectures: a.architectures, minimumOs: a.minimumOs })) }]
+      : [];
+    const head = productHead({ catalogue, slug: p.slug, origin, live });
+    if (!head) continue;
+    const html = withProductHead(shell, head);
+    out.push({ route: `apps/${p.slug}`, html });
+    const short = p.showcase?.social.shortPath;
+    if (short) out.push({ route: short, html });
+  }
+  return out;
 }
 
 function readSlugs(dir: string): string[] {
@@ -140,6 +183,16 @@ export function hcgHostingPlugin({ env, catalogueDir, basePath, hostingTarget = 
         writeFileSync(file, shell);
       }
       writeFileSync(join(outDir, "404.html"), shell);
+      // Product pages and short links with the product's own head (needs the public origin for absolute URLs).
+      const catalogue = readCatalogue(catalogueDir);
+      if (catalogue && cfg.publicOrigin) {
+        const origin = `${cfg.publicOrigin}${basePath.replace(/\/$/, "")}`;
+        for (const { route, html } of staticProductPages(catalogue, origin, shell)) {
+          const file = join(outDir, `${route}.html`);
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, html);
+        }
+      }
     },
     generateBundle() {
       const base = basePath.endsWith("/") ? basePath : `${basePath}/`;

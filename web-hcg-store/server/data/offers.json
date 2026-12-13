@@ -1,4 +1,37 @@
 {
-  "$comment": "Server-authoritative offers (prices) for HCG Store. EMPTY ON PURPOSE: HCG has not set a price for any product, no product has a confirmed central product ID, and no payment provider is approved. An offer can be approved for sale only for a product edition with an approved current release (no preorder policy exists). See docs/PAYMENTS.md.",
-  "offers": []
+  "$comment": "Server-authoritative offers (prices) for HCG Store. Nothing here is for sale: no payment provider is approved, and an offer can be approved for sale only for a product edition with an approved current release (no preorder policy exists). `announced` offers show a founder-supplied price publicly and can never be bought; their availability window is enforced by the server. HCG LifeOS prices supplied by the founder on 13 December 2026 (mission STORE-LIFEOS-001); subscription prices are not set and are deliberately absent. See docs/PAYMENTS.md and docs/LIFEOS-COMMERCE.md.",
+  "offers": [
+    {
+      "id": "lifeos-founding-player",
+      "productId": "hcg-lifeos",
+      "centralProductId": "hcg.lifeos",
+      "editionId": null,
+      "title": "Founding Player Edition",
+      "kind": "one-time",
+      "interval": null,
+      "currency": "NOK",
+      "unitAmount": 69900,
+      "grants": [{ "edition": "default" }],
+      "status": "announced",
+      "availableFrom": null,
+      "availableUntil": "2027-01-01T00:00:00+01:00",
+      "testOnly": false
+    },
+    {
+      "id": "lifeos-standalone",
+      "productId": "hcg-lifeos",
+      "centralProductId": "hcg.lifeos",
+      "editionId": null,
+      "title": "Lifetime License",
+      "kind": "one-time",
+      "interval": null,
+      "currency": "NOK",
+      "unitAmount": 99900,
+      "grants": [{ "edition": "default" }],
+      "status": "announced",
+      "availableFrom": "2027-01-01T00:00:00+01:00",
+      "availableUntil": null,
+      "testOnly": false
+    }
+  ]
 }

@@ -1,0 +1,818 @@
+{
+  "$comment": "Product privacy declarations (hcg.privacy-declaration v1, docs/privacy/CONTRACTS.md). Entries with source \"prepared\" are drafts for review. Approved entries come only from HCG Store approvals via `npm run privacy:sync`; never edit them by hand. A product without an entry has no declaration: every answer is unverified.",
+  "schemaVersion": 1,
+  "declarations": [
+    {
+      "content": {
+        "format": "hcg.privacy-declaration",
+        "formatVersion": 1,
+        "productId": "hcg-mail",
+        "declarationVersion": "1.0",
+        "appliesTo": {
+          "platforms": [
+            {
+              "platform": "windows",
+              "versions": {
+                "from": "1.0.0-beta.1",
+                "to": "1.0.0-beta.1"
+              }
+            }
+          ],
+          "channels": [
+            "beta"
+          ],
+          "releaseIds": [
+            "rel-bc6c2096b73a977f"
+          ]
+        },
+        "controller": {
+          "kind": "hcg-no-processing",
+          "note": "Hakmi Capital Group publishes HCG Mail and receives no personal data from it. The user's e-mail provider is responsible for the mail it stores and processes."
+        },
+        "privacyPolicy": {
+          "noticeId": "hcg-mail",
+          "version": null
+        },
+        "topics": {
+          "accountRequirements": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "No HCG account",
+                "detail": "The app works without signing in to HCG.",
+                "evidence": [
+                  {
+                    "kind": "release-record",
+                    "ref": "store-api: release-resolution hcg-mail options[0].access requiresHcgAccount=false",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Your own mail account",
+                "detail": "Name, e-mail address, user name, password and server settings of a mailbox at a provider the user chooses.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Accounts/MailAccount.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Microsoft and Google sign-in",
+                "detail": "Not set up in this release: the client IDs in the binary are empty, so the sign-in buttons cannot complete. Sign-in can only be switched on by the user setting HCG_MAIL_MICROSOFT_CLIENT_ID or HCG_MAIL_GOOGLE_CLIENT_ID/_SECRET environment variables.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:76-90",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "binary",
+                    "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                    "note": "OAuth client ID values are empty.",
+                    "origin": "ai-assisted"
+                  }
+                ],
+                "classification": "no"
+              }
+            ],
+            "evidence": [],
+            "summary": "No HCG account. A mail account with the user's own e-mail provider (IMAP and SMTP with a password or app password) is needed to use the app."
+          },
+          "personalData": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Account details",
+                "detail": "Display name, e-mail address, user name and server settings (accounts.json); password in Windows Credential Manager.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonAccountStore.cs:41-60",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "E-mail",
+                "detail": "Messages, addresses and attachments the user reads, writes or sends, exchanged with the user's own mail servers.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Sending history",
+                "detail": "For the last 300 send attempts across all accounts: time, account ID and address, outgoing server, Message-ID, recipient count, priority, server reply (up to 300 characters, which can contain a refused recipient's address) and error text.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonDeliveryLog.cs:13-35",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Log files",
+                "detail": "Technical events with account IDs, server host and port, recipient counts and full error text. E-mail user names (before @), passwords and tokens are removed; domains, host names and server replies are not.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/LogRedactor.cs:106-133",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/AppPaths.cs",
+                "origin": "ai-assisted"
+              }
+            ]
+          },
+          "dataSources": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "The user",
+                "detail": "Account details and settings typed into the app; messages they write.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Accounts/MailAccount.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "The user's mail servers",
+                "detail": "Mailboxes, messages and server replies.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "DNS",
+                "detail": "Records about the user's mail domain and servers, for the connection test and Mail Health.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/MailDns.cs:39-48",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          "localProcessing": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Data folder",
+                "detail": "%LOCALAPPDATA%\\HCG\\HCG Mail: accounts.json (no password), settings.json, delivery-history.json, logs\\hcg-mail-YYYYMMDD.log, and backups named *.corrupt-<time> only if a file could not be read.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/AppPaths.cs:6,23-30",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonFile.cs:24-28",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Passwords",
+                "detail": "Windows Credential Manager entries named \"HCG Mail/account:<id>\", stored for this Windows user on this computer and not roamed. HCG Mail adds no encryption of its own.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Credentials/WindowsCredentialVault.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Messages",
+                "detail": "Not saved to disk by HCG Mail: up to 6 recently opened messages per account are kept in memory while the app runs; search runs on the mail server; drafts are saved to the server's Drafts folder.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:35,49,519-540",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Attachments",
+                "detail": "Saved only where the user saves them (Downloads or a chosen folder), through a temporary <name>.hcgpart file that is renamed or deleted. No Mark-of-the-Web is added to saved files.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:641",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Mail/AttachmentFileNames.cs:11-60",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": ".NET extraction folder",
+                "detail": "%TEMP%\\.net\\HCGMail holds native libraries the program unpacks at start; no personal data.",
+                "evidence": [
+                  {
+                    "kind": "binary",
+                    "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                    "note": ".NET single-file bundle with self-extracting native libraries.",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": [],
+            "summary": "Everything HCG Mail keeps stays on the user's computer, for their Windows user account."
+          },
+          "serverProcessing": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Integrations/IHcgIntegration.cs:3-17",
+                "origin": "ai-assisted",
+                "note": "The HCG integration interface has no implementation."
+              },
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No Hakmi Capital Group host appears in any bundled file.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "HCG Mail has no HCG server and sends nothing to Hakmi Capital Group."
+          },
+          "purposes": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Reading and sending your e-mail",
+                "detail": "Connecting to the user's mail servers to show, organise and send mail.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Mail Health and connection tests",
+                "detail": "Checking server settings, DNS records and delivery of sent mail.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/MailHealthService.cs:17-31",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Troubleshooting",
+                "detail": "Local log files and sending history the user can read.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/FileLoggerProvider.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          "legalBases": {
+            "classification": "not-applicable",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Integrations/IHcgIntegration.cs:3-17",
+                "origin": "ai-assisted",
+                "note": "The HCG integration interface has no implementation."
+              },
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No Hakmi Capital Group host appears in any bundled file.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "Hakmi Capital Group receives no personal data from the app, so HCG has no processing in the app that needs a legal basis. Contacting HCG about the app is separate processing; its channel and basis are open questions Q10 and Q14."
+          },
+          "permissions": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/app.manifest",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "Embedded application manifest has no requestedExecutionLevel.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "No elevated or special permissions: the program runs as the signed-in Windows user (no requestedExecutionLevel) and asks for no camera, microphone, location or contacts access. It uses the network, the user's profile folder, Credential Manager, the default browser for clicked links, Explorer to show a saved file, and the clipboard for Mail Health's copy-report button."
+          },
+          "networkConnections": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Your IMAP and SMTP servers",
+                "detail": "At start (if Connect on startup is on, the default), when refreshing, reading, searching, sending and testing. Encrypted connections only. When sending, the app introduces itself to the outgoing server with the local IP address of the connection, not the computer name.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs:395-416",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Smtp/SmtpConnector.cs:34,46-57",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "DNS resolvers",
+                "detail": "Names of the user's mail servers and domain (connection test, Mail Health).",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/MailDns.cs:39-48",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Certificate revocation checks",
+                "detail": "Windows contacts the certificate authorities named in the mail servers' certificates during encrypted connections (operating-system behaviour).",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/MailClientFactory.cs:52-55",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Remote images",
+                "detail": "Only after the user chooses Load images for a message, or turns on loading them automatically (off by default). The image host sees the IP address and the time; plain http images are allowed.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Services/RemoteImageLoader.cs:15-41",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Links",
+                "detail": "Opened by the user's browser, not the app, after a confirmation by default.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/Services/LinkOpener.cs:8-20",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Microsoft and Google",
+                "detail": "login.microsoftonline.com, graph.microsoft.com, accounts.google.com, oauth2.googleapis.com and gmail.googleapis.com only if the user sets the sign-in environment variables; not reachable otherwise in this release.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Microsoft/MsalMicrosoftAuth.cs",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Google/GoogleAuthOptions.cs:13-14",
+                    "origin": "ai-assisted"
+                  }
+                ],
+                "classification": "no"
+              },
+              {
+                "label": "Hakmi Capital Group",
+                "detail": "Never.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Integrations/IHcgIntegration.cs:3-17",
+                    "origin": "ai-assisted",
+                    "note": "The HCG integration interface has no implementation."
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "binary",
+                    "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                    "note": "No Hakmi Capital Group host appears in any bundled file.",
+                    "origin": "ai-assisted"
+                  }
+                ],
+                "classification": "no"
+              }
+            ],
+            "evidence": []
+          },
+          "thirdPartyRecipients": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Your e-mail provider",
+                "detail": "Receives the user's credentials and mail as the provider of the user's mailbox, under its own privacy policy.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Imap/MailKitMailSession.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "DNS and certificate services",
+                "detail": "See network connections.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Deliverability/MailDns.cs:39-48",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Image hosts",
+                "detail": "Only when the user loads remote images.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Presentation/Services/RemoteImageLoader.cs:15-41",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": [],
+            "summary": "Only parties the user chooses or the operating system uses. None of them is Hakmi Capital Group's processor."
+          },
+          "analyticsTelemetry": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/App.axaml.cs:65-84",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/Views/SettingsWindow.axaml:240",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No analytics, telemetry or crash-reporting SDK in the bundle manifest.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "No analytics, telemetry or crash-report code or SDK; errors are written to the local log only. Windows Error Reporting may report a crash to Microsoft under the computer's own settings (operating-system behaviour, not the app's)."
+          },
+          "advertisingTracking": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Email/Html/MailHtmlSanitizer.cs:104-113,126-139",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:35-39",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No advertising or tracking SDK.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "No advertising or tracking SDK. Remote images (which senders can use to see when a message is opened) are blocked by default; remote stylesheets, fonts and CSS backgrounds are always blocked."
+          },
+          "aiProcessing": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No AI SDK or endpoint.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "No AI or language-model code, SDK or service."
+          },
+          "internationalTransfers": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Integrations/IHcgIntegration.cs:3-17",
+                "origin": "ai-assisted",
+                "note": "The HCG integration interface has no implementation."
+              },
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/AppServices.cs:70-100",
+                "origin": "ai-assisted"
+              },
+              {
+                "kind": "binary",
+                "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                "note": "No Hakmi Capital Group host appears in any bundled file.",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "Hakmi Capital Group receives nothing from the app, so it transfers nothing. Where the user's mail is stored is set by the user's e-mail provider."
+          },
+          "retention": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Accounts, settings and passwords",
+                "detail": "Until the user removes the account in HCG Mail.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:875",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Sending history",
+                "detail": "The last 300 send attempts across all accounts; the user can clear it per account in Mail Health.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonDeliveryLog.cs:13-35",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Log files",
+                "detail": "Files older than 7 days are deleted the next time HCG Mail starts; if it is not started they stay.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Logging/FileLoggerProvider.cs:14-77",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Unreadable-file backups",
+                "detail": "*.corrupt-<time> files are never deleted by the app.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonFile.cs:24-28",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Saved attachments",
+                "detail": "Until the user deletes them.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Mail/AttachmentFileNames.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          "deletion": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Removing an account",
+                "detail": "Deletes its entry, its sending history and its stored password (retried at the next start if Windows refuses). Mail on the server is not deleted. Log lines, the last selected account ID in settings.json, *.corrupt-* backups and saved attachments remain.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Presentation/ViewModels/MainWindowViewModel.cs:875",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:45,51",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Removing HCG Mail",
+                "detail": "HCG Mail is a single program file with no installer or uninstaller. Deleting HCGMail.exe leaves %LOCALAPPDATA%\\HCG\\HCG Mail, the \"HCG Mail/…\" entries in Windows Credential Manager, saved attachments and %TEMP%\\.net\\HCGMail; delete them to remove everything.",
+                "evidence": [
+                  {
+                    "kind": "release-record",
+                    "ref": "store-api: release-resolution hcg-mail options[0].kind = portable-app",
+                    "origin": "ai-assisted"
+                  },
+                  {
+                    "kind": "binary",
+                    "ref": "HCGMail.exe SHA-256 0424c7c6a264b66da841e320b2661fdcf9b2d8bf0bf17e3ab1ec92af32202fdf (HCG Store release rel-bc6c2096b73a977f), single-file bundle extracted, not executed",
+                    "note": "No installer in the file.",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          "userControls": {
+            "classification": "yes",
+            "items": [
+              {
+                "label": "Remote images",
+                "detail": "Blocked by default; load per message or turn on automatic loading.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:35-39",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Link confirmation",
+                "detail": "Asks before opening a link, by default.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.App/Services/LinkOpener.cs:8-20",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Sending history",
+                "detail": "Clear it per account in Mail Health.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Infrastructure/Storage/JsonDeliveryLog.cs",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              },
+              {
+                "label": "Connect on startup",
+                "detail": "Can be switched off.",
+                "evidence": [
+                  {
+                    "kind": "source",
+                    "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/HCG.Mail.Core/Settings/AppSettings.cs:27",
+                    "origin": "ai-assisted"
+                  }
+                ]
+              }
+            ],
+            "evidence": []
+          },
+          "automatedDecisions": {
+            "classification": "no",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "The app makes no decisions about people."
+          },
+          "children": {
+            "classification": "unverified",
+            "items": [],
+            "evidence": [
+              {
+                "kind": "source",
+                "ref": "F1r3srp3nt/HCG-Mail@90726ae HCG Mail Project/Desktop/src/",
+                "origin": "ai-assisted"
+              }
+            ],
+            "summary": "The app has no age question, age gate or child-specific handling. Whether HCG Mail is intended for children, and any minimum age, is the operator's decision (open question Q11)."
+          }
+        },
+        "inventory": {
+          "permissions": [],
+          "networkHosts": [
+            "login.microsoftonline.com",
+            "graph.microsoft.com",
+            "accounts.google.com",
+            "oauth2.googleapis.com",
+            "gmail.googleapis.com"
+          ],
+          "dependencies": [
+            "MailKit",
+            "MimeKit",
+            "BouncyCastle.Cryptography",
+            "HtmlSanitizer",
+            "AngleSharp",
+            "AngleSharp.Css",
+            "Avalonia",
+            "Avalonia.Desktop",
+            "Avalonia.Themes.Fluent",
+            "Avalonia.Fonts.Inter",
+            "Avalonia.Skia",
+            "Avalonia.HtmlRenderer",
+            "SkiaSharp",
+            "HarfBuzzSharp",
+            "DnsClient",
+            "Microsoft.Identity.Client",
+            "Microsoft.Identity.Client.Extensions.Msal",
+            "Microsoft.Extensions.Logging",
+            "CommunityToolkit.Mvvm"
+          ]
+        },
+        "verification": {
+          "lastVerified": "2026-12-09",
+          "method": "Source at public commit 90726ae (tag v1.0.0.0-beta.1-windows-x64) and the released HCGMail.exe (SHA-256 0424c7c6…, byte-identical to the GitHub release asset at that tag): the .NET bundle was extracted and compared with the source, never executed. The binary reports version 1.0.0 (the tagged source says 0.1.0) and was built by hand, not by CI, so the binary-to-source link is consistent but not proven byte for byte. Mail sign-in, sending and receiving were not exercised.",
+          "origin": "ai-assisted"
+        }
+      },
+      "review": {
+        "status": "unreviewed",
+        "preparedBy": {
+          "origin": "ai-assisted",
+          "note": "Prepared from an AI-assisted audit of the released file and its source (Store docs/privacy/HCG-MAIL-AUDIT.md). Every answer needs a person's review before approval."
+        },
+        "approval": null
+      },
+      "source": {
+        "kind": "prepared",
+        "note": "Prepared for review on 2026-12-09; not approved."
+      }
+    }
+  ]
+}

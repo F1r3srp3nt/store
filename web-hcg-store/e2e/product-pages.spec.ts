@@ -66,8 +66,13 @@ test("an editor uploads an icon, a cover, a banner and platform screenshots; reo
 
   await page.getByTestId("upload-icon").setInputFiles(ICON);
   await expect(page.getByTestId("slot-icon-state")).toContainText("Uploaded image · 1024 × 1024 px");
-  // A 2:1 cover opens the crop tool at 3:1 (never stretched); zoom and reposition.
+  // A 2:1 cover is shown whole at first (Adaptive, STORE-MEDIA-002); Cover at 3:1 opens the crop tool (never
+  // stretched): zoom and reposition, as before.
   await page.getByTestId("upload-cover").setInputFiles(COVER);
+  await expect(page.getByTestId("slot-cover-note")).toContainText("shown whole (Adaptive)");
+  await page.getByTestId("presentation-cover").getByLabel(/^Cover/).check();
+  await expect(page.getByTestId("presentation-cover").getByLabel("Product cover / card image frame aspect ratio")).toHaveValue("3:1");
+  await page.getByTestId("slot-cover").getByRole("button", { name: "Crop / reposition" }).click();
   await expect(page.getByTestId("slot-cover").getByTestId("crop-tool")).toBeVisible();
   await page.getByTestId("slot-cover").getByLabel("Zoom").fill("1.4");
   await page.getByTestId("slot-cover").getByRole("button", { name: "Move down" }).click();

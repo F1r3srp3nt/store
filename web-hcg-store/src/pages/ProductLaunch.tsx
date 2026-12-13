@@ -5,6 +5,7 @@ import { downloadUrl, storeApi, type AccessFile, type AccessFileDetails, type Ed
 import { useAdminMe } from "../admin/useAdminMe";
 import { IconArrowRight, IconCheck, IconCopy, IconDownload, IconExternal, IconInfo, IconShield } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
+import { PrivacyPolicyLink } from "../components/PrivacyPolicyLink";
 import { ProductMark } from "../components/ProductArt";
 import { Lightbox } from "../components/Lightbox";
 import type { Catalogue } from "../domain/catalogue";
@@ -145,6 +146,7 @@ export function ProductLaunch({ catalogue, product }: { catalogue: Catalogue; pr
             {primary && <div><dt>Platform</dt><dd>{targetLabel(primary.details.platform, primary.details.architectures)}</dd></div>}
             {primary && <div><dt>Size</dt><dd>{formatBytes(primary.details.sizeBytes)}</dd></div>}
             {anonymous && <div><dt>Account</dt><dd>None required</dd></div>}
+            <div><dt>Privacy</dt><dd><PrivacyPolicyLink slug={product.slug} /></dd></div>
           </dl>
           <DownloadAction live={live} file={primary} big />
           {primary && <UnsignedNote file={primary} />}
@@ -307,6 +309,7 @@ export function ProductLaunch({ catalogue, product }: { catalogue: Catalogue; pr
               <ul className="launch-list">
                 {product.support.map((s) => <li key={s.url}><a className="text-link" href={s.url} rel="noopener noreferrer">{s.label} <IconExternal /></a></li>)}
                 {product.documentation.map((s) => <li key={s.url}><a className="text-link" href={s.url} rel="noopener noreferrer">{s.label} <IconExternal /></a></li>)}
+                <li><PrivacyPolicyLink slug={product.slug} /></li>
                 <li>Tell us what works and what does not: this beta exists to find out.</li>
               </ul>
             </Details>

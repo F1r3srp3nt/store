@@ -2,15 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { Link } from "react-router-dom";
 import { StoreApiError } from "../account/api";
 import { Lightbox } from "../components/Lightbox";
+import { ArtFrame } from "../components/ProductArt";
 import {
-  diffDocuments, EMPTY_DOCUMENT, FORMATS_LABEL, IMAGE_TYPES, MAX_SCREENSHOTS, newShotId, PAGE_PLATFORM_LABELS, PAGE_PLATFORMS, ROLE_SPECS,
+  baseCrop, CustomRatio, describePresentation, FIT_LABELS, FITS, framing, LEGACY_PRESENTATION, RATIO_LABELS, RATIO_PRESETS, ratioLabel, ratioValue, sameAspect,
+  type Presentation, type Ratio, type RatioPreset,
+} from "../domain/media-presentation";
+import {
+  diffDocuments, EMPTY_DOCUMENT, FORMATS_LABEL, IMAGE_TYPES, MAX_SCREENSHOTS, minSizeLabel, newShotId, PAGE_PLATFORM_LABELS, PAGE_PLATFORMS, ROLE_SPECS,
   type Crop, type MediaRole, type PageDocument, type PagePlatform, type Shot, type Slot, type SlotId,
 } from "../domain/product-page";
-import type { Media } from "../domain/schema";
+import type { ArtworkImage, Media } from "../domain/schema";
 import { assetUrl, formatBytes } from "../lib/format";
 import { adminApi, type ProductDetail } from "./admin-api";
 import { PUBLISHING_TIMEOUT_MS, withTimeout } from "./bounded";
 import { PLATFORM_NAMES } from "./formats";
+import { canMakeVariants, createVariants, variantWidths } from "./media-variants";
 import { pageApi, uploadImage, type CatalogueImage, type PageAsset, type PageState } from "./product-page-api";
 import { RetryNotice } from "./RetryNotice";
 import { useUnsavedGuard } from "./unsaved";
@@ -25,13 +31,6 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something w
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The largest crop of the slot's aspect ratio that fits the image, centred (zoom 1). */
-function baseCrop(width: number, height: number, aspect: number): Crop {
-  const imgAspect = width / height;
-  const w = imgAspect >= aspect ? aspect / imgAspect : 1;
-  const h = imgAspect >= aspect ? 1 : imgAspect / aspect;
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
-}
 
 /**
  * Control Center → Products → Edit product page. Edits a persistent draft of the product's page (presentation text,
@@ -236,10 +235,41 @@ function UploadList({ uploads, dismiss }: { uploads: Upload[]; dismiss: (k: stri
 
 function Requirements({ role }: { role: MediaRole }) {
   const s = ROLE_SPECS[role];
-  return <p className="ppe__req">{FORMATS_LABEL} · up to {formatBytes(s.maxBytes)} · at least {s.minWidth} × {s.minHeight} px · recommended {s.recommended} · {s.aspectLabel}</p>;
+  return <p className="ppe__req">{FORMATS_LABEL} · up to {formatBytes(s.maxBytes)} · {minSizeLabel(s)} · recommended {s.recommended} · {s.aspectLabel}</p>;
 }
 
 // ------------------------------------------------------------------ icon, cover, hero
+
+const ratioKey = (r: Ratio) => (typeof r === "string" ? r : "custom");
+/** What a legacy (null) presentation means, shown as the equivalent choice. */
+const effective = (p: Presentation | null): Presentation => p ?? LEGACY_PRESENTATION;
+
+/**
+ * The choice for a newly uploaded (or replacing) image. The icon is cropped square as before. For a cover or hero:
+ * the current display choice is kept (Cover gets a fresh centred crop of its frame); with no choice yet, an image of
+ * the slot's 3:1 shape keeps the default, and any other shape is shown whole (Adaptive), so nothing is cut off.
+ */
+export function choiceForUpload(slotId: SlotId, a: { id: string; width: number; height: number }, prev: Slot): Extract<Slot, { mode: "custom" }>["image"] {
+  const alt = prev.mode === "custom" ? prev.image.alt : "";
+  const spec = ROLE_SPECS[slotId];
+  if (slotId === "icon") return { assetId: a.id, alt, crop: sameAspect(a.width / a.height, 1) ? null : baseCrop(a.width, a.height, 1), presentation: null };
+  const p = prev.mode === "custom" ? prev.image.presentation : null;
+  if (!p) {
+    if (sameAspect(a.width / a.height, spec.aspect!)) return { assetId: a.id, alt, crop: null, presentation: null };
+    return { assetId: a.id, alt, crop: null, presentation: { ratio: "original", fit: "adaptive" } };
+  }
+  if (p.fit !== "cover") return { assetId: a.id, alt, crop: null, presentation: p };
+  const frame = ratioValue(p.ratio, a.width, a.height);
+  return { assetId: a.id, alt, crop: sameAspect(a.width / a.height, frame) ? null : baseCrop(a.width, a.height, frame), presentation: p };
+}
+
+/** The draft's image as the storefront's artwork, for previews that use the storefront's own frame component. */
+function previewArt(asset: PageAsset, image: Extract<Slot, { mode: "custom" }>["image"]): ArtworkImage {
+  return {
+    src: asset.src, width: asset.width, height: asset.height, alt: image.alt, provenance: "Control Center preview (draft)", kind: "official",
+    variants: (asset.variants ?? []).map((v) => ({ src: v.src, width: v.width })), avif: false, crop: image.crop, presentation: image.presentation,
+  };
+}
 
 function SlotEditor({ slotId, productId, value, onChange, catalogue, cover, assets, addAsset, disabled }: {
   slotId: SlotId; productId: string; value: Slot; onChange: (s: Slot) => void; catalogue: CatalogueImage | null; cover: Slot | null;
@@ -249,17 +279,26 @@ function SlotEditor({ slotId, productId, value, onChange, catalogue, cover, asse
   const { uploads, start, dismiss } = useUploads(productId, addAsset);
   const input = useRef<HTMLInputElement>(null);
   const [cropping, setCropping] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const asset = value.mode === "custom" ? assets[value.image.assetId] : undefined;
+  const framed = slotId !== "icon";
+  const sizes = useVariants(productId, addAsset);
   const pick = async (file: File | undefined) => {
     if (!file) return;
     const a = await start(slotId, file);
     if (!a) return;
-    const exact = Math.abs(a.width / a.height - spec.aspect!) / spec.aspect! <= 0.02;
-    const alt = value.mode === "custom" ? value.image.alt : "";
-    onChange({ mode: "custom", image: { assetId: a.id, alt, crop: exact ? null : baseCrop(a.width, a.height, spec.aspect!) } });
-    if (!exact) setCropping(true);
+    const image = choiceForUpload(slotId, a, value);
+    onChange({ mode: "custom", image });
+    const chosenForYou = framed && image.presentation?.fit === "adaptive" && !(value.mode === "custom" && value.image.presentation);
+    setNote(chosenForYou ? "This image is not 3:1, so it is shown whole (Adaptive). Choose Cover and 3:1 to crop it to the default banner shape instead." : null);
+    if (image.crop) setCropping(true);
+    if (framed) void sizes.make(a, file);
   };
+  // The frame the crop tool keeps: the slot's square or 3:1, or the chosen Cover frame.
+  const coverAspect = value.mode === "custom" && asset ? (slotId === "icon" ? 1 : ratioValue(effective(value.image.presentation).ratio, asset.width, asset.height)) : spec.aspect ?? 1;
+  const canCrop = value.mode === "custom" && !!asset && (slotId === "icon" || effective(value.image.presentation).fit === "cover");
   const label = value.mode === "custom" ? "Uploaded image" : value.mode === "none" ? (slotId === "hero" ? "No banner" : slotId === "icon" ? "No icon: the generated mark is shown" : "No cover: a screenshot or the mark is shown") : slotId === "hero" ? "Default: the cover is the banner" : catalogue ? "Default: the catalogue's image" : "Default: none in the catalogue";
+  const coverAsset = cover?.mode === "custom" ? assets[cover.image.assetId] : undefined;
   return (
     <div className={`ppe-slot ppe-slot--${slotId}`} data-testid={`slot-${slotId}`}>
       <div className="ppe-slot__head">
@@ -267,36 +306,183 @@ function SlotEditor({ slotId, productId, value, onChange, catalogue, cover, asse
         <span className="fine">{spec.use}</span>
       </div>
       <Requirements role={slotId} />
-      <div className="ppe-slot__preview" style={{ aspectRatio: String(spec.aspect) }}>
-        {value.mode === "custom" && asset ? (
-          <CropView src={assetUrl(asset.src)} width={asset.width} height={asset.height} crop={value.image.crop} alt={value.image.alt || spec.label} />
-        ) : value.mode === "default" && slotId !== "hero" && catalogue ? (
-          <img src={assetUrl(catalogue.src)} alt={catalogue.alt || spec.label} />
-        ) : value.mode === "default" && slotId === "hero" && cover?.mode === "custom" && assets[cover.image.assetId] ? (
-          <CropView src={assetUrl(assets[cover.image.assetId]!.src)} width={assets[cover.image.assetId]!.width} height={assets[cover.image.assetId]!.height} crop={cover.image.crop} alt="Cover used as the banner" />
-        ) : (
-          <span className="ppe-slot__empty">{label}</span>
-        )}
-      </div>
-      <p className="fine" data-testid={`slot-${slotId}-state`}>{label}{asset ? ` · ${asset.width} × ${asset.height} px · ${formatBytes(asset.sizeBytes)}` : ""}</p>
+      {framed && value.mode === "custom" && asset ? (
+        <div className="ppe-slot__preview ppe-slot__preview--framed" data-testid={`slot-${slotId}-frame`}>
+          <ArtFrame art={previewArt(asset, value.image)} surface={slotId === "cover" ? "card" : "banner"} sizes="420px" force="desktop" decorative />
+        </div>
+      ) : (
+        <div className="ppe-slot__preview" style={{ aspectRatio: String(slotId === "icon" ? 1 : framed && value.mode === "default" && slotId === "hero" && cover?.mode === "custom" && coverAsset ? framing({ ...coverAsset, crop: cover.image.crop, presentation: cover.image.presentation }).frame : spec.aspect) }}>
+          {value.mode === "custom" && asset ? (
+            <CropView src={assetUrl(asset.src)} width={asset.width} height={asset.height} crop={value.image.crop} alt={value.image.alt || spec.label} />
+          ) : value.mode === "default" && slotId !== "hero" && catalogue ? (
+            <img src={assetUrl(catalogue.src)} alt={catalogue.alt || spec.label} />
+          ) : value.mode === "default" && slotId === "hero" && cover?.mode === "custom" && coverAsset ? (
+            <ArtFrame art={previewArt(coverAsset, cover.image)} surface="banner" sizes="420px" force="desktop" />
+          ) : (
+            <span className="ppe-slot__empty">{label}</span>
+          )}
+        </div>
+      )}
+      <p className="fine" data-testid={`slot-${slotId}-state`}>{label}{asset ? ` · ${asset.width} × ${asset.height} px · ${formatBytes(asset.sizeBytes)}` : ""}{framed && value.mode === "custom" ? ` · ${describePresentation(value.image.presentation)}` : ""}</p>
       {!disabled && (
         <div className="cc-actions">
           <input ref={input} type="file" accept={Object.keys(IMAGE_TYPES).join(",")} hidden aria-label={`Upload ${spec.label}`} data-testid={`upload-${slotId}`} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
           <button type="button" className="button button--ghost button--small" onClick={() => input.current?.click()}>{value.mode === "custom" ? "Replace" : "Upload"}</button>
-          {value.mode === "custom" && asset && <button type="button" className="button button--ghost button--small" aria-expanded={cropping} onClick={() => setCropping((c) => !c)}>{cropping ? "Done cropping" : "Crop / reposition"}</button>}
+          {canCrop && <button type="button" className="button button--ghost button--small" aria-expanded={cropping} onClick={() => setCropping((c) => !c)}>{cropping ? "Done cropping" : "Crop / reposition"}</button>}
           {value.mode !== "none" && <button type="button" className="button button--ghost button--small" onClick={() => onChange({ mode: "none" })}>Remove</button>}
           {value.mode !== "default" && <button type="button" className="button button--ghost button--small" onClick={() => onChange({ mode: "default" })}>Restore default</button>}
         </div>
       )}
+      {note && <p className="fine" role="status" data-testid={`slot-${slotId}-note`}>{note}</p>}
       <UploadList uploads={uploads} dismiss={dismiss} />
-      {value.mode === "custom" && asset && cropping && !disabled && (
-        <CropTool src={assetUrl(asset.src)} width={asset.width} height={asset.height} aspect={spec.aspect!} crop={value.image.crop ?? baseCrop(asset.width, asset.height, spec.aspect!)} onChange={(crop) => onChange({ mode: "custom", image: { ...value.image, crop } })} />
+      {framed && value.mode === "custom" && asset && (
+        <PresentationControls slotId={slotId} asset={asset} image={value.image} disabled={disabled}
+          onChange={(image) => { onChange({ mode: "custom", image }); if (!image.crop && (!image.presentation || image.presentation.fit !== "cover")) setCropping(false); }} />
       )}
+      {canCrop && asset && value.mode === "custom" && cropping && !disabled && (
+        <CropTool src={assetUrl(asset.src)} width={asset.width} height={asset.height} aspect={coverAspect}
+          aspectLabel={slotId === "icon" ? "1:1" : ratioLabel(effective(value.image.presentation).ratio)}
+          crop={value.image.crop ?? baseCrop(asset.width, asset.height, coverAspect)}
+          onChange={(crop) => onChange({ mode: "custom", image: { ...value.image, crop } })} />
+      )}
+      {framed && value.mode === "custom" && asset && <FramePreviews slotId={slotId} art={previewArt(asset, value.image)} />}
+      {framed && value.mode === "custom" && asset && <ResponsiveSizes asset={asset} disabled={disabled} state={sizes} />}
       {value.mode === "custom" && (
         <label className="cc-field">
           <span>Alt text{slotId === "icon" ? " (optional: the product name is always next to it)" : ""}</span>
           <input aria-label={`${spec.label} alt text`} disabled={disabled} maxLength={300} value={value.image.alt} onChange={(e) => onChange({ mode: "custom", image: { ...value.image, alt: e.target.value } })} />
         </label>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Display mode and frame ratio of a cover or hero image (STORE-MEDIA-002). Switching never needs a new upload: the
+ * original is kept, and only Cover uses a crop (a fresh centred one for each new frame; the previous one comes back if
+ * you switch back to the same frame).
+ */
+function PresentationControls({ slotId, asset, image, onChange, disabled }: {
+  slotId: SlotId; asset: PageAsset; image: Extract<Slot, { mode: "custom" }>["image"]; onChange: (i: Extract<Slot, { mode: "custom" }>["image"]) => void; disabled: boolean;
+}) {
+  const p = effective(image.presentation);
+  const remembered = useRef<Record<string, Crop | null>>({});
+  const [custom, setCustom] = useState<{ w: string; h: string }>(() => (typeof p.ratio === "object" ? { w: String(p.ratio.w), h: String(p.ratio.h) } : { w: "21", h: "9" }));
+  const id = `ppe-${slotId}-pres`;
+  const apply = (next: Presentation) => {
+    if (p.fit === "cover") remembered.current[JSON.stringify(p.ratio)] = image.crop;
+    if (next.fit !== "cover") return onChange({ ...image, crop: null, presentation: next });
+    const frame = ratioValue(next.ratio, asset.width, asset.height);
+    const back = remembered.current[JSON.stringify(next.ratio)];
+    const crop = back !== undefined ? back : sameAspect(asset.width / asset.height, frame) ? null : baseCrop(asset.width, asset.height, frame);
+    onChange({ ...image, crop, presentation: next });
+  };
+  const customCheck = (w: string, h: string): CustomRatio | string => {
+    const r = CustomRatio.safeParse({ w: Number(w), h: Number(h) });
+    return r.success ? r.data : (r.error.issues[0]?.message ?? "Enter whole numbers.");
+  };
+  const customState = customCheck(custom.w, custom.h);
+  return (
+    <fieldset className="ppe-pres" disabled={disabled} data-testid={`presentation-${slotId}`}>
+      <legend>Display</legend>
+      <div className="ppe-pres__fits" role="radiogroup" aria-label={`${ROLE_SPECS[slotId].label} display mode`}>
+        {FITS.map((f) => (
+          <label key={f} className={`ppe-pres__fit${p.fit === f ? " is-on" : ""}`}>
+            <input type="radio" name={`${id}-fit`} value={f} checked={p.fit === f}
+              onChange={() => apply(f === "adaptive" ? { ratio: "original", fit: "adaptive" } : { ratio: p.fit === "adaptive" ? (f === "cover" ? "3:1" : "original") : p.ratio, fit: f })} />
+            <span><b>{FIT_LABELS[f].label}</b><small>{FIT_LABELS[f].help}</small></span>
+          </label>
+        ))}
+      </div>
+      <label className="cc-field">
+        <span>Frame aspect ratio</span>
+        <select aria-label={`${ROLE_SPECS[slotId].label} frame aspect ratio`} value={ratioKey(p.ratio)} disabled={disabled || p.fit === "adaptive"}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === "custom") { const c = customCheck(custom.w, custom.h); if (typeof c !== "string") apply({ ratio: c, fit: p.fit }); else apply({ ratio: { w: 21, h: 9 }, fit: p.fit }); return; }
+            apply({ ratio: v as RatioPreset, fit: p.fit });
+          }}>
+          {RATIO_PRESETS.map((r) => <option key={r} value={r}>{RATIO_LABELS[r]}{r === "original" ? ` (${(asset.width / asset.height).toFixed(2)}:1)` : ""}{r === "3:1" ? " · default" : ""}</option>)}
+          <option value="custom">Custom…</option>
+        </select>
+      </label>
+      {p.fit === "adaptive" && <p className="fine">Adaptive always follows the image's own shape ({asset.width} × {asset.height}); store cards and the page banner fit it within their limits without cropping.</p>}
+      {typeof p.ratio === "object" && p.fit !== "adaptive" && (
+        <div className="ppe-pres__custom">
+          <label className="cc-field"><span>Width</span><input inputMode="numeric" aria-label="Custom ratio width" value={custom.w} onChange={(e) => setCustom((c) => ({ ...c, w: e.target.value }))} /></label>
+          <span aria-hidden="true">:</span>
+          <label className="cc-field"><span>Height</span><input inputMode="numeric" aria-label="Custom ratio height" value={custom.h} onChange={(e) => setCustom((c) => ({ ...c, h: e.target.value }))} /></label>
+          <button type="button" className="button button--ghost button--small" disabled={typeof customState === "string"} onClick={() => typeof customState !== "string" && apply({ ratio: customState, fit: p.fit })}>Apply</button>
+          {typeof customState === "string" && <p className="fine" role="alert">{customState}</p>}
+        </div>
+      )}
+      {p.fit === "cover" && <p className="fine">Cover crops to the frame: use “Crop / reposition” to choose what is shown. The original upload is kept unchanged.</p>}
+      {!image.presentation && <p className="fine">This image uses the default 3:1 frame, as before. Choose another display to change it.</p>}
+    </fieldset>
+  );
+}
+
+/** The image in the storefront's own frames, as a desktop and a phone show them (a store card and the page banner). */
+function FramePreviews({ slotId, art }: { slotId: SlotId; art: ArtworkImage }) {
+  const items: { label: string; surface: "card" | "banner"; force: "desktop" | "mobile"; width: number }[] = slotId === "cover"
+    ? [
+        { label: "Store card · desktop", surface: "card", force: "desktop", width: 300 },
+        { label: "Store card · phone", surface: "card", force: "mobile", width: 240 },
+        { label: "Page banner (if no hero) · desktop", surface: "banner", force: "desktop", width: 420 },
+        { label: "Page banner (if no hero) · phone", surface: "banner", force: "mobile", width: 240 },
+      ]
+    : [
+        { label: "Page banner · desktop", surface: "banner", force: "desktop", width: 420 },
+        { label: "Page banner · phone", surface: "banner", force: "mobile", width: 240 },
+      ];
+  return (
+    <div className="ppe-frames" data-testid={`frames-${slotId}`}>
+      {items.map((x) => (
+        <figure key={x.label} className="ppe-frames__item" style={{ width: x.width }} data-surface={x.surface} data-device={x.force}>
+          <div className="ppe-frames__box"><ArtFrame art={art} surface={x.surface} sizes={`${x.width}px`} force={x.force} decorative /></div>
+          <figcaption className="fine">{x.label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+type SizesState = ReturnType<typeof useVariants>;
+function useVariants(productId: string, addAsset: (a: PageAsset) => void) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const make = useCallback(async (asset: PageAsset, original?: Blob) => {
+    if (!canMakeVariants() || !variantWidths(asset.width).length) return;
+    setBusy(asset.id);
+    setMessage(null);
+    try {
+      const blob = original ?? (await (await fetch(assetUrl(asset.src), { credentials: "same-origin" })).blob());
+      const r = await createVariants(productId, asset, blob);
+      const variants = [...(asset.variants ?? []), ...r.made].sort((a, b) => a.width - b.width);
+      addAsset({ ...asset, variants });
+      setMessage(r.skipped.length ? `Skipped: ${r.skipped.map((x) => `${x.width} px (${x.reason})`).join("; ")}.` : null);
+    } catch (e) {
+      setMessage(`Responsive sizes could not be made: ${errorText(e)} The original is served at every width.`);
+    } finally {
+      setBusy(null);
+    }
+  }, [productId, addAsset]);
+  return { busy, message, make };
+}
+
+function ResponsiveSizes({ asset, disabled, state }: { asset: PageAsset; disabled: boolean; state: SizesState }) {
+  const have = asset.variants ?? [];
+  const missing = variantWidths(asset.width).filter((w) => !have.some((v) => v.width === w));
+  return (
+    <div className="ppe-sizes" data-testid="responsive-sizes">
+      <p className="fine">
+        Original kept unchanged: {asset.width} × {asset.height} px, {formatBytes(asset.sizeBytes)} (served at the largest widths).
+        {have.length ? ` Responsive sizes: ${have.map((v) => `${v.width} px (${formatBytes(v.sizeBytes)})`).join(", ")}.` : " No responsive sizes yet: every screen loads the original."}
+      </p>
+      {state.busy === asset.id && <p className="fine" role="status">Making responsive sizes…</p>}
+      {state.message && <p className="fine" role="status">{state.message}</p>}
+      {!disabled && missing.length > 0 && canMakeVariants() && state.busy !== asset.id && (
+        <button type="button" className="button button--ghost button--small" onClick={() => void state.make(asset)}>Create responsive sizes ({missing.join(", ")} px)</button>
       )}
     </div>
   );
@@ -313,8 +499,8 @@ function CropView({ src, width, height, crop, alt }: { src: string; width: numbe
   );
 }
 
-/** Zoom and reposition within the slot's fixed aspect ratio: drag the image, or use the slider and buttons. */
-function CropTool({ src, width, height, aspect, crop, onChange }: { src: string; width: number; height: number; aspect: number; crop: Crop; onChange: (c: Crop) => void }) {
+/** Zoom and reposition within the frame's aspect ratio: drag the image, or use the slider and buttons. */
+function CropTool({ src, width, height, aspect, aspectLabel, crop, onChange }: { src: string; width: number; height: number; aspect: number; aspectLabel: string; crop: Crop; onChange: (c: Crop) => void }) {
   const base = baseCrop(width, height, aspect);
   const zoom = base.w / crop.w;
   const box = useRef<HTMLDivElement>(null);
@@ -348,7 +534,7 @@ function CropTool({ src, width, height, aspect, crop, onChange }: { src: string;
           <button type="button" className="button button--ghost button--small" onClick={() => nudge(0.1, 0)} aria-label="Move right">→</button>
           <button type="button" className="button button--ghost button--small" onClick={() => onChange(base)}>Reset</button>
         </div>
-        <p className="fine">Drag the image to reposition. The frame keeps the {aspect === 1 ? "1:1" : `${aspect}:1`} shape; the image is never stretched.</p>
+        <p className="fine">Drag the image to reposition. The frame keeps the {aspectLabel} shape; the image is never stretched.</p>
       </div>
     </div>
   );
@@ -490,9 +676,9 @@ function ReleasesSection({ productId, state, doc, set, assets, disabled, onRelea
       set({ screenshots: [...base, { id: newShotId(), source: { kind: "asset", assetId: sub.assetId }, alt: sub.alt || `${state.title} screenshot`, caption: sub.caption, platform: sub.platform ?? "shared", kind: "screenshot" }] });
     } else {
       const a = assets[sub.assetId];
-      const spec = ROLE_SPECS[sub.role];
-      const exact = a && Math.abs(a.width / a.height - spec.aspect!) / spec.aspect! <= 0.02;
-      set({ [sub.role]: { mode: "custom", image: { assetId: sub.assetId, alt: sub.alt, crop: a && !exact ? baseCrop(a.width, a.height, spec.aspect!) : null } } } as Partial<PageDocument>);
+      const slot = sub.role as SlotId;
+      const image = a ? choiceForUpload(slot, a, doc[slot]) : { assetId: sub.assetId, alt: sub.alt, crop: null, presentation: null };
+      set({ [slot]: { mode: "custom", image: { ...image, alt: sub.alt || image.alt } } } as Partial<PageDocument>);
     }
   };
   return (
@@ -536,6 +722,7 @@ function PublicationSection({ state, doc, saved, dirty, busy, previewKey, onSave
   onSave: () => void; onDiscard: () => void; onPublish: () => void; onRestore: (rev: number) => void; onRevert: () => void;
 }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  const [view, setView] = useState<"page" | "home" | "browse">("page");
   const [platform, setPlatform] = useState<string>("");
   const [reviewed, setReviewed] = useState(false);
   const frameWrap = useRef<HTMLDivElement>(null);
@@ -550,7 +737,9 @@ function PublicationSection({ state, doc, saved, dirty, busy, previewKey, onSave
   useEffect(() => setReviewed(false), [state.draft?.revision]);
   const unsaved = dirty ? diffDocuments(saved, doc) : [];
   const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
-  const previewUrl = state.slug ? `${base}/apps/${state.slug}?pagePreview=${encodeURIComponent(state.productId)}${platform ? `&platform=${platform}` : ""}` : null;
+  // The draft applies to this product wherever the preview window shows it: its page, or its card among the others.
+  const viewPath = view === "home" ? "/" : view === "browse" ? "/apps" : `/apps/${state.slug}`;
+  const previewUrl = state.slug ? `${base}${viewPath}?pagePreview=${encodeURIComponent(state.productId)}${platform && view === "page" ? `&platform=${platform}` : ""}` : null;
   const frame = device === "desktop" ? { w: 1280, h: 860 } : { w: 390, h: 780 };
   const platforms = [...new Set((doc.screenshots ?? []).map((s) => s.platform).filter((p) => p !== "shared"))];
   return (
@@ -561,7 +750,14 @@ function PublicationSection({ state, doc, saved, dirty, busy, previewKey, onSave
           <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
           <button type="button" aria-pressed={device === "mobile"} onClick={() => setDevice("mobile")}>Mobile</button>
         </div>
-        {platforms.length > 0 && (
+        <label className="cc-field"><span>Show</span>
+          <select aria-label="Preview view" value={view} onChange={(e) => setView(e.target.value as typeof view)}>
+            <option value="page">Product page</option>
+            <option value="home">Store home (cards)</option>
+            <option value="browse">All products (card grid)</option>
+          </select>
+        </label>
+        {platforms.length > 0 && view === "page" && (
           <label className="cc-field"><span>Platform view</span>
             <select aria-label="Platform view" value={platform} onChange={(e) => setPlatform(e.target.value)}><option value="">First platform</option>{platforms.map((p) => <option key={p} value={p}>{PAGE_PLATFORM_LABELS[p]}</option>)}</select>
           </label>
@@ -572,7 +768,7 @@ function PublicationSection({ state, doc, saved, dirty, busy, previewKey, onSave
       {!state.draft && !state.published && <p className="fine">Nothing saved yet: the preview shows the page as it is today.</p>}
       {previewUrl ? (
         <div ref={frameWrap} className={`ppe-preview ppe-preview--${device}`} style={{ height: frame.h * scale }}>
-          <iframe key={`${previewKey}-${device}-${platform}`} title={`Preview of the product page (${device})`} src={previewUrl} width={frame.w} height={frame.h} style={{ transform: `scale(${scale})` }} data-testid="page-preview" />
+          <iframe key={`${previewKey}-${device}-${platform}-${view}`} title={`Preview of the ${view === "page" ? "product page" : view === "home" ? "store home" : "product grid"} (${device})`} src={previewUrl} width={frame.w} height={frame.h} style={{ transform: `scale(${scale})` }} data-testid="page-preview" />
         </div>
       ) : (
         <p className="notice" role="note">This product has no public page yet (it is a Store draft product, not in HCG's catalogue). Its page can be prepared now; it appears once HCG lists the product.</p>

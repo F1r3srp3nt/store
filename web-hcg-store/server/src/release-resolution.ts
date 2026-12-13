@@ -12,7 +12,7 @@
  * account and the Store's own access checks (ownership or an open free testing window); this interface grants nothing.
  */
 import type { StoreConfig } from "./config";
-import { currentReleaseOf, type Registry } from "./registry";
+import { currentReleaseOf, productPrivacy, type Registry } from "./registry";
 import { PLATFORM_IDS } from "../../src/domain/taxonomy";
 
 export const RELEASE_RESOLUTION_FORMAT = "hcg.store.release-resolution/1";
@@ -126,6 +126,8 @@ export function resolveRelease(
       developmentStatus: product.developmentStatus,
       productUrl,
       platforms: product.platforms.map((p) => ({ platform: p.platform, support: p.support })),
+      // The stable privacy-policy URL apps and listings link to, and whether it is published yet.
+      privacyPolicy: productPrivacy(registry, product.id, cfg.publicOrigin),
     },
     releases: [...byRelease.values()],
     options,

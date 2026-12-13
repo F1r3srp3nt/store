@@ -102,10 +102,13 @@ export function createAdminWorkspace(deps: { cfg: StoreConfig; db: Db; registry:
     return {
       assets: rows.map((a) => {
         const u = docs.get(a.product_id);
+        // A responsive size (role "variant:<original>", STORE-MEDIA-002) is used exactly where its original is.
+        const variantOf = a.role.startsWith("variant:") ? a.role.slice("variant:".length) : null;
+        const ref = variantOf ?? a.id;
         return {
-          id: a.id, productId: a.product_id, productTitle: title(a.product_id), role: a.role, src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height,
+          id: a.id, productId: a.product_id, productTitle: title(a.product_id), role: variantOf ? "variant" : a.role, variantOf, src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height,
           sizeBytes: a.size_bytes, fileName: a.file_name, source: a.source, createdAt: a.created_at,
-          usage: { published: !!u?.published.has(a.id), draft: !!u?.draft.has(a.id), submittedWithRelease: submitted.has(a.id), everPublished: a.public === 1 },
+          usage: { published: !!u?.published.has(ref), draft: !!u?.draft.has(ref), submittedWithRelease: submitted.has(ref), everPublished: a.public === 1 },
         };
       }),
       totals: { count: rows.length, bytes: rows.reduce((n, a) => n + a.size_bytes, 0) },

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ArtworkImage, Media, Product } from "../domain/schema";
+import { layoutFor, type Surface } from "../domain/media-presentation";
 import { assetUrl } from "../lib/format";
 import { MediaImage } from "./MediaImage";
 
@@ -85,6 +86,76 @@ function ArtImg({
   );
 }
 
+/**
+ * `sizes` for an image drawn `scale` times wider than its slot (a zoomed crop): every length is divided by the visible
+ * share, so the browser picks a rendition sharp enough for the enlarged image and never a blurry one.
+ */
+export function scaleSizes(sizes: string, share: number): string {
+  if (share >= 0.999) return sizes;
+  return sizes.split(",").map((part) => {
+    const t = part.trim();
+    const m = /^(\(.*\))\s+(.+)$/.exec(t);
+    return m ? `${m[1]} calc(${m[2]} / ${share.toFixed(4)})` : `calc(${t} / ${share.toFixed(4)})`;
+  }).join(", ");
+}
+
+/**
+ * Cover and banner artwork in its frame (STORE-MEDIA-002): the frame ratio and display mode set in the Control Center,
+ * within the surface's layout limits at desktop and mobile widths (src/domain/media-presentation.ts). The image keeps
+ * its own proportions: Cover shows the manager's crop, Contain and Adaptive the whole image, and a frame the layout
+ * cannot take is narrowed or widened with neutral space around the content, never by cropping. Without a presentation
+ * the frame is the crop's (or the image's) own shape, exactly as before.
+ */
+export function ArtFrame({ art, surface, sizes, className = "", priority = false, decorative = false, force }: {
+  art: ArtworkImage; surface: Surface; sizes: string; className?: string; priority?: boolean; decorative?: boolean;
+  /** Control Center previews: lay the frame out as on a desktop or a phone, whatever this window's width. */
+  force?: "desktop" | "mobile";
+}) {
+  const [failed, setFailed] = useState(false);
+  const laid = layoutFor(art, surface);
+  const l = force ? { ...laid, desktop: laid[force], mobile: laid[force] } : laid;
+  const fit = art.presentation?.fit ?? "legacy";
+  const style = {
+    ["--ar" as string]: String(l.desktop.frame),
+    ["--ar-m" as string]: String(l.mobile.frame),
+    ["--cw" as string]: `${(l.desktop.contentWidth * 100).toFixed(3)}%`,
+    ["--cw-m" as string]: `${(l.mobile.contentWidth * 100).toFixed(3)}%`,
+    ["--content-ar" as string]: String(l.content),
+  };
+  const c = l.crop;
+  const set = art.variants.length ? srcSet(art, ".webp") : undefined;
+  const img = (
+    <img
+      className={c ? "art-frame__img art-frame__img--crop" : "art-frame__img"}
+      src={assetUrl(art.src)}
+      srcSet={set}
+      sizes={set ? scaleSizes(sizes, c ? c.w : 1) : undefined}
+      width={art.width}
+      height={art.height}
+      alt=""
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
+      decoding={priority ? "auto" : "async"}
+      onError={() => setFailed(true)}
+      style={c ? { width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` } : undefined}
+    />
+  );
+  return (
+    <span className={`art-frame ${className}`} style={style} data-fit={fit} role={decorative ? undefined : "img"} aria-label={decorative ? undefined : art.alt}>
+      {!failed && (
+        <span className="art-frame__content">
+          {art.avif && !c ? (
+            <picture className="art-picture">
+              <source type="image/avif" srcSet={srcSet(art, ".avif")} sizes={set ? sizes : undefined} />
+              {img}
+            </picture>
+          ) : img}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The displayed aspect ratio of artwork: its crop's (set in the Control Center), or the whole image's. */
 export function artAspect(art: ArtworkImage): number {
   return art.crop ? (art.crop.w * art.width) / (art.crop.h * art.height) : art.width / art.height;
@@ -153,8 +224,8 @@ export function ProductCover({ product, sizes, eager = false, showLabel = true }
 
   if (cover) {
     return (
-      <div className="product-cover product-cover--art" style={{ ...style, aspectRatio: String(artAspect(cover)) }}>
-        <ArtImg art={cover} sizes={sizes} priority={eager} className="product-cover__img" decorative />
+      <div className="product-cover product-cover--art" style={style} data-fit={cover.presentation?.fit ?? "legacy"}>
+        <ArtFrame art={cover} surface="card" sizes={sizes} priority={eager} className="product-cover__frame" decorative />
         {showLabel && cover.kind === "concept" && <span className="art-label">Illustration</span>}
       </div>
     );
@@ -177,8 +248,8 @@ export function ProductCover({ product, sizes, eager = false, showLabel = true }
 }
 
 /**
- * The product's banner across the top of its detail page: the page's one high-priority image,
- * shown whole at its natural 3:1 ratio. Decorative, because it repeats the heading below it.
+ * The product's banner across the top of its detail page: the page's one high-priority image, in the frame and display
+ * mode chosen for it (3:1 by default). Decorative, because it repeats the heading below it.
  */
 export function ProductBanner({ product }: { product: Product }) {
   const { heroMode, hero } = product.artwork;
@@ -186,8 +257,8 @@ export function ProductBanner({ product }: { product: Product }) {
   const cover = heroMode === "none" ? null : heroMode === "custom" && hero ? hero : product.artwork.cover;
   if (!cover) return null;
   return (
-    <div className="product-banner" style={{ aspectRatio: String(artAspect(cover)) }}>
-      <ArtImg art={cover} sizes="(max-width: 1240px) calc(100vw - 32px), 1180px" priority decorative className="product-banner__img" />
+    <div className="product-banner" data-fit={cover.presentation?.fit ?? "legacy"}>
+      <ArtFrame art={cover} surface="banner" sizes="(max-width: 1240px) calc(100vw - 32px), 1180px" priority decorative className="product-banner__frame" />
       {cover.kind === "concept" && <span className="art-label">Illustration</span>}
     </div>
   );

@@ -69,8 +69,8 @@ The public listing stays exactly as it is until a publication. The storefront re
 | Image | Aspect | Min size | Recommended | Max |
 | --- | --- | --- | --- | --- |
 | App icon | 1:1 | 256 × 256 | 1024 × 1024 | 2 MB |
-| Cover / card image | 3:1 | 1200 × 400 | 2400 × 800 | 8 MB |
-| Hero / banner (falls back to the cover) | 3:1 | 1500 × 500 | 3000 × 1000 | 8 MB |
+| Cover / card image | any (3:1 frame by default; see *Adaptive media*) | longest side 1200, shortest 400 | 2400 × 800 (3:1), 1920 × 1080 (16:9), or the artwork's original | 8 MB |
+| Hero / banner (falls back to the cover) | any (3:1 frame by default) | longest side 1500, shortest 500 | 3000 × 1000 (3:1), 2560 × 1440 (16:9), or the original | 8 MB |
 | Screenshot | original, never cropped | 320 × 320 | full-resolution captures | 10 MB |
 
 - **Formats.** PNG, JPEG and WebP, read from the file's own bytes (`server/src/image-probe.ts`). SVG, GIF and HEIC are
@@ -79,8 +79,8 @@ The public listing stays exactly as it is until a publication. The storefront re
 - **Errors.** Errors name the file and the fix. A failed upload changes nothing: the draft only gains an image after a
   successful upload.
 - **Crop and reposition.** A crop rectangle in the image's own coordinates, with zoom, drag and move buttons. Its pixel
-  aspect ratio is the slot's, and the server refuses any other. The storefront shows the image through the crop
-  (`CroppedImg`), never stretched.
+  aspect ratio is the frame's (the icon's 1:1, or the cover's or hero's chosen frame), and the server refuses any other.
+  The storefront shows the image through the crop, never stretched.
 - **Screenshots.**
   - Several files can be uploaded at once, with drag-and-drop.
   - Reorder by dragging, or with the **Move up/Move down** buttons.
@@ -100,6 +100,51 @@ The public listing stays exactly as it is until a publication. The storefront re
   - `POST /api/v1/publishing/media/gc` (staff) removes uploads that no draft, no retained revision and no release
     submission refers to, after a 24-hour grace period. It also runs after each publication.
   - All published revisions are retained, so their images are kept.
+
+### Adaptive media (STORE-MEDIA-002): frame ratio and display mode for the cover and hero
+
+Each cover and hero image has an optional **presentation** (`src/domain/media-presentation.ts`, shared by the server,
+the editor and the storefront):
+
+- **Frame aspect ratio:** original, 3:1, 16:9, 4:3, 1:1, 4:5, 9:16, or a custom `{ w, h }` between 9:16 and 4:1.
+- **Display mode:**
+  - **Adaptive:** the image's own shape (the ratio is always "original"), fitted to each layout's limits. Never cropped.
+  - **Contain:** the whole image inside the chosen frame, with neutral space around it if the shapes differ. Never cropped.
+  - **Cover:** fills the chosen frame through the manager's crop (zoom, position, reset as before). Only Cover crops; the
+    server refuses a crop with Contain or Adaptive, and a Cover crop that is not the frame's shape.
+- **Default (no presentation, `null`):** the 3:1 frame with its crop, exactly as before. Existing documents, revisions
+  and clients that do not send the field keep this.
+- **Never stretched or distorted:** the content box always has the content's own shape.
+- **Layout limits never crop more.** A store card takes frames from 4:5 to 3:1; the page banner from 4:3 to 3:1 on
+  desktop and from 4:5 to 3:1 on phones (`SURFACES`). A frame outside a surface's limits is clamped, and the content is
+  shown whole inside it with space around it.
+- **Switching needs no new upload.** The original stays as uploaded; changing the mode or ratio only changes the
+  document. Switching back to the same Cover frame in one editing session restores its crop.
+- **New uploads.** An image of the slot's 3:1 shape keeps the default. Any other shape starts as Adaptive (shown whole),
+  with a note. A replacement keeps the current display choice (Cover gets a fresh centred crop of its frame).
+- **Card grids.** Cards in a row share the row's tallest art area (a two-row CSS subgrid), so their text stays aligned;
+  a shorter cover is centred on the card's dark panel. Rows of 3:1 covers look as before. On phones, cover art sizes its
+  own panel (3:1 covers no longer sit in empty bands of the 2:1 panel used for screenshots and marks).
+- **Product pages.** The banner uses the hero's (or the cover's) presentation. A product with a showcase page (LifeOS)
+  shows a published custom hero in its own frame in place of the catalogue showcase art.
+- **Previews.** The editor shows each image in the storefront's own frames as a desktop and a phone lay them out (store
+  card; page banner). The publication preview (desktop and mobile) can show the product page, the store home or the
+  all-products grid with the saved draft applied.
+
+### Responsive sizes
+
+- HCG Store's server decodes no images (it reads only their headers), so responsive sizes are made **in the editor's
+  browser from the original file** (640, 1280, 1920 and 2560 px wide, only those clearly smaller than the original;
+  halving steps with high-quality smoothing; WebP at quality 0.9), and uploaded with
+  `POST …/media?role=variant&parent=<original asset>`.
+- The server checks each size: same product; the original is a cover or hero image (not a size itself); narrower than the
+  original and at least 320 px; the original's exact proportions (±1 px); a smaller file than the original; at most four;
+  one per width. A retry of the same bytes is the same size.
+- Sizes are stored as images of their own with role `variant:<original>` (no schema change). They can never be chosen in
+  a document, are private exactly while their original is, become public with it, and are removed with it.
+- The original is never changed and is always the largest size served. Existing images get sizes with **Create
+  responsive sizes**. Canvas output is sRGB: an original in a wide-gamut colour profile may look slightly less saturated
+  in its smaller sizes (the original is unaffected).
 
 ## 4. Storefront
 
@@ -137,6 +182,7 @@ Other rules:
 | PUT | `/api/v1/publishing/products/:id/page/draft` | `{ document }` with `If-Match: "<draft revision>"` |
 | DELETE | `/api/v1/publishing/products/:id/page/draft` | Discard the draft |
 | POST | `/api/v1/publishing/products/:id/media?role=icon\|cover\|hero\|screenshot` | Raw image body; headers `content-type`, `x-hcg-file-name`, optional `x-hcg-sha256`. The same bytes again return the same image (`reused: true`) |
+| POST | `/api/v1/publishing/products/:id/media?role=variant&parent=<asset>` | A responsive size of a cover or hero image (checked against the original; see *Responsive sizes*) |
 | GET | `/api/v1/publishing/products/:id/page/preview` | The draft, resolved like the public feed |
 | POST | `/api/v1/publishing/products/:id/page/publish` | `{ draftRevision }`, browser only |
 | POST | `/api/v1/publishing/products/:id/page/restore` | `{ revision }`, browser only |
@@ -148,7 +194,9 @@ Other rules:
 The document format is `hcg.store.product-page/1`, a zod schema in `src/domain/product-page.ts` shared by the server
 and the website:
 - **details:** `{ summary, description }`;
-- **icon, cover, hero:** each `{ mode: "default" | "none" | "custom", image: { assetId, alt, crop } }`;
+- **icon, cover, hero:** each `{ mode: "default" | "none" | "custom", image: { assetId, alt, crop, presentation } }`;
+  `presentation` is `null` (default 3:1 frame) or `{ ratio, fit }` for the cover and hero, and always `null` for the
+  icon. The feed adds `presentation` and `variants` (`[{ src, width }]`, smallest first) to each resolved image;
 - **screenshots:** `null` (the catalogue gallery), or a list of `{ id, source, alt, caption, platform, kind }`.
 
 ### Images sent with a release (Ship to Store)
@@ -182,6 +230,14 @@ The Store side is complete and tested. These clients need their own changes:
   `/control-center/products/<id>/page`.
 
 ## 8. Tests
+
+- **STORE-MEDIA-002:** `server/test/adaptive-media.test.ts` (shapes and sizes accepted, each display mode validated,
+  switching a published 3:1 crop to the original ratio and restoring it, responsive-size checks, draft privacy,
+  publication and cleanup); `src/domain/media-presentation.test.ts` (frames, limits, never distorted, documents and
+  diffs); `src/components/art-frame.test.tsx` (rendering, srcset, legacy crop, forced previews);
+  `e2e/adaptive-media.spec.ts` (the real LifeOS Founding Player artwork, 1672 × 941, in a real browser: every mode and
+  ratio, previews, draft isolation, publication, aligned cards and the whole artwork at 1360, 1024 and 390 px, a WebP
+  size loaded on cards, a 3:1 cover elsewhere unchanged).
 
 - **`server/test/product-pages.test.ts`:**
   - refusal for no session and for a buyer;

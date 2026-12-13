@@ -3,6 +3,7 @@
  * an HttpOnly session cookie, and every decision about ownership, prices and downloads is made by
  * the server. Nothing here is trusted for access control.
  */
+import type { ShowcaseOffersDoc } from "../domain/showcase-offers";
 
 export interface SessionInfo {
   configured: boolean;
@@ -154,6 +155,9 @@ export interface Health {
   /** Products whose free public releases download without an HCG account (founder-approved, product by product). */
   anonymousFreeProducts?: string[];
   publishing?: string;
+  /** Which HCG this Store trusts: "staging" means HCG's synthetic staging backend (test Stores only). */
+  hcgConnectIssuer?: string | null;
+  hcgEnvironment?: "production" | "staging" | "other" | null;
 }
 
 export class StoreApiError extends Error {
@@ -210,7 +214,10 @@ export interface ReleaseComparison {
   files: { change: "added" | "removed" | "changed" | "identical"; platform: string; format: string; architectures: string[]; sizeDelta?: number }[];
 }
 
+export type { ShowcaseOffer, ShowcaseOffersDoc } from "../domain/showcase-offers";
+
 export const storeApi = {
+  publicOffers: (slug: string) => request<ShowcaseOffersDoc>(`/api/public/v1/offers/${encodeURIComponent(slug)}`, { credentials: "omit" }),
   session: () => request<SessionInfo>("/api/v1/session"),
   health: () => request<Health>("/api/v1/health"),
   access: (slug: string) => request<{ productId: string; signedIn: boolean; editions: EditionAccess[] }>(`/api/v1/products/${encodeURIComponent(slug)}/access`),

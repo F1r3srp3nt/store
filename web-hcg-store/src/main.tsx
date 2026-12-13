@@ -13,8 +13,10 @@ import "./styles/storefront.css";
 import "./styles/effects.css";
 import "./styles/v3.css";
 import "./styles/launch.css";
+import "./styles/showcase.css";
 import "./styles/gateway.css";
 import "./styles/admin.css";
+import "./styles/media.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(

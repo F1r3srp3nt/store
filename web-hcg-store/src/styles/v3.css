@@ -1206,3 +1206,16 @@ html[data-effects="off"] .hero3__symbol {
     justify-content: center;
   }
 }
+/* The card's Privacy Policy link: above the whole-card link overlay so it is its own target. */
+.product-card__privacy {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 8px 2px;
+}
+.product-card__privacy:hover { color: var(--cyan); }

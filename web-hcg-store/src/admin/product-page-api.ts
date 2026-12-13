@@ -10,7 +10,8 @@ import type { MediaRole, PageChange, PageDocument, PagePlatform, ROLE_SPECS } fr
 const base = () => (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
 const enc = encodeURIComponent;
 
-export interface PageAsset { id: string; src: string; width: number; height: number; contentType: string; sizeBytes: number; sha256: string; fileName: string; role: string; source: string; createdAt: number; public: boolean }
+export interface PageVariant { id: string; src: string; width: number; height: number; sizeBytes: number; contentType: string }
+export interface PageAsset { id: string; src: string; width: number; height: number; contentType: string; sizeBytes: number; sha256: string; fileName: string; role: string; source: string; createdAt: number; public: boolean; variants?: PageVariant[] }
 export interface CatalogueImage { src: string; width: number; height: number; alt: string; variants?: { src: string; width: number }[]; crop?: unknown }
 export interface PageState {
   productId: string; title: string; source: "catalogue" | "draft"; slug: string | null; listed: boolean;
@@ -55,22 +56,31 @@ export const pageApi = {
  * editor adds the image to its local draft only when the upload succeeded, so a failed upload loses nothing.
  */
 export function uploadImage(productId: string, role: MediaRole, file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ asset: PageAsset; reused: boolean }> {
+  return uploadTo(productId, `role=${role}`, file, file.name, onProgress, signal);
+}
+
+/** Uploads a responsive size made from an original cover or hero image (STORE-MEDIA-002); the server checks it. */
+export function uploadVariant(productId: string, parentId: string, blob: Blob, name: string, signal?: AbortSignal): Promise<{ asset: PageAsset; reused: boolean }> {
+  return uploadTo(productId, `role=variant&parent=${enc(parentId)}`, blob, name, () => {}, signal);
+}
+
+function uploadTo(productId: string, query: string, file: Blob, name: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ asset: PageAsset; reused: boolean }> {
   return csrfHeader().then((csrf) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${base()}/api/v1/publishing/products/${enc(productId)}/media?role=${role}`);
+    xhr.open("POST", `${base()}/api/v1/publishing/products/${enc(productId)}/media?${query}`);
     xhr.withCredentials = true;
     xhr.setRequestHeader("accept", "application/json");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
-    xhr.setRequestHeader("x-hcg-file-name", encodeURIComponent(file.name));
+    xhr.setRequestHeader("x-hcg-file-name", encodeURIComponent(name));
     for (const [k, v] of Object.entries(csrf)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onerror = () => reject(new StoreServerUnavailable(`${file.name}: the upload was interrupted. Check the connection and try again; nothing else changed.`));
-    xhr.onabort = () => reject(new StoreApiError(0, "aborted", `${file.name}: upload cancelled.`));
+    xhr.onerror = () => reject(new StoreServerUnavailable(`${name}: the upload was interrupted. Check the connection and try again; nothing else changed.`));
+    xhr.onabort = () => reject(new StoreApiError(0, "aborted", `${name}: upload cancelled.`));
     xhr.onload = () => {
       let body: { asset?: PageAsset; reused?: boolean; error?: { code: string; message: string } } = {};
       try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
       if (xhr.status >= 200 && xhr.status < 300 && body.asset) resolve({ asset: body.asset, reused: !!body.reused });
-      else reject(new StoreApiError(xhr.status, body.error?.code ?? "upload_failed", body.error?.message ?? `${file.name}: the upload failed (HTTP ${xhr.status}).`));
+      else reject(new StoreApiError(xhr.status, body.error?.code ?? "upload_failed", body.error?.message ?? `${name}: the upload failed (HTTP ${xhr.status}).`));
     };
     signal?.addEventListener("abort", () => xhr.abort());
     xhr.send(file);

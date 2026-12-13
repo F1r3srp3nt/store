@@ -101,6 +101,13 @@ export interface StoreConfig {
    */
   repoS2s: { keyId: string; secret: Buffer } | null;
   publishing: PublishingSettings;
+  /** Privacy Centre governance (privacy-governance.ts, docs/privacy/CONTRACTS.md). */
+  privacy: {
+    /** HCG_STORE_PRIVACY_GATE: "enforce" (default) refuses approval and publication of a public release without a covering approved privacy declaration; "report" only warns. */
+    gate: "enforce" | "report";
+    /** HCG_STORE_PRIVACY_REQUESTS=enabled accepts privacy requests from signed-in people online. Off by default until the founder approves. */
+    requestsEnabled: boolean;
+  };
   /** Package-manager payment provider (sileo.ts). Its profile and availability are set in the Payment Provider Studio. */
   sileo: {
     /**
@@ -144,6 +151,13 @@ export interface PublishingSettings {
   offersCentralId: string | null;
   /** Central permission for Store administration (browser Control Center); null: nobody is an administrator. */
   adminCentralId: string | null;
+  /**
+   * HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID (proposed central ID store.privacy.review): may approve product privacy
+   * declarations (a person only, personal grant). Unset: only a person HCG confirms as Founder for HCG Store approves.
+   */
+  privacyReviewerCentralId: string | null;
+  /** HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID (proposed store.privacy.requests): handles privacy requests. Unset: nobody does. */
+  privacyRequestsCentralId: string | null;
   maxUploadBytes: number;
   uploadUrlTtlSeconds: number;
   chunkBytes: number;
@@ -170,6 +184,34 @@ export interface PublishingSettings {
  * - af487795-…: "hcg-store-web-development", redirect http://127.0.0.1:8787/auth/callback (16 Nov 2026).
  */
 export const DEVELOPMENT_CLIENT_IDS = ["af487795-ead1-4671-8b09-76301762ee2c"];
+
+/**
+ * HCG's synthetic STAGING backend (main site docs/staging/handoffs/hcg-store-web.md and hcg-store-manager.md,
+ * 2 Dec 2026). Synthetic accounts only. A test Store may trust it; production never does, and a staging Store never
+ * talks to production HCG. Not secrets: public clients, no client secret.
+ * - 11f1d8dd-…: HCG Store's staging web client ("hcg-store-web-development"), callback http://127.0.0.1:8787/auth/callback.
+ * - 2bf540c6-…: HCG Store Manager's staging client ("hcg-store-manager-macos-testing"), loopbacks 127.0.0.1:47830-47832.
+ */
+export const STAGING_HCG = {
+  issuer: "https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1",
+  issuerHost: "pkpbtkucqecpuphcwouz.supabase.co",
+  apiHost: "migration.hakmicapitalgroup.com",
+  storeWebClientId: "11f1d8dd-82ed-4a4d-be69-2b11fd8a2d83",
+  storeManagerClientId: "2bf540c6-9313-428f-b60b-f6c40e4fa595",
+} as const;
+const STAGING_CLIENT_IDS: string[] = [STAGING_HCG.storeWebClientId, STAGING_HCG.storeManagerClientId];
+/** Production HCG Connect and HCG's production central API (fly.toml). */
+const PRODUCTION_HCG_HOSTS = ["qggdyzoydveafkmjgkpq.supabase.co", "beta.hakmicapitalgroup.com", "hakmicapitalgroup.com", "www.hakmicapitalgroup.com"];
+const PRODUCTION_STORE_HOSTS = ["store.hakmicapitalgroup.com", "hcg-store.fly.dev"];
+
+/** Which HCG backend an issuer belongs to (decided by the issuer alone). */
+export function hcgEnvironmentOf(issuer: string | null | undefined): "production" | "staging" | "other" | null {
+  if (!issuer) return null;
+  let host = "";
+  try { host = new URL(issuer).host; } catch { return "other"; }
+  return host === STAGING_HCG.issuerHost ? "staging" : PRODUCTION_HCG_HOSTS.includes(host) ? "production" : "other";
+}
+const hostOf = (u: string | null | undefined) => { try { return u ? new URL(u).host : ""; } catch { return ""; } };
 
 export class ConfigError extends Error {
   constructor(public readonly problems: string[]) {
@@ -397,6 +439,17 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (offersCentralId && (!centralPermission.test(offersCentralId) || [publisherCentralId, approverCentralId, publicationCentralId].includes(offersCentralId))) {
     problems.push("HCG_STORE_OFFERS_CENTRAL_ID must be its own central permission, different from the three release permissions.");
   }
+  const privacyReviewerCentralId = env.HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID?.trim() || null;
+  const privacyRequestsCentralId = env.HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID?.trim() || null;
+  for (const [name, v] of [["HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID", privacyReviewerCentralId], ["HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID", privacyRequestsCentralId]] as const) {
+    if (v && (!centralPermission.test(v) || [publisherCentralId, approverCentralId, publicationCentralId, offersCentralId, adminCentralId].includes(v))) problems.push(`${name} must be its own central permission, different from the publishing, approval, publication, offers and administration permissions.`);
+  }
+  if (privacyReviewerCentralId && privacyReviewerCentralId === privacyRequestsCentralId) problems.push("HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID and HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID must differ.");
+  const privacyGate = (env.HCG_STORE_PRIVACY_GATE ?? "enforce").trim();
+  if (privacyGate !== "enforce" && privacyGate !== "report") problems.push(`HCG_STORE_PRIVACY_GATE must be "enforce" or "report".`);
+  const privacyRequests = (env.HCG_STORE_PRIVACY_REQUESTS ?? "disabled").trim();
+  if (privacyRequests !== "enabled" && privacyRequests !== "disabled") problems.push(`HCG_STORE_PRIVACY_REQUESTS must be "enabled" or "disabled".`);
+  if (privacyRequests === "enabled" && !privacyRequestsCentralId) problems.push("HCG_STORE_PRIVACY_REQUESTS=enabled needs HCG_STORE_PRIVACY_REQUESTS_CENTRAL_ID: somebody must be able to handle the requests.");
   const publicationProducts = (env.HCG_STORE_PUBLICATION_PRODUCTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (publicationProducts.some((x) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x))) problems.push("HCG_STORE_PUBLICATION_PRODUCTS must list catalogue product IDs, separated by commas.");
   // HCG_STORE_PUBLISHING_CLIENT_APPS: "<client-id>=<app>,…" names the desktop app behind an allow-listed client
@@ -426,6 +479,26 @@ export function parseStoreConfig(env: Env): StoreConfig {
     }
     // No desktop client is required: releases can also arrive through the operator import (release-import.ts).
   }
+  // Staging and production never mix (main-site staging handoffs): production refuses every staging identifier, and a
+  // Store trusting the staging issuer refuses production HCG, the production Store address and non-staging clients.
+  const connectEnv = hcgEnvironmentOf(hcgConnect?.issuer);
+  const apiHost = hostOf(ecosystem?.baseUrl);
+  if (!test) {
+    if (connectEnv === "staging") problems.push("HCG_CONNECT_ISSUER is HCG's STAGING issuer. A production Store never trusts staging.");
+    if (STAGING_CLIENT_IDS.includes(hcgConnect?.clientId ?? "")) problems.push("HCG_CONNECT_CLIENT_ID is a STAGING client and is refused in production.");
+    if (apiHost === STAGING_HCG.apiHost) problems.push("HCG_ECOSYSTEM_API_URL is HCG's STAGING API and is refused in production.");
+    for (const id of publishingClientIds) if (STAGING_CLIENT_IDS.includes(id)) problems.push(`HCG_STORE_PUBLISHING_CLIENT_IDS: ${id} is a STAGING client and is refused in production.`);
+  }
+  if (connectEnv === "staging") {
+    if (hcgConnect!.issuer !== STAGING_HCG.issuer) problems.push(`HCG_CONNECT_ISSUER must be exactly ${STAGING_HCG.issuer}.`);
+    if (hcgConnect!.clientId !== STAGING_HCG.storeWebClientId) problems.push(`With the staging issuer, HCG_CONNECT_CLIENT_ID must be HCG Store's staging client ${STAGING_HCG.storeWebClientId} (never a production client).`);
+    if (ecosystem && apiHost !== STAGING_HCG.apiHost) problems.push(`With the staging issuer, HCG_ECOSYSTEM_API_URL must be on ${STAGING_HCG.apiHost}, never production HCG.`);
+    if (PRODUCTION_STORE_HOSTS.includes(hostOf(publicOrigin))) problems.push("The production Store address must never trust HCG's staging issuer.");
+    for (const id of publishingClientIds) if (!STAGING_CLIENT_IDS.includes(id)) problems.push(`HCG_STORE_PUBLISHING_CLIENT_IDS: ${id} is not a staging client; a staging Store accepts only staging desktop clients.`);
+  } else if (connectEnv === "production" && apiHost === STAGING_HCG.apiHost) {
+    problems.push("Production HCG Connect cannot be combined with HCG's STAGING API.");
+  }
+
   for (const id of publishingClientIds) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) problems.push(`HCG_STORE_PUBLISHING_CLIENT_IDS: "${id}" is not an issued HCG Connect client ID.`);
     // A desktop app publishes with its own client. The Store's own sign-in client, and development clients in
@@ -488,6 +561,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
       publicationCentralId,
       offersCentralId,
       adminCentralId,
+      privacyReviewerCentralId,
+      privacyRequestsCentralId,
       maxUploadBytes: int("HCG_STORE_UPLOAD_MAX_MB", 4096, 1, 16384) * 1024 * 1024,
       uploadUrlTtlSeconds: int("HCG_STORE_UPLOAD_URL_TTL_SECONDS", 900, 60, 3600),
       chunkBytes: int("HCG_STORE_UPLOAD_CHUNK_MB", 8, 1, 64) * 1024 * 1024,
@@ -497,5 +572,6 @@ export function parseStoreConfig(env: Env): StoreConfig {
       founderWebExceptions: env.HCG_STORE_FOUNDER_WEB_EXCEPTIONS === "off" ? "off" : "central-founder",
     },
     sileo: { publicApproved: sileoPublic === "founder-approved" },
+    privacy: { gate: privacyGate === "report" ? "report" : "enforce", requestsEnabled: privacyRequests === "enabled" },
   };
 }

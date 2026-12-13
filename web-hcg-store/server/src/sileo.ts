@@ -43,7 +43,7 @@ import { escapeHtml, html, json, readJson, redirect, send } from "./http";
 import type { CheckoutSession, PaymentLedger } from "./payments";
 import type { Actor } from "./publishing";
 import { debianVersionMatches } from "./publishing";
-import { currentReleaseOf, findArtifact, findProduct, offersFor, type Offer, type ProtectedArtifact, type Registry } from "./registry";
+import { currentReleaseOf, findArtifact, findProduct, offersEverSold, offersFor, type Offer, type ProtectedArtifact, type Registry } from "./registry";
 import type { Session, SessionStore } from "./sessions";
 import type { Product } from "../../src/domain/schema";
 import { returnStatus, type HcgPaymentsClient } from "./hcg-payments";
@@ -325,7 +325,7 @@ export function debFacts(ctx: Pick<SileoCtx, "registry" | "cfg">, f: ProtectedAr
 /** Update eligibility ("same-major"): purchases record the version current when they started. */
 function updateEligible(ctx: SileoCtx, m: Mapped, sub: string, version: string): boolean {
   if (m.channel.updatePolicy === "all-updates") return true;
-  const offerIds = new Set(offersFor(ctx.registry, m.product, m.editionId).map((o) => o.id));
+  const offerIds = new Set(offersEverSold(ctx.registry, m.product, m.editionId).map((o) => o.id));
   const bought = ctx.ledger.purchasesFor(sub).filter((p) => offerIds.has(p.offer_id) && ["paid", "active", "canceled"].includes(p.status) && p.version_at_purchase);
   // An entitlement HCG granted without a Store purchase (licence, Founder/Owner) covers every version.
   if (!bought.length) return true;

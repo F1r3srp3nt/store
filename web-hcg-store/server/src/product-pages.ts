@@ -8,6 +8,8 @@
  *   PUT    /api/v1/publishing/products/:id/page/draft          save the draft (If-Match: "<draft revision>")
  *   DELETE /api/v1/publishing/products/:id/page/draft          discard the draft
  *   POST   /api/v1/publishing/products/:id/media?role=          upload one image (raw body; idempotent by SHA-256)
+ *   POST   /api/v1/publishing/products/:id/media?role=variant&parent=<asset>
+ *                                                               a smaller responsive size of a cover or hero image
  *   GET    /api/v1/publishing/products/:id/page/preview        the draft as the storefront would render it
  *   POST   /api/v1/publishing/products/:id/page/publish        publish the draft as a new revision (browser only)
  *   POST   /api/v1/publishing/products/:id/page/restore        republish an earlier revision (browser only)
@@ -32,9 +34,10 @@ import { probeImage } from "./image-probe";
 import { findProduct, type Registry } from "./registry";
 import type { Actor } from "./publishing";
 import {
-  diffDocuments, EMPTY_DOCUMENT, mediaPath, PageDocument, PAGE_PLATFORMS, PRODUCT_PAGES_FEED_FORMAT, referencedAssets, ROLE_SPECS,
-  type MediaRole, type ProductPagesFeed, type ResolvedPage, type ResolvedShot, type ResolvedSlot, type Slot,
+  diffDocuments, EMPTY_DOCUMENT, MAX_VARIANTS, mediaPath, PageDocument, PAGE_PLATFORMS, PRODUCT_PAGES_FEED_FORMAT, referencedAssets, ROLE_SPECS,
+  sizeProblem, VARIANT_ROLE_PREFIX, type MediaRole, type ProductPagesFeed, type ResolvedPage, type ResolvedShot, type ResolvedSlot, type Slot,
 } from "../../src/domain/product-page";
+import { cropAspect, ratioLabel, ratioValue, sameAspect } from "../../src/domain/media-presentation";
 
 type Permission = "publish" | "approve" | "publication" | "offers";
 export interface PageKit {
@@ -66,6 +69,12 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
   // ------------------------------------------------------------------ records
 
   const asset = (id: string) => db.prepare("SELECT * FROM media_assets WHERE id = ?").get(id) as AssetRow | undefined;
+  /**
+   * Responsive sizes of an image (STORE-MEDIA-002). Stored as images of their own whose role is "variant:<original>",
+   * so no schema change is needed; smallest first. They are never chosen in a document, only served with the original.
+   */
+  const variantsOf = (id: string) => db.prepare("SELECT * FROM media_assets WHERE role = ? ORDER BY width ASC").all(VARIANT_ROLE_PREFIX + id) as AssetRow[];
+  const isVariant = (a: AssetRow) => a.role.startsWith(VARIANT_ROLE_PREFIX);
   const draftOf = (productId: string) => db.prepare("SELECT * FROM product_page_drafts WHERE product_id = ?").get(productId) as DraftRow | undefined;
   const currentRevision = (productId: string) => db.prepare("SELECT * FROM product_page_revisions WHERE product_id = ? ORDER BY revision DESC LIMIT 1").get(productId) as RevisionRow | undefined;
   const revisionsOf = (productId: string) => db.prepare("SELECT * FROM product_page_revisions WHERE product_id = ? ORDER BY revision DESC").all(productId) as RevisionRow[];
@@ -78,7 +87,10 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
   }
 
   function assetView(a: AssetRow) {
-    return { id: a.id, src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height, contentType: a.content_type, sizeBytes: a.size_bytes, sha256: a.sha256, fileName: a.file_name, role: a.role, source: a.source, createdAt: a.created_at, public: a.public === 1 };
+    return {
+      id: a.id, src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height, contentType: a.content_type, sizeBytes: a.size_bytes, sha256: a.sha256, fileName: a.file_name, role: a.role, source: a.source, createdAt: a.created_at, public: a.public === 1,
+      variants: variantsOf(a.id).map((v) => ({ id: v.id, src: mediaPath(v.id, v.sha256, v.content_type), width: v.width, height: v.height, sizeBytes: v.size_bytes, contentType: v.content_type })),
+    };
   }
 
   // ------------------------------------------------------------------ resolution (what the storefront renders)
@@ -91,7 +103,13 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     if (s.mode !== "custom") return s;
     const a = asset(s.image.assetId);
     if (!a) return { mode: "default" };
-    return { mode: "custom", image: { src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height, alt: s.image.alt, crop: s.image.crop } };
+    return {
+      mode: "custom",
+      image: {
+        src: mediaPath(a.id, a.sha256, a.content_type), width: a.width, height: a.height, alt: s.image.alt, crop: s.image.crop, presentation: s.image.presentation,
+        variants: variantsOf(a.id).map((v) => ({ src: mediaPath(v.id, v.sha256, v.content_type), width: v.width })),
+      },
+    };
   }
 
   function resolve_(productId: string, d: PageDocument, revision: number | null, publishedAt: number | null): ResolvedPage {
@@ -162,6 +180,7 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       const a = asset(id);
       if (!a) problems.push(`Unknown image ${id}.`);
       else if (a.product_id !== productId) problems.push(`Image ${id} belongs to another product.`);
+      else if (isVariant(a)) problems.push(`Image ${id} is a responsive size of another image; choose the original.`);
     }
     const media = catalogueMedia(productId);
     for (const s of d.screenshots ?? []) {
@@ -172,6 +191,18 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       if (s.mode !== "custom") continue;
       if (!s.image.alt && k !== "icon") problems.push(`${ROLE_SPECS[k].label}: add alt text.`);
       const a = asset(s.image.assetId);
+      const pres = s.image.presentation;
+      if (pres) {
+        // STORE-MEDIA-002: the chosen frame. Only Cover crops, and its crop has exactly the frame's shape.
+        if (k === "icon" || !a) continue;
+        if (pres.fit !== "cover") continue; // Contain and Adaptive show the whole image (a crop is refused by the schema).
+        const frame = ratioValue(pres.ratio, a.width, a.height);
+        if (s.image.crop) {
+          const got = cropAspect(s.image.crop, a.width, a.height);
+          if (!sameAspect(got, frame)) problems.push(`${ROLE_SPECS[k].label}: the crop must have the frame's shape, ${ratioLabel(pres.ratio)} (it is ${got.toFixed(2)}:1).`);
+        } else if (!sameAspect(a.width / a.height, frame)) problems.push(`${ROLE_SPECS[k].label}: the image is not ${ratioLabel(pres.ratio)}; set a crop, or choose Contain or Adaptive to show it whole.`);
+        continue;
+      }
       const want = ROLE_SPECS[k].aspect;
       if (a && want && s.image.crop) {
         const got = (s.image.crop.w * a.width) / (s.image.crop.h * a.height);
@@ -197,8 +228,12 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     return Buffer.concat(chunks);
   }
 
-  async function upload(req: IncomingMessage, actor: Actor, productId: string, role: MediaRole, source: "upload" | "app-submission") {
-    const spec = ROLE_SPECS[role];
+  async function upload(req: IncomingMessage, actor: Actor, productId: string, role: MediaRole, source: "upload" | "app-submission", parentId: string | null = null) {
+    // A responsive size is checked against its original: same product, a cover or hero image, smaller, same shape.
+    const parent = parentId ? asset(parentId) : null;
+    if (parentId && (!parent || parent.product_id !== productId)) throw new HttpError(400, "bad_parent", "Upload the original image for this product first.");
+    if (parent && (isVariant(parent) || !(["cover", "hero"] as string[]).includes(parent.role))) throw new HttpError(400, "bad_parent", "Responsive sizes are made only for cover and hero images.");
+    const spec = ROLE_SPECS[parent ? (parent.role as MediaRole) : role];
     const body = await readRaw(req, MAX_UPLOAD);
     const fileName = decodeURIComponent(String(req.headers["x-hcg-file-name"] ?? "image")).replace(/[^\w .()+-]/g, "_").slice(0, 120) || "image";
     if (!body.length) throw new HttpError(400, "empty_file", "The file is empty.");
@@ -209,15 +244,28 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     if (declaredType && declaredType !== "application/octet-stream" && declaredType !== probed.contentType) {
       throw new HttpError(415, "type_mismatch", `${fileName} was sent as ${declaredType}, but it is a ${probed.contentType} file.`);
     }
-    if (probed.width < spec.minWidth || probed.height < spec.minHeight) {
-      throw new HttpError(422, "too_small", `${spec.label}: ${probed.width} × ${probed.height} px is too small; at least ${spec.minWidth} × ${spec.minHeight} px (recommended ${spec.recommended}).`);
+    if (parent) {
+      if (probed.width >= parent.width || probed.width < 320) throw new HttpError(422, "bad_variant", `A responsive size must be narrower than the original (${parent.width} px) and at least 320 px wide.`);
+      // Same shape: the height the original's proportions give this width, to the pixel.
+      if (Math.abs(probed.height - (probed.width * parent.height) / parent.width) > 1) throw new HttpError(422, "bad_variant", `A responsive size must keep the original's proportions (${parent.width} × ${parent.height}); ${probed.width} × ${probed.height} does not.`);
+      if (body.length >= parent.size_bytes) throw new HttpError(422, "bad_variant", "A responsive size must be a smaller file than the original; the original is served instead.");
+      // A retry of the same bytes is the same size (answered below); anything else must be a new width, within the limit.
+      const digest = createHash("sha256").update(body).digest("hex");
+      const retry = variantsOf(parent.id).some((v) => v.sha256 === digest);
+      if (!retry && variantsOf(parent.id).length >= MAX_VARIANTS) throw new HttpError(409, "too_many_variants", `An image has at most ${MAX_VARIANTS} responsive sizes.`);
+      if (!retry && variantsOf(parent.id).some((v) => v.width === probed.width)) throw new HttpError(409, "variant_exists", `A ${probed.width} px size of this image already exists.`);
+    } else {
+      const small = sizeProblem(role, probed.width, probed.height);
+      if (small) throw new HttpError(422, "too_small", small);
     }
     const sha256 = createHash("sha256").update(body).digest("hex");
     const sent = String(req.headers["x-hcg-sha256"] ?? "");
     if (sent && sent !== sha256) throw new HttpError(422, "sha256_mismatch", "The file changed in transit (SHA-256 mismatch). Upload it again.");
     // Idempotent: the same bytes for the same product are one image, whatever the retry.
     const existing = db.prepare("SELECT * FROM media_assets WHERE product_id = ? AND sha256 = ?").get(productId, sha256) as AssetRow | undefined;
+    if (existing && parent && existing.role !== VARIANT_ROLE_PREFIX + parent.id) throw new HttpError(409, "already_uploaded", "These exact bytes are already another image of this product.");
     if (existing) return { status: 200, body: { asset: assetView(existing), reused: true } };
+    const storedRole = parent ? VARIANT_ROLE_PREFIX + parent.id : role;
     const id = `med-${randomBytes(8).toString("hex")}`;
     const key = `media/${productId}/${id}.${mediaPath(id, sha256, probed.contentType).split(".").pop()}`;
     const file = filePath(key);
@@ -226,8 +274,10 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     chmodSync(file, 0o444);
     transaction(db, () => {
       db.prepare(`INSERT INTO media_assets (id, product_id, sha256, content_type, width, height, size_bytes, storage_key, file_name, role, source, created_by, created_at)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, productId, sha256, probed.contentType, probed.width, probed.height, body.length, key, fileName, role, source, actor.sub, now());
-      kit.audit(actor.sub, "product-page.media-uploaded", null, null, { productId, assetId: id, role, sha256, width: probed.width, height: probed.height, sizeBytes: body.length, source: kit.uploadSourceOf(actor) });
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, productId, sha256, probed.contentType, probed.width, probed.height, body.length, key, fileName, storedRole, source, actor.sub, now());
+      // A responsive size is public exactly when its original is (it is served only alongside it).
+      if (parent?.public === 1) db.prepare("UPDATE media_assets SET public = 1 WHERE id = ?").run(id);
+      kit.audit(actor.sub, parent ? "product-page.media-variant-uploaded" : "product-page.media-uploaded", null, null, { productId, assetId: id, role: storedRole, ...(parent ? { originalAssetId: parent.id } : {}), sha256, width: probed.width, height: probed.height, sizeBytes: body.length, source: kit.uploadSourceOf(actor) });
     });
     return { status: 201, body: { asset: assetView(asset(id)!), reused: false } };
   }
@@ -245,8 +295,10 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     }
     for (const r of db.prepare("SELECT asset_id FROM release_media").all() as { asset_id: string }[]) used.add(r.asset_id);
     const removed: string[] = [];
-    for (const a of db.prepare("SELECT * FROM media_assets WHERE created_at < ?").all(at - UNUSED_MEDIA_GRACE_MS) as AssetRow[]) {
-      if (used.has(a.id)) continue;
+    // A responsive size lives exactly as long as its original.
+    const keep = (a: AssetRow) => used.has(a.id) || (isVariant(a) && used.has(a.role.slice(VARIANT_ROLE_PREFIX.length)));
+    for (const a of db.prepare("SELECT * FROM media_assets WHERE created_at < ? ORDER BY role LIKE 'variant:%' ASC").all(at - UNUSED_MEDIA_GRACE_MS) as AssetRow[]) {
+      if (keep(a)) continue;
       rmSync(filePath(a.storage_key), { force: true });
       db.prepare("DELETE FROM media_assets WHERE id = ?").run(a.id);
       removed.push(a.id);
@@ -384,7 +436,13 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
     }
     if (action === "media" && m === "POST") {
       await requireEditor(actor, productId);
-      const role = z.enum(["icon", "cover", "hero", "screenshot"]).parse(url.searchParams.get("role") ?? "screenshot");
+      const roleParam = url.searchParams.get("role") ?? "screenshot";
+      if (roleParam === "variant") {
+        const parentId = z.string().regex(/^med-[a-f0-9]{16}$/, "Unknown original image.").parse(url.searchParams.get("parent"));
+        const out = await upload(req, actor, productId, "cover", actor.via === "web" ? "upload" : "app-submission", parentId);
+        return void json(res, out.status, out.body);
+      }
+      const role = z.enum(["icon", "cover", "hero", "screenshot"]).parse(roleParam);
       const out = await upload(req, actor, productId, role, actor.via === "web" ? "upload" : "app-submission");
       return void json(res, out.status, out.body);
     }
@@ -428,7 +486,7 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       // One transaction: the whole page (every image, the gallery and its order) switches at once, or nothing does.
       transaction(db, () => {
         db.prepare("INSERT INTO product_page_revisions (product_id, revision, document, published_at, published_by) VALUES (?,?,?,?,?)").run(productId, revision, JSON.stringify(document), now(), actor.sub);
-        for (const id of referencedAssets(document)) db.prepare("UPDATE media_assets SET public = 1 WHERE id = ?").run(id);
+        for (const id of referencedAssets(document)) db.prepare("UPDATE media_assets SET public = 1 WHERE id = ? OR role = ?").run(id, VARIANT_ROLE_PREFIX + id);
         db.prepare("DELETE FROM product_page_drafts WHERE product_id = ?").run(productId);
         kit.audit(actor.sub, "product-page.published", null, null, { productId, revision, fromDraftRevision: d.revision, previousRevision: cur?.revision ?? null, changes: diffDocuments(cur ? doc(cur.document) : EMPTY_DOCUMENT, document) });
       });
@@ -446,7 +504,7 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       const revision = cur.revision + 1;
       transaction(db, () => {
         db.prepare("INSERT INTO product_page_revisions (product_id, revision, document, published_at, published_by, restored_from) VALUES (?,?,?,?,?,?)").run(productId, revision, JSON.stringify(document), now(), actor.sub, old.revision);
-        for (const id of referencedAssets(document)) db.prepare("UPDATE media_assets SET public = 1 WHERE id = ?").run(id);
+        for (const id of referencedAssets(document)) db.prepare("UPDATE media_assets SET public = 1 WHERE id = ? OR role = ?").run(id, VARIANT_ROLE_PREFIX + id);
         kit.audit(actor.sub, "product-page.restored", null, null, { productId, revision, restoredFrom: old.revision, previousRevision: cur.revision });
       });
       return void json(res, 200, await state(actor, productId));
