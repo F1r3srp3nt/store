@@ -29,7 +29,7 @@ live. Part B is **not implemented**: it waits for HCG Payments' agreement and th
 ## Update after HCG Payments' answer (HCG-Payments `claude/wonderful-wright-gh10pc` @ d00e27c, docs/proposals/FOUNDING-RESERVATION.md)
 
 HCG Payments proposes to **actively expire** the Stripe Checkout session at `expires_at`. That removes the objection
-behind the B1 counter-proposal. The Store withdraws it and agrees:
+behind the B1 counter-proposal. The Store accepted this variant; see "Crossed messages" below for the open choice between it and the 35-minute variant:
 
 1. **Reservation = `expires_at` = order `created_at` + 30 minutes**, set once when the order is created and immutable
    (enforced by a trigger). The Store sends it as `expires_at`; the optional `reservation_until` field is not needed.
@@ -51,6 +51,34 @@ behind the B1 counter-proposal. The Store withdraws it and agrees:
    - If the decision is a refund, HCG Payments refunds and the Store revokes as usual.
    - An automatic refund, and the final rule, are the founder's (B6).
 5. **Payment methods card + Link** (Klarna if the founder wants): agreed. No delayed method can then succeed after expiry.
+
+## Crossed messages: two consistent variants of B1/B2 (founder picks one)
+
+The Store and HCG Payments each accepted the other's earlier variant. Both are consistent. Everything else (B3–B5, the
+interim late-payment handling, card + Link only) is the same under either.
+
+| | Variant 1 (recommended): 35 minutes, enforced by Stripe | Variant 2: 30 minutes, active expiry |
+| --- | --- | --- |
+| Reservation (`expires_at`) | `created_at + 35 min` | `created_at + 30 min` |
+| How checkout closes | Stripe's own session expiry, set exactly to `expires_at`; HCG Payments refuses with `422 window_too_short` if less than 31 minutes remain (HCG Payments' "Agreement with HCG Store") | HCG Payments creates the session with Stripe's 30-minute minimum and expires it itself at `expires_at` (d00e27c) |
+| Failure mode | none extra: Stripe enforces the deadline | if the expiry job is late, checkout stays open past the reservation (the eligibility check still refuses founding status) |
+| Matches the founder's "30 minutes" | no (5 minutes longer) | yes |
+
+The Store recommends **variant 1**: Stripe itself enforces the deadline, and nothing depends on an extra job. The Store
+implements either one with the same code; only the window constant differs.
+
+**B3, as specified by HCG Payments, is agreed:**
+- `succeeded_at` is the succeeded Charge's `created` time for synchronous methods (card, wallets, Link, Klarna), not
+  `checkout.session.completed`;
+- for delayed methods, if ever enabled, it is the `checkout.session.async_payment_succeeded` event's time;
+- an additive `succeeded_at_source` field (`charge` | `async_event`), which the Store records with the decision.
+
+**B6, as HCG Payments can support it:**
+- (a) works with no HCG Payments change: the refund is made in HCG ERP on request, and `refund.succeeded` revokes;
+- (b) only as an HCG Payments policy behind a setting, off by default and test-only until approved; under (b) the Store
+  holds fulfilment of late payments until the refund settles.
+
+The Store agrees **not** to add a Store-initiated refund request: refund authority stays in HCG ERP.
 
 ## Next steps (proposed)
 
