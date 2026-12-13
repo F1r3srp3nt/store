@@ -139,6 +139,33 @@ For your short summary, cite **standard-eula 0.2.0 B4, B5, B13 and B14** and **p
 not in force. The version will change again when the founder and counsel approve them. The final text is the one with
 an approval record in `legal/approvals.json`.
 
+## Addendum: PIP as an ecosystem entitlement (your second message)
+
+1. **`ent` on every founding licence.** This is done through the offer's `licence.entitlements`. Every order paid within
+   its window gets exactly the three keys. They take effect on the real offer once its licence block is set (F-16).
+2. **`pip.*` namespace.** It is defined in the contract ("Entitlement keys and the ecosystem namespace") and enforced in
+   `server/src/entitlement-keys.ts`:
+   - `<character>.<cosmetic>.<generation>`, lower-case ASCII, naming no app or renderer;
+   - one catalogue of defined keys, never removed, reused or renamed;
+   - an offer with an undefined or retired key is refused, so no app or offer mints its own;
+   - verification is the same everywhere: the signed licence with the Store's public keys, or the central grant.
+3. **Claiming.**
+   - The central grant now carries `entitlements`, copied from the issued licence, never recomputed. Its `starts_at` is
+     the purchase time, the same instant as `pat`.
+   - This is an additive field in the proposed D5 contract (`docs/MAIN-SITE-INTEGRATION.md`). HCG's central licensing
+     must still accept and expose it (F-18), and the outbox stays inert until D5 is deployed.
+   - **Evidence:** database triggers now refuse to delete an order or its licence record, or to rewrite the order's
+     `offer_id`, `reference`, product, edition, `created_at` or `confirmed_at`. The issued licence is kept, and replaced
+     tokens are archived. The email address stays separately erasable.
+   - "Permanently" is raised to the founder against the retention policy (F-19, F-10).
+4. **Refund or lost dispute.** It revokes the licence (it goes on the signed list) and the central grant (`revoke`), so
+   the title and cosmetic go everywhere. Tested.
+
+**Gap to note:** a customer who buys the founding offer **signed in** with HCG Connect goes through the connected
+checkout. That checkout is fulfilled by HCG's central licensing, not by a Store licence, so no `ent` reaches them today.
+HCG Payments' connected purchases need the same keys on their central grant. That is for central licensing and HCG
+Payments to decide (F-18).
+
 ## Field names and rules I would push back on
 
 None. `confirmed_at` is only the Store's internal column name. The licence claim is `pat`, as you proposed.

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseStoreConfig } from "../src/config";
+import { ECOSYSTEM_KEY, ENTITLEMENT_KEYS, entitlementKeyProblem } from "../src/entitlement-keys";
 import { licenceEntitlements } from "../src/guest-commerce";
 import { licenseSigner, signLicense, storedLicensePayload, verifyLicense, type LicensePayload } from "../src/licensing";
 import { capturedMail } from "../src/mailer";
@@ -256,5 +257,65 @@ describe("verification keys and the revocation list", () => {
     const plain = await fetch(h.origin + "/api/public/v1/licences/revocations");
     expect(plain.status).toBe(200);
     expect(plain.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("ecosystem entitlements (pip.*) and permanent purchase evidence", () => {
+  it("defines the Founding Player keys once; pip.* is an ecosystem namespace of <character>.<cosmetic>.<generation>", () => {
+    // Keys are never removed or renamed: licences already issued carry them for life.
+    for (const k of FOUNDING_KEYS) expect(ENTITLEMENT_KEYS.some((d) => d.key === k)).toBe(true);
+    expect(ENTITLEMENT_KEYS.find((d) => d.key === "pip.founding-player.2026")).toMatchObject({ scope: "ecosystem" });
+    expect(ECOSYSTEM_KEY.test("pip.founding-player.2026")).toBe(true);
+    for (const bad of ["pip.founding-player", "pip.Founding.2026", "pip.lifeos-skin.2026.x", "pip..2026"]) expect(ECOSYSTEM_KEY.test(bad)).toBe(false);
+    const live = { centralProductId: "hcg.lifeos", testOnly: false };
+    expect(entitlementKeyProblem("pip.founding-player.2026", live)).toBeNull();
+    expect(entitlementKeyProblem("lifeos.founding-player", live)).toBeNull();
+    // No offer mints a key that is not defined, and a product key stays with its product.
+    expect(entitlementKeyProblem("pip.gold-hat.2027", live)).toMatch(/not a defined/);
+    expect(entitlementKeyProblem("lifeos.founding-player", { centralProductId: "hcg.clarity", testOnly: false })).toMatch(/belongs to hcg.lifeos/);
+  });
+
+  it("refuses an offer that carries an undefined key", async () => {
+    const rogue = { ...FOUNDING, id: "fixture-rogue-test", licence: { ...FOUNDING.licence, entitlements: ["pip.free-hat.2026"] } };
+    await expect(startHarness({ extraOffers: [rogue], env: GUEST_ENV })).rejects.toThrow(/not a defined entitlement key/);
+  });
+
+  it("claiming carries the licence's keys into the central grant; a refund revokes it centrally", async () => {
+    const sent: Json[] = [];
+    const grantFetch = (async (_u: unknown, init?: RequestInit) => {
+      const b = JSON.parse(String(init?.body));
+      sent.push(b);
+      return new Response(JSON.stringify({ purchase_id: b.purchase_id, status: b.action === "revoke" ? "revoked" : "active", revision: b.revision, replayed: false }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    h = await start({ env: { HCG_STORE_GRANT_API_URL: "https://hcg.test/api/public/store/v1/entitlements", HCG_STORE_GRANT_CREDENTIAL: "test-credential-0123456789abcdefghijklmnop" }, grantFetch });
+    const o = await paid(h, h.anonymous(), FOUNDING, "dana@example.test");
+    const dana = await h.signIn({ sub: "user-dana", email: "dana@example.test" });
+    const k = await body(await dana.post("/api/v1/recovery/start", { email: "dana@example.test" }));
+    const code = /\n {4}(\d{8})\n/.exec(capturedMail(h.cfg, h.db, "dana@example.test")[0]!.body)![1]!;
+    await dana.post("/api/v1/recovery/verify", { challengeId: k.challengeId, code });
+    expect((await dana.post("/api/v1/claims", { consent: true, consentVersion: "claim-consent-2026-12-13" })).status).toBe(200);
+    await h.outbox.deliver();
+    const grant = sent.find((b) => b.action === "grant")!;
+    expect(grant).toMatchObject({ sub: "user-dana", product_id: "fixture.quasar.shell", entitlements: [...FOUNDING_KEYS].sort() });
+    // The grant starts at the purchase time, the same instant as the licence's pat.
+    expect(Date.parse(grant.starts_at) / 1000).toBe(storedLicensePayload(o.token).pat);
+    await h.app.guest.simulated!.act(prOf(h, o.orderId), "refund");
+    await h.outbox.deliver();
+    expect(sent.find((b) => b.action === "revoke")).toMatchObject({ purchase_id: grant.purchase_id, reason: "refund" });
+  });
+
+  it("keeps the founding order's evidence and licence record: never deleted, never rewritten; the email stays erasable", async () => {
+    h = await start();
+    const o = await paid(h, h.anonymous());
+    const db = h.db;
+    expect(() => db.prepare("DELETE FROM orders WHERE id = ?").run(o.orderId)).toThrow(/evidence is kept/);
+    expect(() => db.prepare("UPDATE orders SET offer_id = 'x' WHERE id = ?").run(o.orderId)).toThrow(/never rewritten/);
+    expect(() => db.prepare("UPDATE orders SET reference = 'x' WHERE id = ?").run(o.orderId)).toThrow(/never rewritten/);
+    expect(() => db.prepare("DELETE FROM licences").run()).toThrow(/records are kept/);
+    expect(() => db.prepare("UPDATE licences SET order_id = 'x'").run()).toThrow(/never rewritten/);
+    // Status changes (refunds, disputes) still work, and the sealed email address can still be erased.
+    await h.app.guest.simulated!.act(prOf(h, o.orderId), "refund");
+    expect((db.prepare("SELECT status FROM orders WHERE id = ?").get(o.orderId) as Json).status).toBe("refunded");
+    expect(() => db.prepare("UPDATE guest_customers SET email_sealed = '' ").run()).not.toThrow();
   });
 });

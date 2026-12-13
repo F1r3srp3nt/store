@@ -52,6 +52,28 @@ The LifeOS Founding Player offer is proposed to carry `["lifeos.founding-player"
 "pip.founding-player.2026"]` with `upd: {policy: "all", major: null}` (docs/handoffs/LIFEOS-FOUNDING-ENTITLEMENTS-REPLY.md).
 The shipped offer is still `announced` with no licence description, so nothing is issued for it.
 
+### Entitlement keys and the ecosystem namespace
+
+Every key an offer may carry is defined once in `server/src/entitlement-keys.ts`. HCG Store is the only issuer: the
+registry refuses an offer that lists an undefined or retired key, and no app mints its own. A defined key is never
+removed, reused for another meaning or renamed, because licences already issued carry it for life.
+
+- **Product keys**, `<product>.<name>…` (e.g. `lifeos.founding-player`, `lifeos.founding-generation.2026`), mean
+  something to one product. Only that product's offers carry them; test-only offers are exempt, so fixtures can use them.
+- **Ecosystem keys** live in an ecosystem namespace, today `pip`. Format `<character>.<cosmetic>.<generation>`: three
+  lower-case ASCII segments (`[a-z0-9]+(-[a-z0-9]+)*`), naming no app or renderer. Example: `pip.founding-player.2026`,
+  PIP's Founding Player cosmetic, a permanent ecosystem entitlement for qualifying Founding Players that is never sold on
+  its own. Every HCG app that supports PIP recognises it.
+
+**Where apps find them:**
+- in the signed licence, verified with the Store's public keys, which needs no account;
+- or, once the customer has connected an HCG account, in the central grant. The grant carries the same keys copied
+  from the issued licence, never recomputed (`entitlements` on the D5 grant body, PROPOSED in
+  `docs/MAIN-SITE-INTEGRATION.md`).
+
+Both come from the same purchase. A full refund or a lost dispute revokes the licence and the central grant, which
+removes the keys everywhere.
+
 ### Re-issue (key rotation, format migration)
 
 `reissue()` re-signs an order's licence with another key. Only `kid`, `iat` and the signature change; `lic`, `pref`,

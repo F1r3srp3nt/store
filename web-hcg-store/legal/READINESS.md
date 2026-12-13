@@ -175,7 +175,7 @@ Full inventory: `legal/privacy/PROCESSING-INVENTORY.md`. LifeOS evidence: `legal
 ## 7. First-sale readiness checklist (HCG-developed LifeOS licences)
 
 ### 7.1 First-party launch
-- [ ] Founder decisions F-1 … F-18 (§8).
+- [ ] Founder decisions F-1 … F-19 (§8).
 - [ ] Counsel review of the documents in §3A, with every placeholder resolved.
 - [ ] Texts entered and approved in the HCG ERP Legal Suite; `approvals.json` updated; `legal:check` passes with `active` texts.
 - [ ] VAT and EU strategy decided. Either a Norway-only gate is built, or EU OSS registration is done. MVA threshold monitoring is set up.
@@ -225,7 +225,8 @@ Full inventory: `legal/privacy/PROCESSING-INVENTORY.md`. LifeOS evidence: `legal
 - **F-15** Founding Player boundary: an order created under the founding offer before midnight and paid after it. Implemented provisionally as LifeOS recommends: founding if paid within the order's own payment window (35 minutes); a payment after the order expired gets the lifetime licence without the Founding Player keys (`licenceEntitlements()`). Alternative: refund such late payments instead. One rule, one place, either way.
 - **F-16** Confirm the LifeOS licence terms reported by the LifeOS session (standard-eula 0.2.0 B4, B5, B13, B14): all updates including future major versions for both lifetime offers; what is not included; Founding Player recognition and PIP in other HCG apps; the 14-day trial. Then set `licence` (with the three Founding Player keys) on the Founding Player offer, together with its tax (F-3).
 - **F-17** Production licence signing key: a dedicated Ed25519 key in protected signing infrastructure (never in the repository or a `VITE_` variable), its `kid` (proposal `hcg-store-lic-2027-1`), who holds it, and how its public JWK reaches LifeOS (docs/handoffs/LIFEOS-FOUNDING-ENTITLEMENTS-REPLY.md §4). Not created or activated.
-- **F-18** Central recognition of the Founding Player keys (PIP in other HCG apps): needs HCG's central licensing to accept entitlement keys on the grant (a proposed, additive change to the central grant contract). Not implemented by the Store.
+- **F-18** Central recognition of the Founding Player keys (PIP in other HCG apps). The LifeOS session reports your ruling that PIP cosmetics are permanent HCG ecosystem entitlements. The Store now sends the licence's keys on the central grant (`entitlements`, an additive field in the proposed D5 contract, docs/MAIN-SITE-INTEGRATION.md). HCG's central licensing must still accept, store and expose them, and the outbox stays off until D5 is deployed.
+- **F-19** Permanent purchase evidence: the Store now never deletes an order or its licence record and never rewrites the order's offer, reference or purchase time. The email address stays erasable. Confirm this against the retention periods (F-10) and with counsel: accounting law needs years, while permanence is a business choice for founding status. The evidence held permanently is pseudonymous, but it can be linked to a person while their email is kept.
 
 **Counsel (law):**
 - **C-1** Current Norwegian wording of angrerettloven § 22 n (as amended) and the exact consent and confirmation requirements. Is the Store's two-statement design sufficient?

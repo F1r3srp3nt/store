@@ -256,9 +256,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   function grantCentral(o: OrderRow, sub: string) {
     const offer = offerOf(o);
     if (!offer) return;
+    // The central grant carries the entitlement keys of the licence actually issued (never recomputed), so the account
+    // and the standalone licence always agree.
+    const issued = db.prepare("SELECT token FROM licences WHERE order_id = ? AND revoked_at IS NULL").get(o.id) as { token: string } | undefined;
+    const ent = issued ? (storedLicensePayload(issued.token).ent ?? []) : [];
     for (const gr of grantsOf(offer)) {
       if (deps.authority.canGrant) deps.authority.grant(sub, offer.centralProductId, gr.edition, `guest:${o.id}`, null);
-      if (deps.outbox?.enabled) deps.outbox.setActive(deps.outbox.key("store-guest", o.id, gr.centralEdition), sub, offer.centralProductId, gr.centralEdition, o.created_at, null, gr.features);
+      if (deps.outbox?.enabled) deps.outbox.setActive(deps.outbox.key("store-guest", o.id, gr.centralEdition), sub, offer.centralProductId, gr.centralEdition, o.confirmed_at ?? o.created_at, null, gr.features, ent);
     }
   }
   function revokeCentral(o: OrderRow, reason: "refund" | "chargeback") {

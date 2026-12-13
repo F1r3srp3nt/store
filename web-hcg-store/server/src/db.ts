@@ -838,6 +838,20 @@ const MIGRATIONS: string[] = [
    CREATE TRIGGER licence_reissues_no_update BEFORE UPDATE ON licence_reissues BEGIN SELECT RAISE(ABORT, 'licence history is append-only'); END;
    CREATE TRIGGER licence_reissues_no_delete BEFORE DELETE ON licence_reissues BEGIN SELECT RAISE(ABORT, 'licence history is append-only'); END;
    CREATE TABLE licence_revocation_clock (id INTEGER PRIMARY KEY CHECK (id = 1), last_issued_at INTEGER NOT NULL);`,
+  // 21: ecosystem entitlements and permanent purchase evidence. A central grant carries the entitlement keys of the
+  // purchase's licence (e.g. PIP's Founding Player cosmetic), so HCG apps recognise them through a connected account.
+  // An order's evidence (offer, reference, purchase time) and its licence record are never deleted, and the evidence is
+  // never rewritten; the email address stays separately erasable (guest_customers).
+  `ALTER TABLE central_grants ADD COLUMN entitlements TEXT NOT NULL DEFAULT '[]';
+   CREATE TRIGGER orders_no_delete BEFORE DELETE ON orders BEGIN SELECT RAISE(ABORT, 'purchase evidence is kept'); END;
+   CREATE TRIGGER orders_evidence_fixed BEFORE UPDATE OF offer_id, reference, product_id, edition_id, created_at ON orders
+     WHEN NEW.offer_id IS NOT OLD.offer_id OR NEW.reference IS NOT OLD.reference OR NEW.product_id IS NOT OLD.product_id
+       OR NEW.edition_id IS NOT OLD.edition_id OR NEW.created_at IS NOT OLD.created_at
+     BEGIN SELECT RAISE(ABORT, 'purchase evidence is never rewritten'); END;
+   CREATE TRIGGER licences_no_delete BEFORE DELETE ON licences BEGIN SELECT RAISE(ABORT, 'licence records are kept'); END;
+   CREATE TRIGGER licences_identity_fixed BEFORE UPDATE OF id, order_id ON licences
+     WHEN NEW.id IS NOT OLD.id OR NEW.order_id IS NOT OLD.order_id
+     BEGIN SELECT RAISE(ABORT, 'licence records are never rewritten'); END;`,
 ];
 
 /**

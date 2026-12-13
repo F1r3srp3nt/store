@@ -4,6 +4,7 @@
  * choose a price or a file location.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { entitlementKeyProblem } from "./entitlement-keys";
 import { join } from "node:path";
 import { z } from "zod";
 import { validateCatalogue, type Catalogue } from "../../src/domain/catalogue";
@@ -270,7 +271,13 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
     }
     const ents = o.licence?.entitlements ?? [];
     if (new Set(ents).size !== ents.length) problems.push(`Offer "${o.id}" lists a licence entitlement twice.`);
-    for (const k of ents) if (STAFF_PERMISSION.test(k)) problems.push(`Offer "${o.id}" carries "${k}": publishing and approval permissions are never sold.`);
+    for (const k of ents) {
+      if (STAFF_PERMISSION.test(k)) problems.push(`Offer "${o.id}" carries "${k}": publishing and approval permissions are never sold.`);
+      else {
+        const why = entitlementKeyProblem(k, o);
+        if (why) problems.push(`Offer "${o.id}": ${why}.`);
+      }
+    }
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
     if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {
       // No preorder policy exists, so an unreleased product or edition is never charged for.
