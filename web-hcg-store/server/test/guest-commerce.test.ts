@@ -486,6 +486,19 @@ describe("claiming guest purchases into HCG Connect", () => {
     expect(lib.owned.some((e: Json) => e.productId === "fixture-quasar-shell")).toBe(false);
   });
 
+  it("revokes the claimed account's grant when a dispute is lost", async () => {
+    h = await start();
+    const o = await purchase(h, h.anonymous(), FOUNDING, "frank@example.test");
+    const frank = await h.signIn({ sub: "user-frank", email: "frank@example.test" });
+    await recovered(h, frank, "frank@example.test");
+    await frank.post("/api/v1/claims", consent);
+    expect((await body(await frank.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "fixture-quasar-shell")).toBe(true);
+    const pr = paymentRequestOf(h, o.orderId);
+    await h.app.guest.simulated!.act(pr, "dispute");
+    await h.app.guest.simulated!.act(pr, "dispute-lost");
+    expect((await body(await frank.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "fixture-quasar-shell")).toBe(false);
+  });
+
   it("revokes the claimed account's grant on a full refund", async () => {
     h = await start();
     const g = h.anonymous();

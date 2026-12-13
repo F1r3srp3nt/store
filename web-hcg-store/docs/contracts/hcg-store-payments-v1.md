@@ -1,7 +1,7 @@
 # Contract `hcg.store-payments/1`: HCG Store ⇄ HCG Payments
 
-Status: **proposed by HCG Store, implemented on the Store side, reviewed by the HCG Payments session (13 December 2026,
-changes below adopted), not yet implemented by HCG Payments.** Test mode only. HCG Payments implements it only after the
+Status: **proposed by HCG Store, implemented on the Store side, reviewed and **accepted** by the HCG Payments session (13 December 2026,
+its changes adopted), not yet implemented by HCG Payments.** Test mode only. HCG Payments implements it only after the
 founder confirms the guest ownership path in the HCG Payments session.
 Owner review: the founder, and the HCG Payments development session. Store implementation: `server/src/payments-contract.ts`,
 `server/src/guest-commerce.ts`. Mission STORE-COMMERCE-002.
@@ -138,6 +138,10 @@ Any non-2xx answer except `duplicate` should be retried by HCG Payments with bac
 - **Guests** are fulfilled by the Store (entitlement and signed offline licence). When a guest claims a purchase into
   an HCG Library account, the Store sends a central grant at that moment (`CentralGrantOutbox`), so from then on
   ownership and revocation run through central licensing like any connected purchase.
+- **Revoking a claimed guest purchase:** on `refund.succeeded` (full) or `dispute.lost` for a guest order that has been
+  claimed, the Store revokes its entitlement and licence **and** sends the matching central revoke through
+  `CentralGrantOutbox` (key `store:store-guest:<env>:<order>:<edition>`). For connected orders HCG Payments already
+  revokes centrally. Agreed with the HCG Payments session on 13 December 2026.
 - **Refunds** are started only in HCG Payments, as requests the owner approves in the ERP. The Store never starts a
   refund; it only receives `refund.*` events.
 
