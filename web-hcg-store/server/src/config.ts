@@ -8,6 +8,8 @@ import { PUBLISHING_APP_IDS, type PublishingApp } from "../../src/domain/publish
 import type { GrantSettings } from "./grants";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { z } from "zod";
+import { VerificationKeySchema, type VerificationKey } from "./licensing";
 
 export type StoreMode = "test" | "production";
 
@@ -133,6 +135,11 @@ export interface GuestCommerceSettings {
   eventsSecret: Buffer | null;
   /** Ed25519 licence-signing key. Test mode without HCG_STORE_LICENSE_SIGNING_KEY_FILE: an ephemeral "test-" key. */
   licenseKey: { kid: string; privateKeyPem: string } | null;
+  /**
+   * Public keys (no private key) still valid for verification besides the current signer, from
+   * HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE: retired keys and the announced next key (docs/contracts/hcg-license-v1.md).
+   */
+  verificationKeys: VerificationKey[];
   /** "test-capture": recovery mail is kept in the database for tests; "none": no approved mail service (nothing is sent). */
   mail: "none" | "test-capture";
   /** Version of the purchase terms a guest accepts when no legal registry is configured (tests only). */
@@ -428,6 +435,22 @@ export function parseStoreConfig(env: Env): StoreConfig {
     const { privateKey } = generateKeyPairSync("ed25519");
     licenseKey = { kid: `test-${randomBytes(4).toString("hex")}`, privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
   }
+  const verificationKeys: VerificationKey[] = [];
+  if (env.HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE) {
+    try {
+      const doc = z.strictObject({ $comment: z.string().optional(), keys: z.array(VerificationKeySchema).max(16) }).parse(JSON.parse(readFileSync(env.HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE, "utf8")));
+      const kids = new Set<string>(licenseKey ? [licenseKey.kid] : []);
+      for (const k of doc.keys) {
+        if (kids.has(k.kid)) problems.push(`HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE lists key "${k.kid}" twice (or the current signer).`);
+        else if (test === false && k.kid.startsWith("test-")) problems.push('A "test-" licence key cannot be published outside test mode.');
+        else verificationKeys.push(k);
+        kids.add(k.kid);
+      }
+      if (verificationKeys.filter((k) => k.status === "next").length > 1) problems.push("HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE may announce at most one next key.");
+    } catch {
+      problems.push("HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE could not be read, or is not a list of public Ed25519 keys (no private keys).");
+    }
+  }
   const testCheckoutOrigins: string[] = [];
   for (const raw of (env.HCG_STORE_TEST_CHECKOUT_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
     if (!test) {
@@ -629,6 +652,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       gateway: guestGateway,
       eventsSecret,
       licenseKey,
+      verificationKeys,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",
       legalDir: env.HCG_STORE_LEGAL_DIR?.trim() || null,

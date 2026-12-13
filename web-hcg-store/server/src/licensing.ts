@@ -42,6 +42,13 @@ export const LicensePayloadSchema = z.strictObject({
   upd: z.strictObject({ policy: z.enum(["all", "same-major"]), major: z.number().int().min(0).nullable() }),
   /** "test" licences are issued by test-mode Stores only and are never valid in production app builds. */
   mode: z.enum(["test", "live"]),
+  /**
+   * Entitlement keys granted with the purchase (e.g. the Founding Player designation), from the offer's licence
+   * description. Optional and additive: licences without it stay valid. A key alone unlocks no software.
+   */
+  ent: z.array(z.string().min(1).max(100).regex(/^[a-z0-9._-]+$/)).max(32).optional(),
+  /** Original successful purchase time (unix seconds): when HCG Payments' confirmation was recorded. Never rewritten. */
+  pat: z.number().int().optional(),
 });
 export type LicensePayload = z.infer<typeof LicensePayloadSchema>;
 
@@ -62,6 +69,21 @@ export function signLicense(signer: LicenseSigner, payload: Omit<LicensePayload,
   const body = Buffer.from(JSON.stringify(full)).toString("base64url");
   const sig = sign(null, Buffer.from(PREFIX + body), signer.privateKey).toString("base64url");
   return `${PREFIX}${body}.${sig}`;
+}
+
+/**
+ * Re-issues a licence (key rotation, format migration): the same licence in every respect but the signing key, the
+ * issue time and the signature. `lic`, `pref`, `pat`, `ent` and the rest are copied, so a revocation by `lic` covers
+ * every copy, and a re-issue never creates a new purchase time.
+ */
+export function reissueLicense(signer: LicenseSigner, prior: LicensePayload, iat: number): string {
+  const { v: _v, kid: _kid, iss: _iss, iat: _iat, ...kept } = prior;
+  return signLicense(signer, { ...kept, iat });
+}
+
+/** The payload of a licence this Store issued and stored (no verification: for its own records only). */
+export function storedLicensePayload(token: string): LicensePayload {
+  return LicensePayloadSchema.parse(JSON.parse(Buffer.from(token.slice(PREFIX.length).split(".")[0]!, "base64url").toString("utf8")));
 }
 
 export type LicenseCheck =
@@ -102,6 +124,27 @@ export function verifyLicense(
 export function publicJwk(signer: LicenseSigner) {
   const jwk = signer.publicKey.export({ format: "jwk" }) as { kty: string; crv: string; x: string };
   return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, kid: signer.kid, use: "sig", alg: "EdDSA" };
+}
+
+/**
+ * Other public keys still valid for verification, published next to the current signer: "retired" keys that signed
+ * licences in the past (lifetime licences must keep verifying) and the "next" key, announced before the Store signs
+ * with it so apps can ship it first. A compromised key is removed from the list, never marked.
+ */
+export const VerificationKeySchema = z.strictObject({
+  kid: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
+  kty: z.literal("OKP"),
+  crv: z.literal("Ed25519"),
+  x: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  status: z.enum(["retired", "next"]),
+});
+export type VerificationKey = z.infer<typeof VerificationKeySchema>;
+
+export function keyDocument(signer: LicenseSigner, others: readonly VerificationKey[]) {
+  return {
+    format: "hcg.license-keys/1",
+    keys: [{ ...publicJwk(signer), status: "current" as const }, ...others.map((k) => ({ kty: k.kty, crv: k.crv, x: k.x, kid: k.kid, use: "sig", alg: "EdDSA", status: k.status }))],
+  };
 }
 
 /** Signed revocation list: { format, kid, issued_at, revoked: [lic] } plus an Ed25519 signature over the canonical JSON. */

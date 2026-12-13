@@ -2,7 +2,7 @@
 id: standard-eula
 language: en
 title: Standard End User License Agreement
-version: 0.1.0
+version: 0.2.0
 status: draft
 phase: first-party-launch
 category: terms-agreements
@@ -161,18 +161,15 @@ B3.4 [[COUNSEL: confirm the definition of "lifetime"]]
 
 ### B4. Updates covered
 
-B4.1 [[FOUNDER: all updates vs. same major version]]
-
-- **Option 1 (all updates):** the licence includes every update to the LifeOS standalone app, including new major versions, released during the life of the product line.
-- **Option 2 (same major version):** the licence includes every update within the major version you bought (for example, all 1.x versions). New major versions are not included.
+B4.1 The licence includes every ordinary update to the LifeOS standalone app released during the life of the product line, **including new major versions**. [[FOUNDER: confirm "all updates, including future major versions" for both LifeOS lifetime offers (reported by the LifeOS session as the founder's decision, 13 December 2026)]]
 
 B4.2 The update policy that applies to your licence is recorded in your licence key.
 
 ### B5. Future major versions
 
-B5.1 [[FOUNDER: future major versions]]
+B5.1 Future major versions of the LifeOS standalone app are included in the licence (section B4.1). They are never sold to you separately.
 
-B5.2 If a future major version is not included in your licence, HCG may offer it separately. You are never charged for it unless you choose to buy it, and the versions you already have keep working.
+B5.2 What is **not** included, now or in a future version: FR33D0M premium services; HCG applications that are licensed separately; paid cloud infrastructure, such as synchronisation, hosting or online backup; and external services that are licensed separately. If a feature depends on one of these, the app says so, and the standalone features you have keep working without it.
 
 ### B6. Devices
 
@@ -212,6 +209,24 @@ The licence includes no other HCG product, now or in the future, and no subscrip
 
 B12.1 The licence is personal. You may not transfer it to another person, except as mandatory law allows. [[COUNSEL: transfer rules]]
 
-### B13. Mandatory rights
+### B13. Founding Player recognition
+
+B13.1 A Founding Player licence also records, in the licence key, that you are a **Founding Player** of the **2026 founding generation**, together with the **PIP Founding Player cosmetic**. These are recognition items. They unlock no software or feature on their own.
+
+B13.2 They belong to the licence: they survive reinstalling, moving to a new Mac, recovering the purchase and linking it to HCG Connect, and a new licence key issued by HCG for technical reasons keeps them. A full refund or a payment dispute you win as the cardholder ends the licence and these items with it.
+
+B13.3 Other HCG applications that support them may show the Founding Player status and the PIP cosmetic. This gives no licence to those applications. [[FOUNDER: confirm that PIP is recognised in other HCG applications]]
+
+B13.4 A Founding Player licence is issued for orders placed while the offer is on sale and paid within the order's payment window. [[FOUNDER: decide F-15, an order placed before the offer ends and paid after it]]
+
+### B14. Trial
+
+B14.1 You can try LifeOS for **14 days** with every standalone feature, without an account and without giving payment details. The trial ends by itself; nothing renews and nothing is charged.
+
+B14.2 After the trial, LifeOS stays usable read-only. Your content is never deleted or reset, and export, backup and restore keep working.
+
+B14.3 This schedule applies to the trial too, except sections B2, B3 and B13. [[COUNSEL: whether trial use needs its own short terms]]
+
+### B15. Mandatory rights
 
 Section A9 and your rights under digitalytelsesloven and angrerettloven apply to LifeOS in full. Nothing in this schedule limits them.

@@ -2,7 +2,7 @@
 id: privacy-policy
 language: nb
 title: Personvernerklæring for HCG Store og HCG LifeOS
-version: 0.1.0
+version: 0.2.0
 status: draft
 phase: first-party-launch
 category: privacy-gdpr
@@ -99,7 +99,12 @@ tilgang til ordren, lisensen og nedlastingene i 14 dager.
 
 Lisensnøkkelen er signert av oss og kontrolleres av appen på din egen Mac uten at den kontakter oss. Navnet og
 e-postadressen din står ikke i den. Den inneholder derimot en lisens-ID og ordrereferansen, og dem kan vi koble til
-ordren. Derfor regner vi lisensen som en personopplysning om deg.
+ordren. Derfor regner vi lisensen som en personopplysning om deg. Den inneholder også tidspunktet da betalingen ble
+bekreftet, og for en Founding Player-lisens Founding Player-nøklene.
+
+Når Mac-en er tilkoblet nettet og har en lisens, kan LifeOS laste ned vår offentlige liste over tilbakekalte lisenser,
+høyst én gang i døgnet. Forespørselen inneholder ingen informasjonskapsel, lisens-ID eller annen identifikator; som alle
+forespørsler på internett viser den IP-adressen din til serveren vår.
 
 Vi har tenkt å sende kvittering og andre ordremeldinger på e-post. [[FOUNDER: oppgi hvilken e-postleverandør som
 skal brukes og hvor den behandler data; ingen leverandør er satt opp, og butikken kan ikke sende e-post i dag]]

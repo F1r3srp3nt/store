@@ -33,9 +33,51 @@ HCGL1.<base64url(JSON payload)>.<base64url(Ed25519 signature over the ASCII byte
 | `iat`, `nbf`, `exp` | seconds; `exp: null` for perpetual |
 | `upd` | update entitlement: `{ "policy": "all" \| "same-major", "major": n \| null }` |
 | `mode` | `test` or `live`; production app builds refuse `test` licences and `test-` keys |
+| `ent` | *optional*: entitlement keys granted with the purchase, from the offer's licence description (`licence.entitlements` in `server/data/offers.json`); each `[a-z0-9._-]{1,100}`, at most 32. Omitted when there are none. A key unlocks no software by itself |
+| `pat` | *optional*: original purchase time (seconds): when HCG Payments' verified confirmation was recorded (the `payment_confirmed` order event, `orders.confirmed_at`). Never the order's creation or fulfilment time, never rewritten |
 
-Public keys: `GET /api/public/v1/licences/keys` (`hcg.license-keys/1`, JWK OKP/Ed25519 with `kid`). Apps embed them at
-build time; fetching them at run time is optional and must never be required.
+`ent` and `pat` were added within `/1`; they are optional, so licences issued before them stay valid. Any **other**
+unknown field still makes a licence `malformed`.
+
+### Founding Player (`ent`)
+
+An offer whose licence lists entitlements gives them to an order only if the order was paid within its own payment
+window (`licenceEntitlements()` in `server/src/guest-commerce.ts`, the only place this rule lives). An order can be
+created only while its offer is on sale and is locked to that offer, so an order created before the offer ends and paid
+within its window keeps the entitlements; a payment that arrives after the order expired (honoured and flagged as late)
+receives the licence without them. **This rule is provisional** (LifeOS's recommendation; founder decision F-15 in
+`legal/READINESS.md`).
+
+The LifeOS Founding Player offer is proposed to carry `["lifeos.founding-player", "lifeos.founding-generation.2026",
+"pip.founding-player.2026"]` with `upd: {policy: "all", major: null}` (docs/handoffs/LIFEOS-FOUNDING-ENTITLEMENTS-REPLY.md).
+The shipped offer is still `announced` with no licence description, so nothing is issued for it.
+
+### Re-issue (key rotation, format migration)
+
+`reissue()` re-signs an order's licence with another key. Only `kid`, `iat` and the signature change; `lic`, `pref`,
+`pat`, `ent` and every other claim are copied, so a revocation by `lic` covers every copy. A licence issued before
+`pat`/`ent` existed gets them from its order (the recorded confirmation time; the offer, under the rule above). The
+replaced token is archived (`licence_reissues`, append-only). Revoked licences are not re-issued. Recovery, the
+completion page and claiming deliver the stored token; none of them mints a new licence or purchase time.
+
+## Keys
+
+`GET /api/public/v1/licences/keys` returns `hcg.license-keys/1`: `{ format, keys: [JWK…] }`, each an OKP/Ed25519 public
+JWK with `kid`, `use: "sig"`, `alg: "EdDSA"` and `status`:
+
+- `current`: the key the Store signs with now;
+- `retired`: a key that signed licences in the past and is still valid for verifying them (lifetime licences must keep
+  verifying after a rotation);
+- `next`: the key the Store will sign with after the next rotation, published in advance so apps can ship it first.
+
+A compromised key is removed from the list, not marked. Retired and next keys are public keys only, configured with
+`HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE` (`{ "keys": [{ kid, kty, crv, x, status }] }`; a private key, a duplicate
+`kid`, two `next` keys or a `test-` key outside test mode is refused). Apps embed the keys at build time; fetching them
+at run time is optional and must never be required.
+
+**Rotation:** publish the new key as `next` → ship app updates that embed it → switch the Store's signer (the new key
+becomes `current`, the old one `retired`) → optionally re-issue stored licences under the new key. Apps keep retired
+keys unless a key was compromised.
 
 ## Verification (what an app does)
 
@@ -47,7 +89,15 @@ embedded keys, verify the Ed25519 signature, refuse test licences in production 
 
 `GET /api/public/v1/licences/revocations` returns `hcg.license-revocations/1`: `{ format, kid, issued_at, revoked: [lic…],
 signature }`, where `signature` is Ed25519 over the JSON of the other fields in that order. Apps **may** fetch it when
-online and cache it. Limits that must be stated honestly to customers and the founder:
+online and cache it.
+
+- The path is stable within `/1`. The request needs no cookie, identifier or licence id, and none is read.
+- `issued_at` strictly increases from one response to the next, even if the server clock is corrected backwards (it is
+  persisted), so an app can keep only a list newer than the one it holds (rollback protection).
+- It is signed by the **current** key. After a rotation an app that does not yet embed the new key cannot verify newer
+  lists and keeps the one it has; the rotation procedure above (ship `next` first) avoids that gap.
+
+Limits that must be stated honestly to customers and the founder:
 
 - A device that never goes online cannot learn of a revocation. Refunds and lost disputes cannot immediately disable an
   offline perpetual licence.
@@ -61,6 +111,7 @@ online and cache it. Limits that must be stated honestly to customers and the fo
    migrated to a new Mac (it is portable by design).
 2. Whether to add an optional, privacy-preserving activation count (e.g. 3 Macs) via an online check-in that can be
    skipped offline — needs a policy decision.
-3. Update policy per offer (`all` or `same-major`) for Founding Player and the regular licence.
+3. ~~Update policy per offer~~: LifeOS proposes `all` (including future major versions) for both lifetime offers;
+   awaiting the founder's confirmation (standard-eula 0.2.0 B4.1).
 4. Subscription licences: a separately approved renewal policy (e.g. short-lived signed renewals with a generous
    offline grace period). Not issued in this contract version.

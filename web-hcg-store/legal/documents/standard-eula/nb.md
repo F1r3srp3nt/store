@@ -2,7 +2,7 @@
 id: standard-eula
 language: nb
 title: Standard sluttbrukerlisensavtale
-version: 0.1.0
+version: 0.2.0
 status: draft
 phase: first-party-launch
 category: terms-agreements
@@ -161,18 +161,15 @@ B3.4 [[COUNSEL: confirm the definition of "lifetime"]]
 
 ### B4. Hvilke oppdateringer som er med
 
-B4.1 [[FOUNDER: all updates vs. same major version]]
-
-- **Alternativ 1 (alle oppdateringer):** Lisensen omfatter alle oppdateringer av den frittstående LifeOS-appen, også nye hovedversjoner, som gis ut i produktlinjens levetid.
-- **Alternativ 2 (samme hovedversjon):** Lisensen omfatter alle oppdateringer innenfor hovedversjonen du kjøpte (for eksempel alle 1.x-versjoner). Nye hovedversjoner er ikke med.
+B4.1 Lisensen omfatter alle ordinære oppdateringer av den frittstående LifeOS-appen som gis ut i produktlinjens levetid, **også nye hovedversjoner**. [[FOUNDER: confirm "all updates, including future major versions" for both LifeOS lifetime offers (reported by the LifeOS session as the founder's decision, 13 December 2026)]]
 
 B4.2 Hvilken oppdateringsordning som gjelder for lisensen din, står i lisensnøkkelen.
 
 ### B5. Fremtidige hovedversjoner
 
-B5.1 [[FOUNDER: future major versions]]
+B5.1 Fremtidige hovedversjoner av den frittstående LifeOS-appen er med i lisensen (punkt B4.1). De selges aldri separat til deg.
 
-B5.2 Er en fremtidig hovedversjon ikke med i lisensen din, kan HCG tilby den separat. Du betaler aldri for den med mindre du selv velger å kjøpe den, og versjonene du allerede har, fortsetter å virke.
+B5.2 Dette er **ikke** med, verken nå eller i en senere versjon: premiumtjenestene i FR33D0M, HCG-applikasjoner med egen lisens, betalt skyinfrastruktur som synkronisering, nettlagring eller sikkerhetskopiering på nett, og eksterne tjenester med egen lisens. Er en funksjon avhengig av noe av dette, sier appen fra, og de frittstående funksjonene du har, fortsetter å virke uten.
 
 ### B6. Enheter
 
@@ -212,6 +209,24 @@ Lisensen omfatter ingen andre HCG-produkter, verken nå eller senere, og ikke no
 
 B12.1 Lisensen er personlig. Du kan ikke overdra den til en annen person, med mindre ufravikelig lov gir deg rett til det. [[COUNSEL: transfer rules]]
 
-### B13. Ufravikelige rettigheter
+### B13. Founding Player-utmerkelsen
+
+B13.1 En Founding Player-lisens viser også i lisensnøkkelen at du er **Founding Player** i **grunnleggergenerasjonen 2026**, sammen med **PIP Founding Player-kosmetikken**. Dette er utmerkelser. De låser ikke opp programvare eller funksjoner alene.
+
+B13.2 De hører til lisensen: De følger med når du installerer på nytt, flytter til en ny Mac, gjenoppretter kjøpet eller kobler det til HCG Connect, og en ny lisensnøkkel som HCG utsteder av tekniske grunner, beholder dem. Full refusjon, eller en betalingstvist som kortinnehaveren vinner, avslutter lisensen og utmerkelsene med den.
+
+B13.3 Andre HCG-applikasjoner som støtter det, kan vise Founding Player-statusen og PIP-kosmetikken. Det gir ingen lisens til disse applikasjonene. [[FOUNDER: confirm that PIP is recognised in other HCG applications]]
+
+B13.4 Founding Player-lisensen utstedes for bestillinger som legges inn mens tilbudet gjelder, og som betales innen bestillingens betalingsfrist. [[FOUNDER: decide F-15, an order placed before the offer ends and paid after it]]
+
+### B14. Prøveperiode
+
+B14.1 Du kan prøve LifeOS i **14 dager** med alle de frittstående funksjonene, uten konto og uten å oppgi betalingsopplysninger. Prøveperioden slutter av seg selv; ingenting fornyes, og ingenting belastes.
+
+B14.2 Etter prøveperioden kan LifeOS fortsatt brukes i lesemodus. Innholdet ditt blir aldri slettet eller nullstilt, og eksport, sikkerhetskopiering og gjenoppretting virker som før.
+
+B14.3 Dette vedlegget gjelder også for prøveperioden, unntatt punkt B2, B3 og B13. [[COUNSEL: whether trial use needs its own short terms]]
+
+### B15. Ufravikelige rettigheter
 
 Punkt A9 og rettighetene dine etter digitalytelsesloven og angrerettloven gjelder fullt ut for LifeOS. Ingenting i dette vedlegget begrenser dem.

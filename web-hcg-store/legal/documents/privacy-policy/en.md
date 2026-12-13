@@ -2,7 +2,7 @@
 id: privacy-policy
 language: en
 title: HCG Store and HCG LifeOS Privacy Policy
-version: 0.1.0
+version: 0.2.0
 status: draft
 phase: first-party-launch
 category: privacy-gdpr
@@ -98,7 +98,12 @@ that lets it see the order, the licence and the downloads for 14 days.
 
 Your licence key is signed by us and checked by the app on your own Mac, without contacting us. It does not contain
 your name or email address. It does contain a licence ID and your order reference, which we can link to your order,
-so we treat the licence as personal data about you.
+so we treat the licence as personal data about you. It also contains the time your payment was confirmed and, for a
+Founding Player licence, the Founding Player keys.
+
+When your Mac is online and holds a licence, LifeOS may download our public list of revoked licences, at most once a
+day. The request carries no cookie, licence ID or other identifier; like any internet request, it reveals your IP
+address to our server.
 
 We plan to send you a receipt and other order messages by email. [[FOUNDER: name the email delivery provider and
 where it processes data; no provider is set up yet, and the Store cannot send email today]]

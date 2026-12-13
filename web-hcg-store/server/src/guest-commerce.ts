@@ -32,7 +32,7 @@ import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
 import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type LegalLanguage, type LegalLibrary, type SetDocument } from "./legal";
 import { assertSameOrigin, errorJson, escapeHtml, html, json, parseCookies, readBody, readJson, redirect, send } from "./http";
-import { licenseSigner, publicJwk, signLicense, signRevocations, LICENSE_FORMAT, type LicenseSigner } from "./licensing";
+import { keyDocument, licenseSigner, reissueLicense, signLicense, signRevocations, storedLicensePayload, LICENSE_FORMAT, type LicenseSigner } from "./licensing";
 import { createMailer, type Mailer } from "./mailer";
 import {
   GatewayError, HcgPaymentsStoreOrders, PaymentEventSchema, RETURN_DESTINATIONS, SimulatedPayments, STORE_PAYMENTS_CONTRACT, verifyServiceRequest,
@@ -92,6 +92,20 @@ interface OrderRow {
   delivery_mode: "immediate" | "after-withdrawal-period"; deliver_after: number | null; language: string | null; legal_set: string | null;
   confirmed_at: number | null; withdrawal_requested_at: number | null;
 }
+/**
+ * The licence entitlements an order receives (claim `ent`): the offer's, only if the order was paid within its own
+ * payment window. The offer is locked when the order is created, and an order can only be created while the offer is on
+ * sale, so an order started before an offer ends and paid within its window keeps the offer's entitlements; a payment
+ * that arrives after the order expired (a late payment, honoured and flagged) receives the licence without them.
+ *
+ * PROVISIONAL: this is LifeOS's recommended rule for the Founding Player boundary. The founder has not yet decided it
+ * (legal/READINESS.md F-15); this function is the only place the rule lives.
+ */
+export function licenceEntitlements(order: { late_payment: number }, offer: Pick<Offer, "licence">): string[] {
+  if (order.late_payment) return [];
+  return [...(offer.licence?.entitlements ?? [])];
+}
+
 interface CustomerRow { id: string; email_hash: string; email_sealed: string; created_at: number; claimed_sub: string | null; claimed_at: number | null }
 interface EntitlementRow { id: string; order_id: string; product_id: string; edition_id: string | null; status: "active" | "suspended" | "revoked"; reason: string | null }
 
@@ -280,9 +294,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         const t = now();
         db.prepare("INSERT OR IGNORE INTO store_entitlements (id, order_id, product_id, edition_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)").run(`ent_${randomToken(12)}`, cur.id, cur.product_id, cur.edition_id, t, t);
         const lic = `lic_${randomToken(16)}`;
+        const ent = licenceEntitlements(cur, offer);
         const token = signLicense(signer, {
           lic, prod: cur.product_id, ed: cur.edition_id, typ: offer.licence.type, pref: cur.reference, iat: Math.floor(t / 1000), nbf: Math.floor(cur.created_at / 1000), exp: null,
           upd: { policy: offer.licence.updates, major: offer.licence.major }, mode: cfg.mode === "test" ? "test" : "live",
+          ...(cur.confirmed_at !== null ? { pat: Math.floor(cur.confirmed_at / 1000) } : {}),
+          ...(ent.length ? { ent } : {}),
         });
         db.prepare("INSERT OR IGNORE INTO licences (id, order_id, kid, token, issued_at) VALUES (?, ?, ?, ?, ?)").run(lic, cur.id, signer.kid, token, t);
         const done = transition(cur, "fulfilled", "fulfilment_succeeded", null, { fulfilment_error: null });
@@ -296,6 +313,45 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, 'fulfillment_pending', 'fulfillment_pending', 'fulfilment_failed', ?)").run(orderId, now(), JSON.stringify({ error: msg }));
       return getOrder(orderId)!;
     }
+  }
+
+  /**
+   * Re-issues an order's licence with `with` (default: the current signer), for key rotation or a format migration.
+   * Only the signing key, the issue time and the signature change; the licence id, purchase reference, purchase time
+   * and entitlements are copied, so a revocation by licence id covers every copy. A licence issued before `pat`/`ent`
+   * existed gets them from the order (its recorded confirmation time, and its offer under licenceEntitlements). The
+   * token it replaces is archived. A revoked licence is not re-issued. Never charges, never mints a purchase time.
+   */
+  function reissue(orderId: string, cause: string, withSigner: LicenseSigner | null = signer): { id: string; token: string } | null {
+    if (!withSigner) throw new Error("licence_signing_not_configured");
+    return transaction(db, () => {
+      const o = getOrder(orderId);
+      const row = db.prepare("SELECT id, kid, token, issued_at, revoked_at FROM licences WHERE order_id = ?").get(orderId) as { id: string; kid: string; token: string; issued_at: number; revoked_at: number | null } | undefined;
+      if (!o || !row || row.revoked_at !== null) return null;
+      const prior = storedLicensePayload(row.token);
+      const offer = offerOf(o);
+      const ent = prior.ent ?? (offer ? licenceEntitlements(o, offer) : []);
+      const pat = prior.pat ?? (o.confirmed_at !== null ? Math.floor(o.confirmed_at / 1000) : undefined);
+      const t = now();
+      const { ent: _e, pat: _p, ...rest } = prior;
+      const token = reissueLicense(withSigner, { ...rest, ...(pat !== undefined ? { pat } : {}), ...(ent.length ? { ent } : {}) }, Math.floor(t / 1000));
+      db.prepare("INSERT INTO licence_reissues (licence_id, kid, token, issued_at, replaced_at, cause) VALUES (?, ?, ?, ?, ?, ?)").run(row.id, row.kid, row.token, row.issued_at, t, cause.slice(0, 60));
+      db.prepare("UPDATE licences SET kid = ?, token = ?, issued_at = ? WHERE id = ?").run(withSigner.kid, token, t, row.id);
+      return { id: row.id, token };
+    });
+  }
+
+  /**
+   * Issue time of the signed revocation list: the server time, but never earlier than (or equal to) a list already
+   * served, so apps that keep only a newer list (rollback protection) always accept the next one.
+   */
+  function revocationIssuedAt(): number {
+    return transaction(db, () => {
+      const last = (db.prepare("SELECT last_issued_at FROM licence_revocation_clock WHERE id = 1").get() as { last_issued_at: number } | undefined)?.last_issued_at ?? 0;
+      const t = Math.max(now(), last + 1);
+      db.prepare("INSERT INTO licence_revocation_clock (id, last_issued_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last_issued_at = excluded.last_issued_at").run(t);
+      return t;
+    });
   }
 
   /** Retries fulfilment of a paid, unfulfilled order (operator, completion page, or event redelivery). Never charges. */
@@ -1065,13 +1121,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (p === "/api/v1/claims" && m === "POST") return void (await claim(req, res)), true;
     if (p === "/api/public/v1/licences/keys" && m === "GET") {
       if (!signer) return errorJson(res, 404, "not_found", "Not found."), true;
-      send(res, 200, JSON.stringify({ format: "hcg.license-keys/1", keys: [publicJwk(signer)] }), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
+      send(res, 200, JSON.stringify(keyDocument(signer, g.verificationKeys)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
     if (p === "/api/public/v1/licences/revocations" && m === "GET") {
       if (!signer) return errorJson(res, 404, "not_found", "Not found."), true;
       const ids = (db.prepare("SELECT id FROM licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id);
-      send(res, 200, JSON.stringify(signRevocations(signer, now(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
+      send(res, 200, JSON.stringify(signRevocations(signer, revocationIssuedAt(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
     if ((match = /^\/api\/v1\/test-payments\/(spr_[A-Za-z0-9_-]{16})$/.exec(p)) && (m === "GET" || m === "POST")) return void (await testPaymentPage(req, res, match[1]!)), true;
@@ -1079,7 +1135,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
+    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */
     emailOf: (customerId: string) => {

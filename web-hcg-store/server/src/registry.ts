@@ -71,7 +71,19 @@ export const OfferSchema = z.strictObject({
   /** Tax included in `unitAmount` (consumer prices). Null: tax treatment not decided, so no guest checkout. */
   tax: z.strictObject({ jurisdiction: z.string().regex(/^[A-Z]{2}$/), rateBasisPoints: z.number().int().min(0).max(10000), inclusive: z.literal(true), label: z.string().min(1).max(40) }).nullable().default(null),
   /** The licence a guest purchase issues (hcg.license/1). Perpetual standalone licences only until subscriptions are approved. */
-  licence: z.strictObject({ type: z.enum(["perpetual"]), updates: z.enum(["all", "same-major"]), major: z.number().int().min(0).nullable().default(null) }).nullable().default(null),
+  licence: z
+    .strictObject({
+      type: z.enum(["perpetual"]),
+      updates: z.enum(["all", "same-major"]),
+      major: z.number().int().min(0).nullable().default(null),
+      /**
+       * Entitlement keys the licence carries (claim `ent`), e.g. the Founding Player designation. Granted only to
+       * orders paid within their payment window (`licenceEntitlements` in guest-commerce.ts). A key unlocks no software.
+       */
+      entitlements: z.array(z.string().min(1).max(100).regex(/^[a-z0-9._-]+$/)).max(32).default([]),
+    })
+    .nullable()
+    .default(null),
   /**
    * Shown at checkout before the customer pays (STORE-LEGAL-001): the system requirements and compatibility limits as
    * declared by HCG for this product (never inferred), and any extra legal documents this offer needs accepted
@@ -256,6 +268,9 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
       if (o.status === "approved-for-sale" && (!o.tax || !o.licence)) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its tax and licence described.`);
       if (o.status === "approved-for-sale" && o.systemRequirements.length === 0) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its system requirements (shown before payment).`);
     }
+    const ents = o.licence?.entitlements ?? [];
+    if (new Set(ents).size !== ents.length) problems.push(`Offer "${o.id}" lists a licence entitlement twice.`);
+    for (const k of ents) if (STAFF_PERMISSION.test(k)) problems.push(`Offer "${o.id}" carries "${k}": publishing and approval permissions are never sold.`);
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
     if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {
       // No preorder policy exists, so an unreleased product or edition is never charged for.

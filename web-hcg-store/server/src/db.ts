@@ -821,6 +821,23 @@ const MIGRATIONS: string[] = [
    );
    CREATE TRIGGER withdrawal_requests_no_update BEFORE UPDATE ON withdrawal_requests BEGIN SELECT RAISE(ABORT, 'withdrawal requests are append-only'); END;
    CREATE TRIGGER withdrawal_requests_no_delete BEFORE DELETE ON withdrawal_requests BEGIN SELECT RAISE(ABORT, 'withdrawal requests are append-only'); END;`,
+  // 20: licence continuity (docs/contracts/hcg-license-v1.md). `orders.confirmed_at` (migration 19) is when HCG
+  // Payments' verified confirmation was recorded (the payment_confirmed order event); it is the licence's purchase time
+  // `pat` and is never rewritten. A re-issue (key rotation, format migration) keeps the licence id and its claims and
+  // archives the token it replaces. The revocation list's issue time only ever increases.
+  `CREATE TRIGGER orders_confirmed_at_fixed BEFORE UPDATE OF confirmed_at ON orders WHEN OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at
+     BEGIN SELECT RAISE(ABORT, 'the purchase time is never rewritten'); END;
+   CREATE TABLE licence_reissues (
+     licence_id TEXT NOT NULL REFERENCES licences(id),
+     kid TEXT NOT NULL,
+     token TEXT NOT NULL,
+     issued_at INTEGER NOT NULL,
+     replaced_at INTEGER NOT NULL,
+     cause TEXT NOT NULL
+   );
+   CREATE TRIGGER licence_reissues_no_update BEFORE UPDATE ON licence_reissues BEGIN SELECT RAISE(ABORT, 'licence history is append-only'); END;
+   CREATE TRIGGER licence_reissues_no_delete BEFORE DELETE ON licence_reissues BEGIN SELECT RAISE(ABORT, 'licence history is append-only'); END;
+   CREATE TABLE licence_revocation_clock (id INTEGER PRIMARY KEY CHECK (id = 1), last_issued_at INTEGER NOT NULL);`,
 ];
 
 /**
