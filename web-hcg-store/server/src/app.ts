@@ -23,6 +23,8 @@
  *   GET  /api/v1/account/receipts/:purchaseId  a purchase receipt (the account's own)
  *   /api/v1/commerce/*, /api/v1/repo/packages  commerce administration and the HCG Repo package contract (commerce-admin.ts)
  *   /api/s2s/v1/repo/*                         HCG Repo server-to-server contract (repo-s2s.ts; HMAC; off by default)
+ *   /api/v1/orders*, /api/v1/recovery/*, /api/v1/claims*, /api/s2s/v1/payments/events, /api/public/v1/licences/*
+ *                                              guest commerce (guest-commerce.ts; test mode only, off by default)
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
 import { privacyMetadata } from "../../src/domain/privacy";
@@ -52,6 +54,7 @@ import { commerceAdminRoute } from "./commerce-admin";
 import type { CheckoutSession } from "./payments";
 import { HcgPaymentsClient, HcgPaymentsError, returnStatus } from "./hcg-payments";
 import { createRepoS2s } from "./repo-s2s";
+import { createGuestCommerce, type GuestCommerce, type GuestCommerceDeps } from "./guest-commerce";
 
 /** HCG's account portal, where an account's HCG licences are managed (main-site handoff, /features links.account). */
 const HCG_ACCOUNT_URL = "https://beta.hakmicapitalgroup.com/client-portal";
@@ -73,6 +76,8 @@ export interface AppDeps {
   repoFetch?: typeof fetch;
   /** Used by the test checkout page to deliver its signed webhook. Defaults to an in-process call. */
   deliverTestWebhook?: (rawBody: string, signature: string) => Promise<void>;
+  /** TEST ONLY: guest-commerce fault injection (guest-commerce.ts). */
+  guestHooks?: GuestCommerceDeps["hooks"];
 }
 
 export interface StoreApp {
@@ -83,6 +88,7 @@ export interface StoreApp {
   sessions: SessionStore;
   ledger: PaymentLedger;
   commerce: Commerce;
+  guest: GuestCommerce;
   deps: AppDeps;
 }
 
@@ -635,7 +641,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (fresh.unavailable) return errorJson(res, 503, "hcg_unavailable", "HCG Connect could not be reached. Nothing was charged.");
     if (!fresh.session) return errorJson(res, 401, "sign_in_required", "Sign in with HCG Connect before buying.");
     if (!paymentsReady) return errorJson(res, 403, "checkout_not_available", "Checkout is not available yet.");
-    const listed = registry.offers.find((o) => o.id === body.offerId && o.status === "approved-for-sale");
+    // Offers sold to HCG Connect customers only list "connected" (the default); a guest-only offer is bought as a guest.
+    const listed = registry.offers.find((o) => o.id === body.offerId && o.status === "approved-for-sale" && o.customerTypes.includes("connected"));
     if (!listed) return errorJson(res, 404, "offer_not_found", "This product is not for sale.");
     // The availability window is the server's: an offer that has ended (or not started) is never sold, whatever the page shows.
     if (!offerOnSale(listed, now())) return errorJson(res, 410, "offer_not_available", offerWindow(listed, now()) === "ended" ? "This offer has ended. Nothing was charged." : "This offer has not started yet. Nothing was charged.");
@@ -825,6 +832,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   const adminWorkspace = createAdminWorkspace({ cfg, db, registry, now, kit: publishing.admin, staticRoot: staticRoot || null });
   // Privacy Centre governance: declarations and their human review, the release privacy gate, privacy requests.
   const privacy = createPrivacyGovernance({ cfg, db, registry, now, kit: publishing.admin });
+  // Guest commerce (test mode only): orders, HCG Payments events, fulfilment, licences, recovery and claiming.
+  const guest = createGuestCommerce({ cfg, db, registry, now, authority, outbox: deps.outbox ?? null, freshSession, streamArtifact, paymentsFetch: deps.paymentsFetch, hooks: deps.guestHooks });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
@@ -840,6 +849,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     let match: RegExpExecArray | null;
 
     if ((p.startsWith("/api/v1/privacy/") || p.startsWith("/api/public/v1/privacy/declarations") || p === "/api/public/v1/privacy/requests/config" || /^\/api\/v1\/publishing\/releases\/rel-[a-f0-9]{16}\/privacy(?:-manifest)?$/.test(p)) && (await privacy.route(req, res, url))) return;
+
+    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/")) && (await guest.route(req, res, url))) return;
 
     if (p === "/api/v1/health" && m === "GET") {
       return json(res, 200, {
@@ -857,6 +868,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         publishing: cfg.publishing.mode,
         // Package-manager payment provider: what is in force (the Payment Provider Studio sets it, the server caps it).
         packageManagerProvider: commerce.effective().availability,
+        // Guest purchases (email only, docs/GUEST-COMMERCE.md): "disabled" or "test-mode"; never live in this build.
+        ...guest.health(),
       });
     }
     if (p === "/api/v1/session" && m === "GET") {
@@ -1087,7 +1100,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     }
   }
 
-  return { handle, sessions, ledger, commerce, deps, publishing, productPages, privacy };
+  return { handle, sessions, ledger, commerce, guest, deps, publishing, productPages, privacy };
 }
 
 export function listen(app: StoreApp, port: number, host: string) {

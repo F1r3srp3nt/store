@@ -627,6 +627,155 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX privacy_requests_requester ON privacy_requests (requester_sub, received_at);
    CREATE INDEX privacy_requests_open ON privacy_requests (status, due_at);`,
+  // 18: guest commerce (docs/GUEST-COMMERCE.md). Guests are not accounts: a guest customer is an email address the Store
+  // keeps sealed, found by a keyed hash. Orders, their state history, fulfilment, licences and recovery are the Store's;
+  // payments are HCG Payments' (contract hcg.store-payments/1).
+  `CREATE TABLE guest_customers (
+     id TEXT PRIMARY KEY,
+     email_hash TEXT NOT NULL UNIQUE,
+     email_sealed TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     claimed_sub TEXT,
+     claimed_at INTEGER
+   );
+   CREATE TABLE orders (
+     id TEXT PRIMARY KEY,
+     reference TEXT NOT NULL UNIQUE,
+     customer_type TEXT NOT NULL CHECK (customer_type IN ('guest', 'connected')),
+     guest_customer_id TEXT REFERENCES guest_customers(id),
+     sub TEXT,
+     offer_id TEXT NOT NULL,
+     product_id TEXT NOT NULL,
+     edition_id TEXT,
+     currency TEXT NOT NULL,
+     amount INTEGER NOT NULL,
+     tax_amount INTEGER NOT NULL,
+     tax_rate_bp INTEGER NOT NULL,
+     tax_jurisdiction TEXT NOT NULL,
+     terms_version TEXT NOT NULL,
+     delivery_consent_at INTEGER NOT NULL,
+     status TEXT NOT NULL,
+     payment_request_id TEXT UNIQUE,
+     payment_mode TEXT,
+     verified_payment_event_id TEXT,
+     refunded_amount INTEGER NOT NULL DEFAULT 0,
+     refund_status TEXT NOT NULL DEFAULT 'none',
+     dispute_status TEXT NOT NULL DEFAULT 'none',
+     late_payment INTEGER NOT NULL DEFAULT 0,
+     fulfilment_attempts INTEGER NOT NULL DEFAULT 0,
+     fulfilment_error TEXT,
+     correlation_id TEXT NOT NULL,
+     purchase_session_hash TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX orders_guest ON orders (guest_customer_id, created_at);
+   CREATE INDEX orders_status ON orders (status, expires_at);
+   CREATE TABLE order_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     at INTEGER NOT NULL,
+     from_status TEXT,
+     to_status TEXT NOT NULL,
+     cause TEXT NOT NULL,
+     detail TEXT
+   );
+   CREATE INDEX order_events_order ON order_events (order_id, id);
+   CREATE TRIGGER order_events_append_only BEFORE UPDATE ON order_events
+     BEGIN SELECT RAISE(ABORT, 'order events are append-only'); END;
+   CREATE TRIGGER order_events_kept BEFORE DELETE ON order_events
+     BEGIN SELECT RAISE(ABORT, 'order events are kept'); END;
+   CREATE TABLE store_entitlements (
+     id TEXT PRIMARY KEY,
+     order_id TEXT NOT NULL UNIQUE REFERENCES orders(id),
+     product_id TEXT NOT NULL,
+     edition_id TEXT,
+     status TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'revoked')),
+     reason TEXT,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE TABLE licences (
+     id TEXT PRIMARY KEY,
+     order_id TEXT NOT NULL UNIQUE REFERENCES orders(id),
+     kid TEXT NOT NULL,
+     token TEXT NOT NULL,
+     issued_at INTEGER NOT NULL,
+     revoked_at INTEGER,
+     revoked_reason TEXT
+   );
+   CREATE TABLE payment_event_receipts (
+     event_id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     order_id TEXT,
+     received_at INTEGER NOT NULL,
+     outcome TEXT NOT NULL
+   );
+   CREATE TABLE s2s_nonces (
+     client TEXT NOT NULL,
+     nonce TEXT NOT NULL,
+     seen_at INTEGER NOT NULL,
+     PRIMARY KEY (client, nonce)
+   );
+   CREATE TABLE guest_download_grants (
+     token_hash TEXT PRIMARY KEY,
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     artifact_id TEXT NOT NULL,
+     bound_session_hash TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     redemptions INTEGER NOT NULL DEFAULT 0,
+     max_redemptions INTEGER NOT NULL
+   );
+   CREATE TABLE purchase_sessions (
+     id_hash TEXT PRIMARY KEY,
+     kind TEXT NOT NULL CHECK (kind IN ('purchase', 'recovery')),
+     guest_customer_id TEXT NOT NULL REFERENCES guest_customers(id),
+     order_id TEXT,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL
+   );
+   CREATE TABLE recovery_challenges (
+     id TEXT PRIMARY KEY,
+     email_hash TEXT NOT NULL,
+     guest_customer_id TEXT,
+     code_hash TEXT NOT NULL,
+     link_hash TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     used_at INTEGER
+   );
+   CREATE INDEX recovery_challenges_email ON recovery_challenges (email_hash, created_at);
+   CREATE TABLE mail_outbox (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     transport TEXT NOT NULL,
+     recipient_sealed TEXT NOT NULL,
+     template TEXT NOT NULL,
+     body_sealed TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE guest_claims (
+     id TEXT PRIMARY KEY,
+     guest_customer_id TEXT NOT NULL REFERENCES guest_customers(id),
+     sub TEXT NOT NULL,
+     orders TEXT NOT NULL,
+     consent_text_version TEXT NOT NULL,
+     at INTEGER NOT NULL
+   );
+   CREATE TRIGGER guest_claims_append_only BEFORE UPDATE ON guest_claims
+     BEGIN SELECT RAISE(ABORT, 'claims are append-only'); END;
+   CREATE TABLE simulated_payment_requests (
+     id TEXT PRIMARY KEY,
+     idempotency_key TEXT NOT NULL UNIQUE,
+     request TEXT NOT NULL,
+     status TEXT NOT NULL,
+     refunded_amount INTEGER NOT NULL DEFAULT 0,
+     dispute_status TEXT NOT NULL DEFAULT 'none',
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );`,
 ];
 
 /**

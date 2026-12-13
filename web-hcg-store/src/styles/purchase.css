@@ -1,0 +1,108 @@
+/* Guest purchase pages (src/pages/GuestPurchasePages.tsx). */
+.purchase .panel + .panel,
+.purchase .panel section + section {
+  margin-top: 20px;
+}
+.purchase__choices {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.purchase__form {
+  display: grid;
+  gap: 16px;
+  max-width: 40rem;
+}
+.purchase .field input[type="email"],
+.purchase .field input[inputmode="numeric"] {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--deep-rgb) / 0.65);
+  font-size: 16px;
+  color: inherit;
+}
+.purchase .field small,
+.purchase__fine {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.purchase__check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.purchase__check input {
+  margin-top: 4px;
+  flex: none;
+}
+.purchase__summary {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.purchase__summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.purchase__summary dt {
+  color: var(--text-muted);
+}
+.purchase__summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.purchase__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.purchase__error {
+  color: var(--danger, #ff8a8a);
+}
+.purchase__downloads,
+.purchase__list {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.purchase__downloads li {
+  display: grid;
+  gap: 6px;
+}
+.purchase__downloads code,
+.purchase__list code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.purchase__licence {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--deep-rgb) / 0.65);
+  color: inherit;
+  padding: 10px;
+  word-break: break-all;
+}
+.purchase .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 44px;
+}
+.purchase .panel,
+.purchase section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

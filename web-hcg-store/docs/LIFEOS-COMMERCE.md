@@ -121,3 +121,11 @@ Each item must pass and be recorded before an offer is moved from `announced` to
 7. **Publishing the page**: merging the branch publishes the page and the announced prices to production.
 8. **Social short link**: `/lifeos` works on both the Store server and GitHub Pages; confirm it as the official link
    for Instagram, TikTok and LinkedIn.
+
+## Guest purchases and licences (mission STORE-COMMERCE-002)
+
+Guests can buy LifeOS with an email address only once it is approved; HCG Connect is optional. The architecture, the
+Store ⇄ HCG Payments contract and the offline licence format are in [GUEST-COMMERCE.md](GUEST-COMMERCE.md),
+[contracts/hcg-store-payments-v1.md](contracts/hcg-store-payments-v1.md) and
+[contracts/hcg-license-v1.md](contracts/hcg-license-v1.md). The LifeOS offers now list `customerTypes: guest, connected`
+and still have no tax or licence terms, so they remain announced and not purchasable.

@@ -121,6 +121,11 @@ together is `npm run testenv` in the HCG-Payments repository. From this reposito
 ([SILEO-PAYMENT-PROVIDER.md](SILEO-PAYMENT-PROVIDER.md) §3a, §8). Package-manager purchases use the same HCG Payments
 checkout and return to the app through HCG Store's page.
 
+## Guest purchases (test mode only)
+
+Guests (email only, no HCG account) buy through a separate, versioned contract with HCG Payments and are fulfilled by
+the Store with signed offline licences: [GUEST-COMMERCE.md](GUEST-COMMERCE.md). Off by default; refused outside test mode.
+
 ## Where ownership is recorded
 
 Entitlements belong to HCG. In production the Store would ask HCG's ecosystem API, but HCG has not

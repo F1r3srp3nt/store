@@ -112,6 +112,8 @@ export interface HarnessOptions {
   offers?: object[];
   /** Run against the shipped catalogue (catalogue/), with no test offers or protected artifacts (the fixtures' products are not in it). */
   shippedCatalogue?: boolean;
+  /** Guest-commerce fault injection (guest-commerce.ts). */
+  guestHooks?: { beforeFulfil?: (orderId: string) => void };
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -173,7 +175,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
         ? new HcgEcosystemAuthority(cfg.ecosystem!.baseUrl, opts.ecosystemFetch)
         : new NoAuthority();
   const outbox = new CentralGrantOutbox(db, clock.now, cfg.grants, opts.grantFetch);
-  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch, repoFetch: opts.repoFetch });
+  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch, repoFetch: opts.repoFetch, guestHooks: opts.guestHooks });
   server.on("request", (req, res) => void app.handle(req, res));
 
   const anonymous = () => new Client(origin);

@@ -1,0 +1,260 @@
+/**
+ * The Store ⇄ HCG Payments contract, version hcg.store-payments/1 (docs/contracts/hcg-store-payments-v1.md).
+ *
+ * HCG Store owns the order, the customer, fulfilment and access. HCG Payments owns Stripe: payment sessions, provider
+ * credentials, provider webhooks, reconciliation, refunds and disputes. The Store never talks to Stripe and holds no
+ * Stripe credential.
+ *
+ *   Store → Payments   POST /v1/store-orders/payment-requests        (Idempotency-Key: store-order:<order id>)
+ *                      GET  /v1/store-orders/payment-requests/:id
+ *   Payments → Store   POST /api/s2s/v1/payments/events               (signed, single-use nonce, ±300 s, event_id dedupe)
+ *
+ * Both directions use the HCG service signature already used by the Store's HCG Payments client (hcg-payments.ts):
+ * HMAC-SHA256 over "ts\nnonce\nMETHOD\npath\nsha256hex(body)\n", with a SEPARATE secret per direction.
+ *
+ * An event only says "something changed". Before fulfilling, the Store re-reads the payment request from HCG Payments
+ * and checks the amount, currency, order and mode itself; a success page, a redirect or a client flag never fulfils.
+ */
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { z } from "zod";
+import type { HcgPaymentsSettings } from "./config";
+import { randomToken, safeEqual } from "./crypto";
+import type { Db } from "./db";
+
+export const STORE_PAYMENTS_CONTRACT = "hcg.store-payments/1";
+export const EVENT_SKEW_SECONDS = 300;
+
+/** Approved return destinations. The Store never sends a URL; HCG Payments maps these to its registered return URLs. */
+export const RETURN_DESTINATIONS = { success: "store.purchase-complete", cancel: "store.checkout-cancelled" } as const;
+
+export interface PaymentRequestInput {
+  contract: typeof STORE_PAYMENTS_CONTRACT;
+  store_order_id: string;
+  order_reference: string;
+  correlation_id: string;
+  product: { store_product_id: string; store_edition_id: string | null; offer_id: string; payments_product_id: string | null; payments_price_id: string | null };
+  /** Guests are identified by an opaque Store reference plus the receipt email; connected customers by their HCG sub. */
+  customer: { type: "guest"; ref: string; email: string } | { type: "connected"; sub: string };
+  currency: string;
+  /** Integer minor units, tax included. */
+  amount: number;
+  tax: { amount: number; rate_basis_points: number; inclusive: true; jurisdiction: string };
+  expires_at: string;
+  return_destinations: typeof RETURN_DESTINATIONS;
+  terms: { version: string; delivery_consent: true };
+}
+
+export const PaymentRequestViewSchema = z.object({
+  contract: z.literal(STORE_PAYMENTS_CONTRACT),
+  id: z.string().min(1).max(100),
+  store_order_id: z.string(),
+  status: z.enum(["requires_payment", "processing", "succeeded", "failed", "expired", "cancelled"]),
+  amount: z.number().int(),
+  currency: z.string(),
+  tax_amount: z.number().int(),
+  checkout_url: z.string().nullable(),
+  expires_at: z.string(),
+  mode: z.enum(["test", "live"]),
+  refunded_amount: z.number().int().min(0),
+  dispute_status: z.enum(["none", "open", "won", "lost"]),
+});
+export type PaymentRequestView = z.infer<typeof PaymentRequestViewSchema>;
+
+/** Fields may be added within /1 (additive only), so unknown fields are ignored, never trusted. */
+export const PaymentEventSchema = z.object({
+  contract: z.literal(STORE_PAYMENTS_CONTRACT),
+  event_id: z.string().min(8).max(100),
+  type: z.enum([
+    "payment.processing", "payment.confirmed", "payment.failed", "payment_request.expired", "payment_request.cancelled",
+    "refund.succeeded", "refund.failed", "dispute.opened", "dispute.won", "dispute.lost",
+  ]),
+  occurred_at: z.string(),
+  mode: z.enum(["test", "live"]),
+  store_order_id: z.string().min(1).max(100),
+  payment_request_id: z.string().min(1).max(100),
+  correlation_id: z.string().max(100).optional(),
+  /** refund.*: cumulative refunded amount (minor units). */
+  refunded_amount: z.number().int().min(0).optional(),
+  /** Diagnostics only (HCG Payments review): the read-back of the payment request remains the confirmation. */
+  amount: z.number().int().optional(),
+  currency: z.string().optional(),
+  payment_request_status: z.string().optional(),
+});
+export type PaymentEvent = z.infer<typeof PaymentEventSchema>;
+
+export class GatewayError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+export interface PaymentGateway {
+  readonly kind: "simulated" | "hcg-payments";
+  create(input: PaymentRequestInput, idempotencyKey: string): Promise<PaymentRequestView>;
+  get(id: string): Promise<PaymentRequestView>;
+}
+
+// ------------------------------------------------------------------ signatures
+
+const bodyHash = (raw: string) => createHash("sha256").update(raw).digest("hex");
+
+export function signServiceRequest(secret: Buffer | string, client: string, method: string, path: string, raw: string, nowMs: number) {
+  const ts = String(Math.floor(nowMs / 1000));
+  const nonce = randomBytes(18).toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${ts}\n${nonce}\n${method}\n${path}\n${bodyHash(raw)}\n`).digest("hex");
+  return { "x-hcg-client": client, "x-hcg-timestamp": ts, "x-hcg-nonce": nonce, "x-hcg-signature": sig };
+}
+
+export type SignatureCheck = { ok: true } | { ok: false; code: "missing_signature" | "unknown_client" | "stale" | "bad_signature" | "replayed" };
+
+/** Verifies a signed service request and consumes its nonce (single use). */
+export function verifyServiceRequest(db: Db, secret: Buffer, expectedClient: string, headers: IncomingMessage["headers"], method: string, path: string, raw: string, nowMs: number): SignatureCheck {
+  const h = (k: string) => {
+    const v = headers[k];
+    return Array.isArray(v) ? v[0] : v;
+  };
+  const client = h("x-hcg-client");
+  const ts = h("x-hcg-timestamp");
+  const nonce = h("x-hcg-nonce");
+  const sig = h("x-hcg-signature");
+  if (!client || !ts || !nonce || !sig) return { ok: false, code: "missing_signature" };
+  if (client !== expectedClient) return { ok: false, code: "unknown_client" };
+  if (!/^\d{9,11}$/.test(ts) || Math.abs(Number(ts) - nowMs / 1000) > EVENT_SKEW_SECONDS) return { ok: false, code: "stale" };
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return { ok: false, code: "bad_signature" };
+  const expected = createHmac("sha256", secret).update(`${ts}\n${nonce}\n${method}\n${path}\n${bodyHash(raw)}\n`).digest("hex");
+  if (!safeEqual(sig, expected)) return { ok: false, code: "bad_signature" };
+  db.prepare("DELETE FROM s2s_nonces WHERE seen_at < ?").run(nowMs - 2 * EVENT_SKEW_SECONDS * 1000);
+  const fresh = db.prepare("INSERT OR IGNORE INTO s2s_nonces (client, nonce, seen_at) VALUES (?, ?, ?)").run(client, nonce, nowMs);
+  if (fresh.changes === 0) return { ok: false, code: "replayed" };
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ HCG Payments (store-orders API)
+
+/** Client for HCG Payments' store-orders API. HCG Payments must implement it (docs/contracts/hcg-store-payments-v1.md). */
+export class HcgPaymentsStoreOrders implements PaymentGateway {
+  readonly kind = "hcg-payments" as const;
+  constructor(
+    private readonly s: HcgPaymentsSettings,
+    private readonly now: () => number,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async call(method: "GET" | "POST", path: string, body?: unknown, extra: Record<string, string> = {}): Promise<PaymentRequestView> {
+    const raw = body === undefined ? "" : JSON.stringify(body);
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.s.url + path, {
+        method,
+        headers: { accept: "application/json", ...(raw ? { "content-type": "application/json" } : {}), "x-hcg-contract": STORE_PAYMENTS_CONTRACT, ...signServiceRequest(this.s.secret, this.s.clientId, method, path, raw, this.now()), ...extra },
+        body: raw || undefined,
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new GatewayError(503, "payments_unreachable", "HCG Payments could not be reached. Nothing was charged.");
+    }
+    const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+    if (!res.ok) throw new GatewayError(res.status, String(json.error?.code ?? "payments_error"), String(json.error?.message ?? `HCG Payments answered ${res.status}.`));
+    const parsed = PaymentRequestViewSchema.safeParse(json);
+    if (!parsed.success) throw new GatewayError(502, "payments_contract_mismatch", "HCG Payments answered in an unexpected form.");
+    return parsed.data;
+  }
+
+  create(input: PaymentRequestInput, idempotencyKey: string) {
+    return this.call("POST", "/v1/store-orders/payment-requests", input, { "idempotency-key": idempotencyKey });
+  }
+
+  get(id: string) {
+    return this.call("GET", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}`);
+  }
+}
+
+// ------------------------------------------------------------------ simulated HCG Payments (TEST MODE ONLY)
+
+/**
+ * Stands in for HCG Payments in test mode: it keeps payment requests in the Store's database and lets a test page or a
+ * test drive "pay", "fail", "refund" or "dispute", which it reports as SIGNED events delivered through the real
+ * /api/s2s/v1/payments/events verification path. It never moves money. Like HCG Payments, it refuses an amount that is
+ * not the offer's price.
+ */
+export class SimulatedPayments implements PaymentGateway {
+  readonly kind = "simulated" as const;
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => number,
+    private readonly priceOf: (offerId: string) => { amount: number; currency: string } | null,
+    private readonly deliver: (raw: string, headers: Record<string, string>) => Promise<void>,
+    private readonly eventsSecret: Buffer,
+  ) {}
+
+  private view(row: { id: string; request: string; status: string; refunded_amount: number; dispute_status: string }): PaymentRequestView {
+    const r = JSON.parse(row.request) as PaymentRequestInput;
+    return {
+      contract: STORE_PAYMENTS_CONTRACT, id: row.id, store_order_id: r.store_order_id, status: row.status as PaymentRequestView["status"], amount: r.amount, currency: r.currency,
+      tax_amount: r.tax.amount, checkout_url: row.status === "requires_payment" ? `/api/v1/test-payments/${row.id}` : null, expires_at: r.expires_at, mode: "test",
+      refunded_amount: row.refunded_amount, dispute_status: row.dispute_status as PaymentRequestView["dispute_status"],
+    };
+  }
+
+  private row(id: string) {
+    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string } | undefined;
+  }
+
+  async create(input: PaymentRequestInput, idempotencyKey: string) {
+    const existing = this.db.prepare("SELECT * FROM simulated_payment_requests WHERE idempotency_key = ?").get(idempotencyKey) as Parameters<SimulatedPayments["view"]>[0] | undefined;
+    if (existing) {
+      if (JSON.stringify(JSON.parse(existing.request)) !== JSON.stringify(input)) throw new GatewayError(409, "idempotency_conflict", "This idempotency key was used with a different request.");
+      return this.view(existing);
+    }
+    const price = this.priceOf(input.product.offer_id);
+    if (!price || price.amount !== input.amount || price.currency !== input.currency) throw new GatewayError(422, "price_mismatch", "The amount is not this product's price.");
+    const id = `spr_${randomToken(12)}`;
+    const t = this.now();
+    this.db.prepare("INSERT INTO simulated_payment_requests (id, idempotency_key, request, status, created_at, updated_at) VALUES (?, ?, ?, 'requires_payment', ?, ?)").run(id, idempotencyKey, JSON.stringify(input), t, t);
+    return this.view(this.row(id)!);
+  }
+
+  async get(id: string) {
+    const r = this.row(id);
+    if (!r) throw new GatewayError(404, "not_found", "No such payment request.");
+    return this.view(r);
+  }
+
+  /** Drives the simulated provider and reports the change as a signed event. Returns the event it sent. */
+  async act(id: string, action: "pay" | "processing" | "fail" | "cancel" | "expire" | "refund" | "partial-refund" | "dispute" | "dispute-won" | "dispute-lost", opts: { send?: boolean } = {}) {
+    const r = this.row(id);
+    if (!r) throw new GatewayError(404, "not_found", "No such payment request.");
+    const req = JSON.parse(r.request) as PaymentRequestInput;
+    const set = (status: string, refunded = r.refunded_amount, dispute = r.dispute_status) =>
+      this.db.prepare("UPDATE simulated_payment_requests SET status = ?, refunded_amount = ?, dispute_status = ?, updated_at = ? WHERE id = ?").run(status, refunded, dispute, this.now(), id);
+    let type: PaymentEvent["type"];
+    let refunded: number | undefined;
+    switch (action) {
+      case "pay": set("succeeded"); type = "payment.confirmed"; break;
+      case "processing": set("processing"); type = "payment.processing"; break;
+      case "fail": set("failed"); type = "payment.failed"; break;
+      case "cancel": set("cancelled"); type = "payment_request.cancelled"; break;
+      case "expire": set("expired"); type = "payment_request.expired"; break;
+      case "refund": refunded = req.amount; set(r.status, refunded); type = "refund.succeeded"; break;
+      case "partial-refund": refunded = Math.min(req.amount, r.refunded_amount + Math.floor(req.amount / 2)); set(r.status, refunded); type = "refund.succeeded"; break;
+      case "dispute": set(r.status, r.refunded_amount, "open"); type = "dispute.opened"; break;
+      case "dispute-won": set(r.status, r.refunded_amount, "won"); type = "dispute.won"; break;
+      case "dispute-lost": set(r.status, r.refunded_amount, "lost"); type = "dispute.lost"; break;
+    }
+    const event: PaymentEvent = {
+      contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type, occurred_at: new Date(this.now()).toISOString(), mode: "test",
+      store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, ...(refunded !== undefined ? { refunded_amount: refunded } : {}),
+      amount: req.amount, currency: req.currency, payment_request_status: this.row(id)!.status,
+    };
+    if (opts.send !== false) await this.send(event);
+    return event;
+  }
+
+  /** Signs and delivers an event exactly as HCG Payments would. */
+  async send(event: unknown) {
+    const raw = JSON.stringify(event);
+    await this.deliver(raw, signServiceRequest(this.eventsSecret, "hcg-payments", "POST", "/api/s2s/v1/payments/events", raw, this.now()));
+  }
+}
