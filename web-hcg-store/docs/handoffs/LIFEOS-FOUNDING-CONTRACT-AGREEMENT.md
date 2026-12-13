@@ -52,7 +52,24 @@ behind the B1 counter-proposal. The Store accepted this variant; see "Crossed me
    - An automatic refund, and the final rule, are the founder's (B6).
 5. **Payment methods card + Link** (Klarna if the founder wants): agreed. No delayed method can then succeed after expiry.
 
-## Crossed messages: two consistent variants of B1/B2 (founder picks one)
+## Final agreed rule (HCG Store and HCG Payments, 13 Dec 2026)
+
+HCG Payments' "Final agreed rule" (FOUNDING-RESERVATION.md on `claude/wonderful-wright-gh10pc`) and this section are the
+**single agreed rule**. It is **variant 2** below:
+
+- **Reservation:** `expires_at = created_at + 30 min` for every guest order. It is immutable, there is one payment
+  request per order, and there is no `reservation_until` field.
+- **Stripe session:** created with Stripe's minimum lifetime and actively expired by HCG Payments exactly at
+  `expires_at`, with retries. There is no `window_too_short`. A payment in any expiry lag is simply late by
+  `succeeded_at`.
+- **`succeeded_at`:** as below, plus `succeeded_at_source`.
+- **Payment methods:** card and Link (Klarna only if the founder wants).
+- **Late payments, interim:** a standard licence without the founding keys, flagged for the manual ERP decision.
+
+Variant 1 stays below only as a fallback, if the founder prefers it. Nothing is built until the founder approves the
+rule and decides B6.
+
+## Crossed messages: two consistent variants of B1/B2 (historical; variant 2 was agreed)
 
 The Store and HCG Payments each accepted the other's earlier variant. Both are consistent. Everything else (B3–B5, the
 interim late-payment handling, card + Link only) is the same under either.
@@ -64,7 +81,7 @@ interim late-payment handling, card + Link only) is the same under either.
 | Failure mode | none extra: Stripe enforces the deadline | if the expiry job is late, checkout stays open past the reservation (the eligibility check still refuses founding status) |
 | Matches the founder's "30 minutes" | no (5 minutes longer) | yes |
 
-The Store recommends **variant 1**: Stripe itself enforces the deadline, and nothing depends on an extra job. The Store
+The Store had recommended variant 1 (Stripe itself enforces the deadline). It accepts variant 2 as agreed, because a late expiry can only make a payment late, never grant founding status. The Store
 implements either one with the same code; only the window constant differs.
 
 **B3, as specified by HCG Payments, is agreed:**
