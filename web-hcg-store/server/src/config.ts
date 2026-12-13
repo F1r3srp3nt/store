@@ -135,8 +135,19 @@ export interface GuestCommerceSettings {
   licenseKey: { kid: string; privateKeyPem: string } | null;
   /** "test-capture": recovery mail is kept in the database for tests; "none": no approved mail service (nothing is sent). */
   mail: "none" | "test-capture";
-  /** Version of the purchase terms a guest accepts (draft until approved). */
+  /** Version of the purchase terms a guest accepts when no legal registry is configured (tests only). */
   termsVersion: string;
+  /**
+   * HCG_STORE_LEGAL_DIR: the legal workspace (legal/registry.json and the texts it lists). When set, checkout shows and
+   * records the exact document versions (server/src/legal.ts); live mode then needs approved, active texts.
+   */
+  legalDir: string | null;
+  /**
+   * Whether HCG Payments accepts orders placed WITHOUT consent to immediate delivery (terms.delivery_consent=false,
+   * delivered after the withdrawal period). The simulated gateway does; HCG Payments only once the contract
+   * amendment in docs/contracts/hcg-store-payments-v1.md is agreed (HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed).
+   */
+  paymentsAcceptDeferredDelivery: boolean;
 }
 
 /**
@@ -598,6 +609,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
       licenseKey,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",
+      legalDir: env.HCG_STORE_LEGAL_DIR?.trim() || null,
+      paymentsAcceptDeferredDelivery: guestGateway === "simulated" || env.HCG_STORE_PAYMENTS_DEFERRED_DELIVERY === "agreed",
     },
     protectedDownloads,
     freeDownloads,

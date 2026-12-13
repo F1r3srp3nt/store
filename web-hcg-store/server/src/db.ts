@@ -776,6 +776,51 @@ const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      updated_at INTEGER NOT NULL
    );`,
+  // 19: legal evidence for guest orders (STORE-LEGAL-001, server/src/legal.ts). Each order keeps the exact legal
+  // documents (id, language, version, SHA-256) it was placed with and the exact consent statements the customer gave,
+  // append-only: a later version of a document never rewrites what an earlier purchase agreed to. Delivery is either
+  // immediate (with consent and acknowledgement) or deferred until the withdrawal period has ended (no consent; the
+  // customer keeps the right of withdrawal). delivery_consent_at = 0 means no consent to immediate delivery was given.
+  `ALTER TABLE orders ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'immediate';
+   ALTER TABLE orders ADD COLUMN deliver_after INTEGER;
+   ALTER TABLE orders ADD COLUMN language TEXT;
+   ALTER TABLE orders ADD COLUMN legal_set TEXT;
+   ALTER TABLE orders ADD COLUMN confirmed_at INTEGER;
+   ALTER TABLE orders ADD COLUMN withdrawal_requested_at INTEGER;
+   CREATE TABLE order_agreements (
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     document_id TEXT NOT NULL,
+     language TEXT NOT NULL,
+     version TEXT NOT NULL,
+     sha256 TEXT NOT NULL,
+     document_status TEXT NOT NULL,
+     role TEXT NOT NULL CHECK (role IN ('accepted', 'informed')),
+     at INTEGER NOT NULL,
+     PRIMARY KEY (order_id, document_id)
+   );
+   CREATE TRIGGER order_agreements_no_update BEFORE UPDATE ON order_agreements BEGIN SELECT RAISE(ABORT, 'agreement evidence is append-only'); END;
+   CREATE TRIGGER order_agreements_no_delete BEFORE DELETE ON order_agreements BEGIN SELECT RAISE(ABORT, 'agreement evidence is append-only'); END;
+   CREATE TABLE order_consents (
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     consent_id TEXT NOT NULL,
+     text_version TEXT NOT NULL,
+     language TEXT NOT NULL,
+     text_sha256 TEXT NOT NULL,
+     at INTEGER NOT NULL,
+     PRIMARY KEY (order_id, consent_id)
+   );
+   CREATE TRIGGER order_consents_no_update BEFORE UPDATE ON order_consents BEGIN SELECT RAISE(ABORT, 'consent evidence is append-only'); END;
+   CREATE TRIGGER order_consents_no_delete BEFORE DELETE ON order_consents BEGIN SELECT RAISE(ABORT, 'consent evidence is append-only'); END;
+   CREATE TABLE withdrawal_requests (
+     id TEXT PRIMARY KEY,
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     at INTEGER NOT NULL,
+     within_period INTEGER NOT NULL,
+     right_status TEXT NOT NULL,
+     channel TEXT NOT NULL
+   );
+   CREATE TRIGGER withdrawal_requests_no_update BEFORE UPDATE ON withdrawal_requests BEGIN SELECT RAISE(ABORT, 'withdrawal requests are append-only'); END;
+   CREATE TRIGGER withdrawal_requests_no_delete BEFORE DELETE ON withdrawal_requests BEGIN SELECT RAISE(ABORT, 'withdrawal requests are append-only'); END;`,
 ];
 
 /**

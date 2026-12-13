@@ -12,7 +12,7 @@ import type { StoreConfig } from "./config";
 import { seal, unseal } from "./crypto";
 import type { Db } from "./db";
 
-export type MailTemplate = "recovery-code" | "receipt";
+export type MailTemplate = "recovery-code" | "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed";
 
 export interface Mailer {
   readonly transport: "none" | "test-capture";

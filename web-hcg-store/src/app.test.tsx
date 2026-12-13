@@ -440,7 +440,7 @@ describe("privacy notices (shipped catalogue, signed out)", () => {
     server = { session: { configured: true, signedIn: false } };
     renderAt("/privacy/cookies");
     const table = await screen.findByTestId("privacy-cookie-table");
-    expect([...table.querySelectorAll("tbody code")].map((c) => c.textContent)).toEqual(["__Host-hcg_store_session", "hcg-store.theme", "hcg-store.effects", "hcg-store.uploads"]);
+    expect([...table.querySelectorAll("tbody code")].map((c) => c.textContent)).toEqual(["__Host-hcg_store_session", "__Host-hcg_purchase", "__Host-hcg_recovery", "hcg-store.theme", "hcg-store.effects", "hcg-store.uploads"]);
     cleanup();
     renderAt("/privacy/rights");
     expect(await screen.findByRole("heading", { level: 1, name: "Your privacy rights" })).toBeInTheDocument();

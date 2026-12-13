@@ -10,8 +10,18 @@ export interface GuestOffer {
   currency: string; amount: number; taxAmount: number | null; taxRateBasisPoints: number | null; taxLabel: string | null; taxJurisdiction: string | null;
   licence: { type: "perpetual"; updates: "all" | "same-major"; major: number | null } | null;
   availableUntil: string | null; window: "upcoming" | "open" | "ended"; purchasable: boolean;
+  summary?: string | null; systemRequirements?: string[]; compatibility?: string[];
 }
-export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[] }
+export interface LegalSetDocument { id: string; language: "en" | "nb"; title: string; version: string; sha256: string; status: "draft" | "approved" | "active" | "archived"; role: "accepted" | "informed"; href: string }
+export type ConsentId = "terms-acceptance" | "immediate-delivery" | "withdrawal-acknowledgement" | "deferred-delivery";
+export interface GuestLegal {
+  language: "en" | "nb"; mode: "test" | "live"; setId: string | null; documents: LegalSetDocument[]; missing: string[];
+  consents: Record<ConsentId, { id: ConsentId; version: string; text: string; sha256: string }>;
+  deferredDeliveryAvailable: boolean; withdrawalPeriodDays: number;
+  seller: { lines: string[]; vat: string; vatRegistered: boolean } | null;
+}
+export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; legal?: GuestLegal | null }
+export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" };
 
 export type OrderStatus =
   | "created" | "awaiting_payment" | "payment_processing" | "payment_confirmed" | "fulfillment_pending" | "fulfilled"
@@ -26,6 +36,10 @@ export interface OrderView {
   licence: { id: string; format: string; keyId: string; token: string; issuedAt: string } | null;
   downloads: { artifactId: string; fileName: string; sha256: string }[];
   downloadsAvailable: boolean; access: "purchase" | "recovery" | "claimed"; claimed: boolean; recoveryAvailable: boolean;
+  delivery?: { mode: "immediate" | "after-withdrawal-period"; deliverAfter: string | null; withdrawalUntil: string | null; withdrawalRequested: string | null };
+  seller?: { lines: string[] } | null;
+  documents?: { id: string; language: string; version: string; sha256: string; status: string; role: string; href: string }[];
+  confirmationAvailable?: boolean;
 }
 
 export class GuestApiError extends StoreApiError {
@@ -57,9 +71,13 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const CLAIM_CONSENT_VERSION = "claim-consent-2026-12-13";
 
 export const guestApi = {
-  offers: (productId: string) => call<GuestOffersDoc>(`/api/v1/guest-checkout/offers?product=${encodeURIComponent(productId)}`),
-  createOrder: (b: { offerId: string; email: string; quote: { amount: number; currency: string }; terms: { version: string; accepted: true }; deliveryConsent: true }) =>
+  offers: (productId: string, lang: "en" | "nb" = "en") => call<GuestOffersDoc>(`/api/v1/guest-checkout/offers?product=${encodeURIComponent(productId)}&lang=${lang}`),
+  createOrder: (b: { offerId: string; email: string; quote: { amount: number; currency: string }; terms: { version: string; accepted: true }; deliveryConsent?: true; language?: "en" | "nb"; delivery?: DeliveryChoice }) =>
     post<{ orderId: string; reference: string; status: OrderStatus; checkoutUrl: string }>("/api/v1/orders", b),
+  withdraw: (orderId: string) => post<{ orderId: string; withdrawalRequested: string; rightStatus: string; deliveryHeld: boolean }>(`/api/v1/orders/${encodeURIComponent(orderId)}/withdrawal`, { confirm: true }),
+  confirmationUrl: (orderId: string) => `${base()}/api/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
+  legalDocument: (id: string, lang: string, version?: string) =>
+    call<{ id: string; language: string; title: string; version: string; status: string; sha256: string; content: string; effectiveDate: string | null }>(`/api/public/v1/legal/documents/${encodeURIComponent(id)}/${encodeURIComponent(lang)}${version ? `/${encodeURIComponent(version)}` : ""}`),
   order: (id: string) => call<OrderView>(`/api/v1/orders/${encodeURIComponent(id)}`),
   downloadGrant: (orderId: string, artifactId: string) => post<{ url: string; expiresAt: string; sha256: string; fileName: string }>(`/api/v1/orders/${encodeURIComponent(orderId)}/downloads`, { artifactId }),
   recoveryStart: (email: string) => post<{ challengeId: string; expiresAt: string; message: string }>("/api/v1/recovery/start", { email }),

@@ -1,0 +1,4 @@
+{
+  "$comment": "Founder approval records, one per approved text, mirroring the HCG ERP Legal Suite (leg_document_versions: approver, approved_at). Only the founder adds entries, after approving the exact text in the ERP. Empty: nothing is approved.",
+  "approvals": []
+}

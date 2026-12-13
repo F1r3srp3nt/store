@@ -180,3 +180,29 @@ accepts payment for it after the boundary.
 
 Until then the Store runs the same contract against a **simulated** HCG Payments (`SimulatedPayments`), in test mode
 only, with signed events delivered through the real verification path.
+
+## Proposed amendment A1: delivery after the withdrawal period (NOT AGREED, STORE-LEGAL-001)
+
+**Status: proposed by HCG Store on 2026-12-13. Not agreed by HCG Payments or the founder.** The Store sends it only to
+the simulated gateway. Toward HCG Payments it stays off until `HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed`.
+
+Why: a consumer who does **not** expressly consent to immediate delivery keeps the 14-day right of withdrawal
+(angrerettloven; `legal/research/REQUIREMENTS-REGISTER.md` §3(d)). The founder's mission asks for an alternative for
+these customers. The Store's alternative is to take payment now and deliver the licence on the day after the
+withdrawal period ends. A withdrawal inside the period is refunded in full through HCG ERP / HCG Payments as usual.
+
+The change is additive within `/1`, but it widens one value:
+
+- `terms.delivery_consent` becomes `boolean`. Today it is always `true`; `false` only for deferred orders.
+- New optional `terms.delivery_mode`: `"immediate" | "after-withdrawal-period"`. It is present only when `false` is sent.
+- HCG Payments needs no new behaviour. Refunds still come from the ERP, and the Store still revokes on `refund.succeeded`.
+  If a refund arrives before delivery, the Store records it and sends nothing. HCG Payments should **store** both values with the
+  payment request as evidence.
+
+If HCG Payments' validator fixes `delivery_consent` to `true`, then agreeing to A1 means accepting `false`. That is
+why the Store does not send it until both sides agree. The architecture is otherwise unchanged: price authority,
+events, the ownership model and revocation stay as agreed at f35cc58.
+
+Also proposed, information only (no contract change): every order now records the exact legal document versions and
+SHA-256 hashes, plus the consent statements given. `terms.version` carries the Store's document-set identifier
+(`legalset-…`), not a free-text version, so HCG Payments' stored `terms.version` points at that evidence.

@@ -1,0 +1,14 @@
+{
+  "$comment": "Verified seller identity (legal/FACTS.md §1). Source of truth: Enhetsregisteret / Foretaksregisteret, mirrored in the HCG ERP Legal Suite entity record. Contacts stay null until the founder provides them; live checkout refuses to open while supportContact is null.",
+  "name": "HAKMI CAPITAL GROUP",
+  "legalForm": { "code": "ENK", "en": "sole proprietorship (enkeltpersonforetak)", "nb": "enkeltpersonforetak" },
+  "organisationNumber": "936378625",
+  "address": { "street": "Jerpefaret 4B", "postalCode": "0788", "city": "Oslo", "country": "NO" },
+  "vatRegistered": false,
+  "vatNumber": null,
+  "verifiedAt": "2026-12-13",
+  "source": "Enhetsregisteret (data.brreg.no), registrertIMvaregisteret=false",
+  "supportContact": null,
+  "privacyContact": null,
+  "securityContact": null
+}

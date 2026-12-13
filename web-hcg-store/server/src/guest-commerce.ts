@@ -7,8 +7,11 @@
  * AND is signed in with HCG Connect may explicitly claim their purchases into their HCG Library.
  *
  *   GET  /api/v1/guest-checkout/offers?product=   guest-purchasable offers with the server's price and tax
- *   POST /api/v1/orders                            { offerId, email, quote, terms, deliveryConsent } → order + checkout
+ *   POST /api/v1/orders                            { offerId, email, quote, terms, language, delivery } → order + checkout
  *   GET  /api/v1/orders/:id                        status for the completion page (owner only; never grants by itself)
+ *   GET  /api/v1/orders/:id/confirmation           the durable purchase confirmation (owner only; plain text)
+ *   POST /api/v1/orders/:id/withdrawal             records a withdrawal notice (owner only; refunds happen in HCG ERP)
+ *   GET  /api/public/v1/legal/documents[/:id/:lang/:version]   legal texts by exact version (STORE-LEGAL-001)
  *   POST /api/v1/orders/:id/downloads              { artifactId } → short-lived, browser-bound download grant
  *   GET  /api/v1/guest-downloads/:token            redeems a grant (same browser, limited uses, range support)
  *   POST /api/s2s/v1/payments/events               HCG Payments events (hcg.store-payments/1, signed)
@@ -27,6 +30,7 @@ import { randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
 import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
+import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type LegalLanguage, type LegalLibrary, type SetDocument } from "./legal";
 import { assertSameOrigin, errorJson, escapeHtml, html, json, parseCookies, readBody, readJson, redirect, send } from "./http";
 import { licenseSigner, publicJwk, signLicense, signRevocations, LICENSE_FORMAT, type LicenseSigner } from "./licensing";
 import { createMailer, type Mailer } from "./mailer";
@@ -85,6 +89,8 @@ interface OrderRow {
   payment_mode: string | null; verified_payment_event_id: string | null; refunded_amount: number; refund_status: string; dispute_status: string;
   late_payment: number; fulfilment_attempts: number; fulfilment_error: string | null; correlation_id: string; purchase_session_hash: string;
   created_at: number; expires_at: number; updated_at: number;
+  delivery_mode: "immediate" | "after-withdrawal-period"; deliver_after: number | null; language: string | null; legal_set: string | null;
+  confirmed_at: number | null; withdrawal_requested_at: number | null;
 }
 interface CustomerRow { id: string; email_hash: string; email_sealed: string; created_at: number; claimed_sub: string | null; claimed_at: number | null }
 interface EntitlementRow { id: string; order_id: string; product_id: string; edition_id: string | null; status: "active" | "suspended" | "revoked"; reason: string | null }
@@ -101,7 +107,13 @@ export interface GuestCommerceDeps {
   paymentsFetch?: typeof fetch;
   /** TEST ONLY: called inside fulfilment, so tests can make it fail. */
   hooks?: { beforeFulfil?: (orderId: string) => void };
+  /** Pinned legal documents (legal/registry.json). Null: the legacy single terms version (tests without legal texts). */
+  legal?: LegalLibrary | null;
 }
+
+/** 14-day withdrawal period (angrerettloven § 21); deferred delivery starts the day after it ends (whole days, conservative). */
+export const WITHDRAWAL_PERIOD_DAYS = 14;
+const DAY_MS = 24 * 3600 * 1000;
 
 const EmailSchema = z.string().trim().toLowerCase().max(254).regex(/^[^\s@<>()",;:]{1,64}@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$/);
 
@@ -111,8 +123,18 @@ const OrderRequestSchema = z.strictObject({
   /** The price the customer saw and confirmed. Never used as the price: a mismatch is refused. */
   quote: z.strictObject({ amount: z.number().int(), currency: z.string() }),
   terms: z.strictObject({ version: z.string().min(1).max(60), accepted: z.literal(true) }),
-  /** Consent to immediate delivery of digital content (and the acknowledgement that the withdrawal right then ends). */
-  deliveryConsent: z.literal(true),
+  /** Legacy (no legal registry): consent to immediate delivery, required. */
+  deliveryConsent: z.literal(true).optional(),
+  /** The language the documents and consent texts were shown in. */
+  language: z.enum(["en", "nb"]).optional(),
+  /**
+   * The customer's delivery choice, never preselected: immediate delivery needs BOTH the express request and the
+   * acknowledgement that the right of withdrawal is lost; otherwise the licence is delivered after the withdrawal period.
+   */
+  delivery: z.discriminatedUnion("mode", [
+    z.strictObject({ mode: z.literal("immediate"), consent: z.literal(true), acknowledgement: z.literal(true) }),
+    z.strictObject({ mode: z.literal("after-withdrawal-period") }),
+  ]).optional(),
 });
 
 export function createGuestCommerce(deps: GuestCommerceDeps) {
@@ -141,7 +163,16 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       gateway = simulated;
     } else if (cfg.hcgPayments) gateway = new HcgPaymentsStoreOrders(cfg.hcgPayments, now, deps.paymentsFetch);
   }
-  const ready = !!(g.enabled && gateway && signer && g.eventsSecret);
+  const legal = deps.legal ?? null;
+  const legalMode: "test" | "live" = cfg.mode === "test" ? "test" : "live";
+  const seller = legal?.seller ?? null;
+  // Live checkout needs a verified seller with a customer-support contact (ehandelsloven § 8) and intact legal texts.
+  const legalReady = !legal || (legal.problems.length === 0 && (legalMode === "test" || !!seller?.supportContact));
+  const ready = !!(g.enabled && gateway && signer && g.eventsSecret) && legalReady;
+  const deferredAvailable = !!legal && g.paymentsAcceptDeferredDelivery;
+  const legalSetFor = (o: Offer, lang: LegalLanguage) => (legal ? legal.checkoutSet(o.centralProductId, o.legalDocuments, lang, legalMode) : null);
+  /** A seller that is not VAT registered may not charge or show VAT: such an offer must carry a 0 % tax block. */
+  const taxConsistent = (o: Offer) => !seller || !o.tax || (seller.vatRegistered ? o.tax.rateBasisPoints >= 0 : o.tax.rateBasisPoints === 0);
 
   // ------------------------------------------------------------ rate limits (per process; the Store runs one instance)
 
@@ -218,6 +249,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function fulfil(orderId: string): OrderRow {
     let o = getOrder(orderId)!;
+    // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
+    if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
     if (o.status !== "fulfillment_pending") return o;
     db.prepare("UPDATE orders SET fulfilment_attempts = fulfilment_attempts + 1, updated_at = ? WHERE id = ?").run(now(), o.id);
@@ -307,10 +340,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       id: o.id, title: o.title, productId: o.productId, productName: product?.name ?? o.productId, editionId: o.editionId, editionName: edition?.name ?? null,
       currency: o.currency, amount: o.unitAmount, taxAmount: o.tax ? includedTax(o.unitAmount, o.tax.rateBasisPoints) : null, taxRateBasisPoints: o.tax?.rateBasisPoints ?? null,
       taxLabel: o.tax?.label ?? null, taxJurisdiction: o.tax?.jurisdiction ?? null, licence: o.licence, availableUntil: o.availableUntil, window: offerWindow(o, now()),
+      summary: product?.summary ?? null, systemRequirements: o.systemRequirements, compatibility: o.compatibility,
       purchasable: ready && guestEligible(o) && offerOnSale(o, now()),
     };
   }
-  const guestEligible = (o: Offer) => o.customerTypes.includes("guest") && o.kind === "one-time" && !!o.tax && !!o.licence;
+  const guestEligible = (o: Offer) => o.customerTypes.includes("guest") && o.kind === "one-time" && !!o.tax && !!o.licence && taxConsistent(o) && (!legal || o.systemRequirements.length > 0 || legalMode === "test");
 
   // ------------------------------------------------------------ order creation
 
@@ -331,7 +365,23 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
     }
-    if (body.terms.version !== g.termsVersion) return json(res, 409, { error: { code: "terms_changed", message: "The terms have changed. Read and accept the current terms." }, termsVersion: g.termsVersion });
+    const lang: LegalLanguage = body.language ?? "en";
+    let legalDocs: SetDocument[] = [];
+    let termsVersion = g.termsVersion;
+    if (legal) {
+      const set = legalSetFor(offer, lang)!;
+      if (!set.ok) return errorJson(res, 503, "legal_documents_unavailable", "The purchase terms for this product are not available. Nothing was charged.");
+      if (!body.delivery) return errorJson(res, 400, "delivery_choice_required", "Choose when the licence should be delivered.");
+      if (body.delivery.mode === "after-withdrawal-period" && !deferredAvailable) {
+        return errorJson(res, 409, "deferred_delivery_unavailable", "Delivery after the withdrawal period is not available for this purchase yet. Nothing was charged.");
+      }
+      legalDocs = set.documents;
+      termsVersion = set.setId;
+    } else if (body.deliveryConsent !== true) {
+      return errorJson(res, 400, "invalid_order", "Check the email address, the price confirmation and the terms.");
+    }
+    if (body.terms.version !== termsVersion) return json(res, 409, { error: { code: "terms_changed", message: "The terms have changed. Read and accept the current terms." }, termsVersion });
+    const deferred = body.delivery?.mode === "after-withdrawal-period";
     const tax = offer.tax!;
     const hash = emailHash(body.email);
 
@@ -356,11 +406,19 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const reference = `HCG-${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "X").slice(0, 4)}-${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "Y").slice(0, 4)}`;
       db.prepare(
         `INSERT INTO orders (id, reference, customer_type, guest_customer_id, offer_id, product_id, edition_id, currency, amount, tax_amount, tax_rate_bp, tax_jurisdiction,
-           terms_version, delivery_consent_at, status, correlation_id, purchase_session_hash, created_at, expires_at, updated_at)
-         VALUES (?, ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?)`,
+           terms_version, delivery_consent_at, status, correlation_id, purchase_session_hash, created_at, expires_at, updated_at, delivery_mode, language, legal_set)
+         VALUES (?, ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(id, reference, customer.id, offer.id, offer.productId, offer.editionId, offer.currency, offer.unitAmount, includedTax(offer.unitAmount, tax.rateBasisPoints), tax.rateBasisPoints, tax.jurisdiction,
-        g.termsVersion, t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t);
+        termsVersion, deferred ? 0 : t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t, deferred ? "after-withdrawal-period" : "immediate", legal ? lang : null, legal ? termsVersion : null);
       db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause) VALUES (?, ?, NULL, 'created', 'guest_checkout')").run(id, t);
+      // Evidence: the exact texts this purchase was made under (append-only; never rewritten by later versions).
+      for (const d of legalDocs) {
+        db.prepare("INSERT INTO order_agreements (order_id, document_id, language, version, sha256, document_status, role, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, d.id, d.language, d.version, d.sha256, d.status, d.role, t);
+      }
+      if (legal) {
+        const given: (keyof typeof CONSENT_TEXTS)[] = deferred ? ["terms-acceptance", "deferred-delivery"] : ["terms-acceptance", "immediate-delivery", "withdrawal-acknowledgement"];
+        for (const cid of given) db.prepare("INSERT INTO order_consents (order_id, consent_id, text_version, language, text_sha256, at) VALUES (?, ?, ?, ?, ?, ?)").run(id, cid, CONSENT_TEXTS[cid].version, lang, consentHash(cid, lang), t);
+      }
       return { order: getOrder(id)!, customer, token };
     });
     const o = created.order;
@@ -369,7 +427,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       product: { store_product_id: o.product_id, store_edition_id: o.edition_id, offer_id: o.offer_id, payments_product_id: offer.payments?.productId ?? null, payments_price_id: offer.payments?.priceId ?? null },
       customer: { type: "guest", ref: created.customer.id, email: body.email }, currency: o.currency, amount: o.amount,
       tax: { amount: o.tax_amount, rate_basis_points: o.tax_rate_bp, inclusive: true, jurisdiction: o.tax_jurisdiction },
-      expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS, terms: { version: o.terms_version, delivery_consent: true },
+      expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS,
+      // delivery_mode is sent only for deferred orders, which HCG Payments receives only once the amendment is agreed.
+      terms: deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
     };
     const setCookie: Record<string, string> = created.token ? { "set-cookie": cookie(purchaseCookie, created.token, PURCHASE_SESSION_MS) } : {};
     let view: PaymentRequestView;
@@ -419,11 +479,69 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       downloads: downloads.map((a) => ({ artifactId: a.id, fileName: a.fileName, sha256: a.sha256 })),
       downloadsAvailable: downloads.length > 0,
       access: owner.via, claimed: !!c?.claimed_sub, recoveryAvailable: mailer.transport !== "none",
+      delivery: {
+        mode: o.delivery_mode, deliverAfter: o.deliver_after ? new Date(o.deliver_after).toISOString() : null,
+        withdrawalUntil: o.confirmed_at ? new Date(withdrawalDeadline(o)).toISOString() : null,
+        withdrawalRequested: o.withdrawal_requested_at ? new Date(o.withdrawal_requested_at).toISOString() : null,
+      },
+      seller: seller ? { lines: sellerLines(seller, langOf(o)) } : null,
+      documents: agreementsOf(o.id).map((a) => ({ id: a.document_id, language: a.language, version: a.version, sha256: a.sha256, status: a.document_status, role: a.role, href: `/legal/${a.document_id}/${a.language}/${a.version}` })),
+      confirmationAvailable: PAID.includes(o.status),
     };
+  }
+
+  async function viewConfirmation(req: IncomingMessage, res: ServerResponse, id: string) {
+    const o = getOrder(id);
+    const owner = o ? await ownerOf(req, o) : null;
+    if (!o || !owner || !PAID.includes(o.status)) return errorJson(res, 404, "order_not_found", "This purchase is not available in this browser.");
+    send(res, 200, confirmationText(o), {
+      "content-type": "text/plain; charset=utf-8", "cache-control": "no-store",
+      "content-disposition": `attachment; filename="HCG-Store-${o.reference}.txt"`,
+    });
+  }
+
+  /**
+   * A withdrawal notice from the order page (angrerettloven: an online withdrawal must be acknowledged on a durable
+   * medium). It is recorded and acknowledged; deferred delivery is held. The refund itself is made in HCG ERP through
+   * HCG Payments (refunds are never initiated by the Store), and its verified event then revokes the licence.
+   */
+  async function requestWithdrawal(req: IncomingMessage, res: ServerResponse, id: string) {
+    assertSameOrigin(req, cfg.publicOrigin);
+    const o = getOrder(id);
+    const owner = o ? await ownerOf(req, o) : null;
+    if (!o || !owner || !PAID.includes(o.status) || o.status === "refunded") return errorJson(res, 404, "order_not_found", "This purchase is not available in this browser.");
+    const body = await readJson<{ confirm?: unknown }>(req);
+    if (body.confirm !== true) return errorJson(res, 400, "confirmation_required", "Confirm that you want to withdraw from this purchase.");
+    const t = now();
+    const within = t <= withdrawalDeadline(o);
+    // The right lapses only when delivery began with consent and acknowledgement (immediate mode, delivered).
+    const lapsed = o.delivery_mode === "immediate" && !!entitlementOf(o.id);
+    const rightStatus = lapsed ? "lapsed_on_delivery_with_consent" : within ? "within_period" : "period_ended";
+    const first = transaction(db, () => {
+      const cur = getOrder(o.id)!;
+      if (cur.withdrawal_requested_at !== null) return false;
+      db.prepare("INSERT INTO withdrawal_requests (id, order_id, at, within_period, right_status, channel) VALUES (?, ?, ?, ?, ?, 'store-order-page')").run(`wdr_${randomToken(12)}`, o.id, t, within ? 1 : 0, rightStatus);
+      db.prepare("UPDATE orders SET withdrawal_requested_at = ?, updated_at = ? WHERE id = ?").run(t, t, o.id);
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'withdrawal_requested', ?)").run(o.id, t, cur.status, cur.status, JSON.stringify({ rightStatus }));
+      return true;
+    });
+    const cur = getOrder(o.id)!;
+    if (first) {
+      const nb = langOf(cur) === "nb";
+      notify(cur, "withdrawal-received", [
+        nb ? `Vi har mottatt meldingen din om å gå fra kjøpet (ordre ${cur.reference}) ${oslo(t, "nb")}.` : `We received your notice of withdrawal for order ${cur.reference} on ${oslo(t, "en")}.`,
+        rightStatus === "within_period"
+          ? (nb ? "Meldingen kom innen angrefristen. Du får pengene tilbake senest 14 dager etter at vi mottok den, til samme betalingsmåte." : "It was given within the withdrawal period. You will be refunded no later than 14 days after we received it, to the same payment method.")
+          : (nb ? "Vi vurderer meldingen og svarer deg. Rettighetene dine ved mangler gjelder uansett." : "We will review it and reply. Your rights if the product is faulty apply in any case."),
+        nb ? "Data du har laget i programmet blir ikke slettet." : "Data you created in the app is not deleted.",
+      ].join("\n"));
+    }
+    return json(res, 202, { orderId: cur.id, withdrawalRequested: new Date(cur.withdrawal_requested_at!).toISOString(), rightStatus, deliveryHeld: cur.delivery_mode === "after-withdrawal-period" && cur.status === "payment_confirmed" });
   }
 
   async function viewOrder(req: IncomingMessage, res: ServerResponse, id: string) {
     expireStale();
+    releaseDue();
     let o = getOrder(id);
     const owner = o ? await ownerOf(req, o) : null;
     // Unknown and not-yours look the same: an order reference is not proof of anything.
@@ -544,7 +662,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           }
           if (PAID.includes(o.status)) return outcome("already_confirmed");
           const late = o.status === "expired" || o.status === "cancelled" || now() > o.expires_at;
-          transition(o, "payment_confirmed", e.type, { event: e.event_id, late }, { verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0 });
+          const t = now();
+          const deliverAfter = o.delivery_mode === "after-withdrawal-period" ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
+          transition(o, "payment_confirmed", e.type, { event: e.event_id, late, deliverAfter }, { verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter });
           return outcome("confirmed");
         }
         case "payment.failed":
@@ -596,17 +716,140 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       }
     });
     // Fulfilment runs after the payment is recorded, in its own step: its failure never undoes the payment.
-    if (confirmedNow === "confirmed") fulfil(o0.id);
+    if (confirmedNow === "confirmed") {
+      const done = fulfil(o0.id);
+      // The durable purchase confirmation (angrerettloven: confirmation on a durable medium), in the buyer's language.
+      notify(done, "receipt", confirmationText(done));
+    }
     return confirmedNow;
   }
 
   function revokeEntitlement(o: OrderRow, reason: "refund" | "chargeback") {
     const t = now();
+    const hadLicence = !!entitlementOf(o.id);
     db.prepare("UPDATE store_entitlements SET status = 'revoked', reason = ?, updated_at = ? WHERE order_id = ? AND status != 'revoked'").run(reason, t, o.id);
     // The licence goes on the signed revocation list. An offline perpetual licence cannot be recalled immediately.
     db.prepare("UPDATE licences SET revoked_at = ?, revoked_reason = ? WHERE order_id = ? AND revoked_at IS NULL").run(t, reason, o.id);
     db.prepare("DELETE FROM guest_download_grants WHERE order_id = ?").run(o.id);
     revokeCentral(o, reason);
+    if (hadLicence) notify(o, "licence-revoked", revocationText(o, reason));
+    else notify(o, "refund-confirmed", langOf(o) === "nb"
+      ? `Kjøpet med ordre ${o.reference} er ${reason === "refund" ? "refundert" : "reversert"}. Ingen lisens var levert ennå, så ingenting blir levert.`
+      : `Order ${o.reference} has been ${reason === "refund" ? "refunded" : "reversed"}. No licence had been delivered yet, so nothing will be delivered.`);
+  }
+
+  // ------------------------------------------------------------ customer notices (durable confirmations)
+
+  const langOf = (o: OrderRow): LegalLanguage => (o.language === "nb" ? "nb" : "en");
+  const oslo = (ms: number, lang: LegalLanguage, withTime = true) =>
+    new Intl.DateTimeFormat(lang === "nb" ? "nb-NO" : "en-GB", { dateStyle: "long", ...(withTime ? { timeStyle: "short" } : {}), timeZone: "Europe/Oslo" }).format(new Date(ms));
+  const money = (minor: number, currency: string, lang: LegalLanguage) => new Intl.NumberFormat(lang === "nb" ? "nb-NO" : "en-GB", { style: "currency", currency }).format(minor / 100);
+
+  /** Sends a notice to the order's email address and records that it was sent (never the content). */
+  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed", body: string) {
+    const c = o.guest_customer_id ? getCustomer(o.guest_customer_id) : undefined;
+    const email = c ? unseal(cfg.secretKey, c.email_sealed, `guest-email:${c.id}`) : null;
+    const sent = email ? mailer.send(email, template, body) : false;
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'notice', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ template, sent }));
+  }
+
+  function agreementsOf(orderId: string) {
+    return db.prepare("SELECT document_id, language, version, sha256, document_status, role FROM order_agreements WHERE order_id = ? ORDER BY role, document_id").all(orderId) as { document_id: string; language: string; version: string; sha256: string; document_status: string; role: string }[];
+  }
+  function consentsOf(orderId: string) {
+    return db.prepare("SELECT consent_id, text_version, language, text_sha256, at FROM order_consents WHERE order_id = ? ORDER BY at, consent_id").all(orderId) as { consent_id: keyof typeof CONSENT_TEXTS; text_version: string; language: LegalLanguage; text_sha256: string; at: number }[];
+  }
+  const withdrawalDeadline = (o: OrderRow) => (o.confirmed_at ?? o.created_at) + WITHDRAWAL_PERIOD_DAYS * DAY_MS;
+
+  /** The purchase confirmation: seller, product, licence, price, delivery, withdrawal and the exact documents agreed to. */
+  function confirmationText(o: OrderRow): string {
+    const lang = langOf(o);
+    const nb = lang === "nb";
+    const product = findProduct(registry, o.product_id);
+    const edition = product ? findEdition(product, o.edition_id) : null;
+    const offer = offerOf(o);
+    const lines: string[] = [nb ? "Ordrebekreftelse – HCG Store" : "Order confirmation – HCG Store", ""];
+    if (cfg.mode === "test") lines.push(nb ? "TESTMODUS: ingen ekte betaling. Dokumentene er utkast og gjelder ikke." : "TEST MODE: no real payment. The documents are drafts and not in force.", "");
+    if (seller) lines.push(nb ? "Selger:" : "Seller:", ...sellerLines(seller, lang).map((l) => `  ${l}`), "");
+    lines.push(
+      `${nb ? "Ordrereferanse" : "Order reference"}: ${o.reference}`,
+      `${nb ? "Bestilt" : "Ordered"}: ${oslo(o.created_at, lang)}`,
+      `${nb ? "Betaling bekreftet" : "Payment confirmed"}: ${o.confirmed_at ? oslo(o.confirmed_at, lang) : "—"}`,
+      `${nb ? "Produkt" : "Product"}: ${product?.name ?? o.product_id}${edition ? ` – ${edition.name}` : ""} (${offer?.title ?? o.offer_id})`,
+    );
+    if (offer?.licence) {
+      const upd = offer.licence.updates === "all" ? (nb ? "alle oppdateringer" : "all updates") : (nb ? `oppdateringer innen hovedversjon ${offer.licence.major ?? "—"}` : `updates within major version ${offer.licence.major ?? "—"}`);
+      lines.push(`${nb ? "Lisens" : "Licence"}: ${nb ? "varig (livstids) lisens" : "perpetual (lifetime) licence"}, ${upd}. ${nb ? "Ingen skytjenester eller andre produkter er inkludert." : "No cloud services or other products are included."}`);
+    }
+    lines.push(`${nb ? "Totalpris" : "Total price"}: ${money(o.amount, o.currency, lang)}`);
+    if (seller) lines.push(vatLine(seller, o.tax_amount, (n) => money(n, o.currency, lang), lang));
+    lines.push("");
+    if (o.delivery_mode === "after-withdrawal-period") {
+      lines.push(
+        nb ? "Levering: etter angrefristen. Du har beholdt angreretten." : "Delivery: after the withdrawal period. You have kept your right of withdrawal.",
+        `${nb ? "Du kan gå fra avtalen til og med" : "You may withdraw until the end of"} ${oslo(withdrawalDeadline(o), lang, false)}.`,
+        `${nb ? "Lisensen leveres" : "The licence will be delivered on"} ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "—"}.`,
+      );
+    } else {
+      const c = consentsOf(o.id).find((x) => x.consent_id === "immediate-delivery");
+      lines.push(
+        nb ? "Levering: straks etter bekreftet betaling, etter ditt uttrykkelige ønske." : "Delivery: immediately after confirmed payment, at your express request.",
+        nb
+          ? `Du ga samtykke til straks levering og bekreftet at angreretten går tapt når leveringen begynner (${c ? oslo(c.at, lang) : "—"}). Angreretten gjelder derfor ikke etter at lisensen er levert.`
+          : `You consented to immediate delivery and acknowledged that the right of withdrawal is lost once delivery begins (${c ? oslo(c.at, lang) : "—"}). The right of withdrawal therefore no longer applies once the licence has been delivered.`,
+        nb ? "Retten til å klage på mangler etter digitalytelsesloven gjelder uansett." : "Your rights if the product is faulty (digitalytelsesloven) apply in any case.",
+      );
+    }
+    lines.push("", nb ? "Dokumenter som gjelder for kjøpet (nøyaktig versjon):" : "Documents that apply to this purchase (exact versions):");
+    for (const a of agreementsOf(o.id)) {
+      lines.push(`  - ${a.document_id} ${a.language} v${a.version}${a.document_status === "draft" ? (nb ? " (UTKAST)" : " (DRAFT)") : ""}${a.role === "informed" ? (nb ? " – til informasjon" : " – for information") : ""}`,
+        `    ${cfg.publicOrigin}/legal/${a.document_id}/${a.language}/${a.version}  SHA-256 ${a.sha256}`);
+    }
+    const consents = consentsOf(o.id);
+    if (consents.length) {
+      lines.push("", nb ? "Erklæringer du ga ved bestilling:" : "Statements you made when ordering:");
+      for (const c of consents) lines.push(`  - "${CONSENT_TEXTS[c.consent_id]?.[c.language] ?? c.consent_id}" (${c.consent_id} v${c.text_version}, ${oslo(c.at, lang)})`);
+    }
+    lines.push(
+      "",
+      nb ? "Gå fra avtalen, klage eller spørsmål: bruk angreskjemaet eller kontakt kundeservice, og oppgi ordrereferansen." : "To withdraw, complain or ask a question: use the withdrawal form or contact customer support, quoting the order reference.",
+      `${cfg.publicOrigin}/legal/withdrawal-form/${lang}`,
+      nb ? "Lisensen og kjøpet finner du igjen med «Finn kjøpene dine» og e-postadressen du kjøpte med." : "You can find the licence and this purchase again with “Recover purchases” and the email address you bought with.",
+      nb ? "Data du lager i programmet slettes aldri fordi en lisens trekkes tilbake." : "Data you create in the app is never deleted because a licence is withdrawn.",
+    );
+    return lines.join("\n");
+  }
+
+  function revocationText(o: OrderRow, reason: "refund" | "chargeback"): string {
+    const nb = langOf(o) === "nb";
+    const product = findProduct(registry, o.product_id)?.name ?? o.product_id;
+    return [
+      nb ? `Lisensen din for ${product} er trukket tilbake (ordre ${o.reference}).` : `Your licence for ${product} has been withdrawn (order ${o.reference}).`,
+      "",
+      reason === "refund"
+        ? (nb ? "Årsak: kjøpet er refundert i sin helhet." : "Reason: the purchase was refunded in full.")
+        : (nb ? "Årsak: betalingen ble reversert etter en innsigelse (chargeback)." : "Reason: the payment was reversed after a dispute (chargeback)."),
+      nb ? "Dataene du har laget i programmet blir ikke slettet, kryptert eller låst. Du kan fortsatt lese og eksportere dem." : "The data you created in the app is not deleted, encrypted or locked. You can still read and export it.",
+      nb ? "Mener du at dette er feil? Kontakt kundeservice og oppgi ordrereferansen, så retter vi det." : "If you believe this is a mistake, contact customer support quoting the order reference, and we will correct it.",
+      seller?.supportContact ? `${nb ? "Kundeservice" : "Customer support"}: ${seller.supportContact}` : "",
+    ].filter(Boolean).join("\n");
+  }
+
+  /** Delivers deferred orders whose withdrawal period has ended (called periodically and before order reads). */
+  function releaseDue(): number {
+    const due = db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
+    let n = 0;
+    for (const o of due) {
+      const done = fulfil(o.id);
+      if (done.status === "fulfilled") {
+        n++;
+        const nb = langOf(done) === "nb";
+        notify(done, "licence-delivered", nb
+          ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
+          : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
+      }
+    }
+    return n;
   }
 
   // ------------------------------------------------------------ recovery
@@ -768,12 +1011,35 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (p === "/api/v1/guest-checkout/offers" && m === "GET") {
       const product = url.searchParams.get("product");
       const offers = registry.offers.filter((o) => (!product || o.productId === product) && o.customerTypes.includes("guest") && (o.status === "approved-for-sale" || o.status === "announced") && offerWindow(o, now()) !== "ended");
-      json(res, 200, { available: ready, termsVersion: g.termsVersion, recoveryAvailable: ready && mailer.transport !== "none", offers: offers.map(guestOffer) });
+      const lang: LegalLanguage = url.searchParams.get("lang") === "nb" ? "nb" : "en";
+      const first = offers[0];
+      const set = legal && first ? legalSetFor(first, lang) : null;
+      json(res, 200, {
+        available: ready, termsVersion: set?.ok ? set.setId : g.termsVersion, recoveryAvailable: ready && mailer.transport !== "none", offers: offers.map(guestOffer),
+        legal: legal ? {
+          language: lang, mode: legalMode, setId: set?.ok ? set.setId : null, documents: set?.ok ? set.documents : [], missing: set && !set.ok ? set.missing : [],
+          consents: consentTexts(lang), deferredDeliveryAvailable: deferredAvailable, withdrawalPeriodDays: WITHDRAWAL_PERIOD_DAYS,
+          seller: seller ? { lines: sellerLines(seller, lang), vat: vatLine(seller, 0, () => "", lang), vatRegistered: seller.vatRegistered } : null,
+        } : null,
+      });
+      return true;
+    }
+    if (p === "/api/public/v1/legal/documents" && m === "GET") {
+      if (!legal) return errorJson(res, 404, "not_found", "Not found."), true;
+      json(res, 200, { mode: legalMode, documents: legal.index(legalMode) });
+      return true;
+    }
+    if ((match = /^\/api\/public\/v1\/legal\/documents\/([a-z0-9-]{2,80})\/(en|nb)(?:\/(\d+\.\d+\.\d+))?$/.exec(p)) && m === "GET") {
+      const doc = legal?.text(match[1]!, match[2] as LegalLanguage, match[3] ?? null, legalMode);
+      if (!doc) return errorJson(res, 404, "not_found", "This document version is not available."), true;
+      json(res, 200, { id: match[1], language: match[2], ...doc });
       return true;
     }
     if (p === "/api/v1/orders" && m === "POST") return void (await createOrder(req, res)), true;
     if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})$/.exec(p)) && m === "GET") return void (await viewOrder(req, res, match[1]!)), true;
     if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/downloads$/.exec(p)) && m === "POST") return void (await createDownloadGrant(req, res, match[1]!)), true;
+    if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/confirmation$/.exec(p)) && m === "GET") return void (await viewConfirmation(req, res, match[1]!)), true;
+    if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/withdrawal$/.exec(p)) && m === "POST") return void (await requestWithdrawal(req, res, match[1]!)), true;
     if (p.startsWith("/api/v1/orders/")) return errorJson(res, 404, "order_not_found", "Not found."), true;
     if ((match = /^\/api\/v1\/guest-downloads\/([^/]+)$/.exec(p)) && (m === "GET" || m === "HEAD")) return void (await redeemDownload(req, res, match[1]!)), true;
     if (p === "/api/s2s/v1/payments/events" && m === "POST") {
@@ -804,8 +1070,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, receiveEvent, expireStale,
-    health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null }),
+    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
+    health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */
     emailOf: (customerId: string) => {
       const c = getCustomer(customerId);

@@ -34,8 +34,10 @@ const reg = mkdtempSync(join(tmpdir(), "hcg-store-e2e-registry-"));
 const GUEST_OFFER = {
   id: "fixture-quasar-unleashed-guest-test", productId: "fixture-quasar-shell", centralProductId: "fixture.quasar.shell", editionId: "unleashed",
   title: "Fixture Quasar Shell Unleashed, guest (TEST)", kind: "one-time", interval: null, currency: "NOK", unitAmount: 69900, grants: [{ edition: "unleashed" }],
-  status: "approved-for-sale", customerTypes: ["guest"], tax: { jurisdiction: "NO", rateBasisPoints: 2500, inclusive: true, label: "MVA" },
+  status: "approved-for-sale", customerTypes: ["guest"], tax: { jurisdiction: "NO", rateBasisPoints: 0, inclusive: true, label: "No VAT" },
   licence: { type: "perpetual", updates: "all", major: null }, testOnly: true,
+  systemRequirements: ["macOS 14 Sonoma or later (TEST)", "Apple silicon or Intel Mac (TEST)"],
+  compatibility: ["TEST: not available for iPhone or iPad."],
 };
 writeFileSync(join(reg, "offers.json"), JSON.stringify({ offers: [...TEST_OFFERS.offers, GUEST_OFFER] }));
 writeFileSync(join(reg, "artifacts.json"), JSON.stringify(testArtifacts()));
@@ -60,6 +62,8 @@ const cfg = parseStoreConfig({
   HCG_STORE_ARTIFACTS_FILE: join(reg, "artifacts.json"),
   HCG_STORE_GUEST_COMMERCE: "test",
   HCG_STORE_GUEST_PAYMENTS: "simulated",
+  // The real draft workspace (legal/): test mode shows drafts, labelled as drafts.
+  HCG_STORE_LEGAL_DIR: join(ROOT, "legal"),
 });
 const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: true });
 const db = openDatabase(":memory:");

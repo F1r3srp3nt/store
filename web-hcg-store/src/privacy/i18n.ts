@@ -28,7 +28,7 @@ const en = {
   contactMeanwhile: "Questions about personal data meanwhile:",
   hubCards: {
     products: ["Product privacy", "What each app does with personal data, declared per release and reviewed by a person before it is approved."],
-    cookies: ["Cookies and storage", "The one cookie HCG Store sets and what it keeps in your browser."],
+    cookies: ["Cookies and storage", "The cookies HCG Store sets and what it keeps in your browser."],
     rights: ["Your privacy rights", "Access, correction, deletion, restriction, objection, portability and withdrawing consent."],
     changelog: ["Changes", "Published versions of privacy notices and approved product declarations."],
     terms: ["Terms", "The status of HCG Store's terms of use."],
@@ -133,7 +133,7 @@ const nb: Dict = {
   contactMeanwhile: "Spørsmål om personopplysninger i mellomtiden:",
   hubCards: {
     products: ["Personvern per produkt", "Hva hver app gjør med personopplysninger, erklært per versjon og gjennomgått av et menneske før godkjenning."],
-    cookies: ["Informasjonskapsler og lagring", "Den ene informasjonskapselen HCG Store setter, og hva som lagres i nettleseren din."],
+    cookies: ["Informasjonskapsler og lagring", "Informasjonskapslene HCG Store setter, og hva som lagres i nettleseren din."],
     rights: ["Dine personvernrettigheter", "Innsyn, retting, sletting, begrensning, protest, dataportabilitet og tilbaketrekking av samtykke."],
     changelog: ["Endringer", "Publiserte versjoner av personvernerklæringer og godkjente produkterklæringer."],
     terms: ["Vilkår", "Status for HCG Stores bruksvilkår."],

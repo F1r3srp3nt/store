@@ -106,3 +106,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* STORE-LEGAL-001: checkout disclosures and legal documents. */
+.purchase__seller p { margin: 0; }
+.purchase__documents ul,
+.purchase__summary ul { margin: 0; padding-left: 1.2em; }
+.purchase__delivery { display: grid; gap: 0.5rem; }
+.purchase__subchecks { display: grid; gap: 0.5rem; padding-left: 1.75rem; }
+.purchase code { overflow-wrap: anywhere; }
+.legal-doc { max-width: 52rem; }
+.legal-doc__draft { border: 2px solid var(--color-warning, #b45309); padding: 0.75rem 1rem; border-radius: 0.5rem; font-weight: 600; }
+.legal-doc__body { overflow-wrap: anywhere; line-height: 1.6; }
+.legal-doc__table { white-space: pre-wrap; font-size: 0.85em; overflow-x: auto; }
+.legal-doc code { overflow-wrap: anywhere; }

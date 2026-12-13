@@ -42,7 +42,11 @@ export interface PaymentRequestInput {
   tax: { amount: number; rate_basis_points: number; inclusive: true; jurisdiction: string };
   expires_at: string;
   return_destinations: typeof RETURN_DESTINATIONS;
-  terms: { version: string; delivery_consent: true };
+  /**
+   * delivery_consent=false (deferred delivery after the withdrawal period) is a PROPOSED amendment
+   * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
+   */
+  terms: { version: string; delivery_consent: boolean; delivery_mode?: "immediate" | "after-withdrawal-period" };
 }
 
 export const PaymentRequestViewSchema = z.object({

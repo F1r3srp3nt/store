@@ -23,7 +23,8 @@
  *   GET  /api/v1/account/receipts/:purchaseId  a purchase receipt (the account's own)
  *   /api/v1/commerce/*, /api/v1/repo/packages  commerce administration and the HCG Repo package contract (commerce-admin.ts)
  *   /api/s2s/v1/repo/*                         HCG Repo server-to-server contract (repo-s2s.ts; HMAC; off by default)
- *   /api/v1/orders*, /api/v1/recovery/*, /api/v1/claims*, /api/s2s/v1/payments/events, /api/public/v1/licences/*
+ *   /api/v1/orders*, /api/v1/recovery/*, /api/v1/claims*, /api/s2s/v1/payments/events, /api/public/v1/licences/*,
+ *   /api/public/v1/legal/documents* (guest-commerce.ts, legal.ts)
  *                                              guest commerce (guest-commerce.ts; test mode only, off by default)
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
@@ -55,6 +56,7 @@ import type { CheckoutSession } from "./payments";
 import { HcgPaymentsClient, HcgPaymentsError, returnStatus } from "./hcg-payments";
 import { createRepoS2s } from "./repo-s2s";
 import { createGuestCommerce, type GuestCommerce, type GuestCommerceDeps } from "./guest-commerce";
+import { loadLegalLibrary, type LegalLibrary } from "./legal";
 
 /** HCG's account portal, where an account's HCG licences are managed (main-site handoff, /features links.account). */
 const HCG_ACCOUNT_URL = "https://beta.hakmicapitalgroup.com/client-portal";
@@ -78,6 +80,8 @@ export interface AppDeps {
   deliverTestWebhook?: (rawBody: string, signature: string) => Promise<void>;
   /** TEST ONLY: guest-commerce fault injection (guest-commerce.ts). */
   guestHooks?: GuestCommerceDeps["hooks"];
+  /** Pinned legal documents; default: loaded from HCG_STORE_LEGAL_DIR when set. */
+  legal?: LegalLibrary | null;
 }
 
 export interface StoreApp {
@@ -833,7 +837,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   // Privacy Centre governance: declarations and their human review, the release privacy gate, privacy requests.
   const privacy = createPrivacyGovernance({ cfg, db, registry, now, kit: publishing.admin });
   // Guest commerce (test mode only): orders, HCG Payments events, fulfilment, licences, recovery and claiming.
-  const guest = createGuestCommerce({ cfg, db, registry, now, authority, outbox: deps.outbox ?? null, freshSession, streamArtifact, paymentsFetch: deps.paymentsFetch, hooks: deps.guestHooks });
+  const legal = deps.legal !== undefined ? deps.legal : cfg.guestCommerce.legalDir ? loadLegalLibrary(cfg.guestCommerce.legalDir) : null;
+  for (const p of legal?.problems ?? []) console.error(`Legal documents: ${p}`);
+  const guest = createGuestCommerce({ cfg, db, registry, now, authority, outbox: deps.outbox ?? null, freshSession, streamArtifact, paymentsFetch: deps.paymentsFetch, hooks: deps.guestHooks, legal });
   const sileoCtx: SileoCtx = {
     cfg, db, registry, sessions, accessDeps, ledger, commerce, admin: publishing.admin, now, paymentsReady, startLogin, streamArtifact, simulateTestPayment, hasConnect: !!connect,
     payments, paymentsCheckout,
@@ -850,7 +856,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
     if ((p.startsWith("/api/v1/privacy/") || p.startsWith("/api/public/v1/privacy/declarations") || p === "/api/public/v1/privacy/requests/config" || /^\/api\/v1\/publishing\/releases\/rel-[a-f0-9]{16}\/privacy(?:-manifest)?$/.test(p)) && (await privacy.route(req, res, url))) return;
 
-    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/")) && (await guest.route(req, res, url))) return;
+    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/") || p === "/api/public/v1/legal/documents" || p.startsWith("/api/public/v1/legal/documents/")) && (await guest.route(req, res, url))) return;
 
     if (p === "/api/v1/health" && m === "GET") {
       return json(res, 200, {

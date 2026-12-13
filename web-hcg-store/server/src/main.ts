@@ -27,6 +27,8 @@ function start() {
   const outbox = new CentralGrantOutbox(db, now, cfg.grants);
   if (outbox.enabled) setInterval(() => void outbox.deliver().catch(() => undefined), 30_000).unref();
   const app = createStoreApp({ cfg, db, registry, connect, authority, now, outbox });
+  // Deferred deliveries (bought without consent to immediate delivery) are released when the withdrawal period ends.
+  if (app.guest.ready) setInterval(() => { try { app.guest.releaseDue(); } catch (e) { console.error(`Deferred delivery: ${(e as Error).message}`); } }, 15 * 60_000).unref();
   if (cfg.backup && cfg.dataDir !== ":memory:") {
     const backup = cfg.backup;
     const run = () => {

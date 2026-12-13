@@ -72,6 +72,14 @@ export const OfferSchema = z.strictObject({
   tax: z.strictObject({ jurisdiction: z.string().regex(/^[A-Z]{2}$/), rateBasisPoints: z.number().int().min(0).max(10000), inclusive: z.literal(true), label: z.string().min(1).max(40) }).nullable().default(null),
   /** The licence a guest purchase issues (hcg.license/1). Perpetual standalone licences only until subscriptions are approved. */
   licence: z.strictObject({ type: z.enum(["perpetual"]), updates: z.enum(["all", "same-major"]), major: z.number().int().min(0).nullable().default(null) }).nullable().default(null),
+  /**
+   * Shown at checkout before the customer pays (STORE-LEGAL-001): the system requirements and compatibility limits as
+   * declared by HCG for this product (never inferred), and any extra legal documents this offer needs accepted
+   * (e.g. "early-access-terms"). A guest offer approved for sale needs its system requirements.
+   */
+  systemRequirements: z.array(z.string().min(1).max(200)).max(12).default([]),
+  compatibility: z.array(z.string().min(1).max(300)).max(12).default([]),
+  legalDocuments: z.array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)).max(8).default([]),
   /** Test-mode offers are ignored outside test mode. */
   testOnly: z.boolean(),
 });
@@ -213,7 +221,7 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
 
   const seenOffers = new Set<string>();
   // Offers built in code (tests, tools) get the schema's defaults for fields added later.
-  const liveOffers = offers.map((o) => ({ ...o, customerTypes: o.customerTypes ?? ["connected"], tax: o.tax ?? null, licence: o.licence ?? null })).filter((o) => usable(o, "Offer"));
+  const liveOffers = offers.map((o) => ({ ...o, customerTypes: o.customerTypes ?? ["connected"], tax: o.tax ?? null, licence: o.licence ?? null, systemRequirements: o.systemRequirements ?? [], compatibility: o.compatibility ?? [], legalDocuments: o.legalDocuments ?? [] })).filter((o) => usable(o, "Offer"));
   for (const o of liveOffers) {
     if (seenOffers.has(o.id)) problems.push(`Duplicate offer id "${o.id}".`);
     seenOffers.add(o.id);
@@ -246,6 +254,7 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
     if (o.customerTypes.includes("guest")) {
       if (o.kind !== "one-time") problems.push(`Offer "${o.id}": guest purchase is for one-time perpetual licences only (subscriptions are not approved).`);
       if (o.status === "approved-for-sale" && (!o.tax || !o.licence)) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its tax and licence described.`);
+      if (o.status === "approved-for-sale" && o.systemRequirements.length === 0) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its system requirements (shown before payment).`);
     }
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
     if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {

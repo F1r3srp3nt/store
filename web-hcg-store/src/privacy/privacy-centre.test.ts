@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { STORAGE_KEYS } from "../theme/theme";
-import { BROWSER_STORAGE_KEYS, SESSION_COOKIE, STORAGE_ITEMS } from "./cookies";
+import { BROWSER_STORAGE_KEYS, GUEST_COOKIES, SESSION_COOKIE, STORAGE_ITEMS } from "./cookies";
 import { declarationsFor } from "./declarations";
 import { TEXT, withLang } from "./i18n";
 
@@ -13,7 +13,9 @@ describe("Privacy Centre data", () => {
     expect(readFileSync(resolve(root, "server/src/sessions.ts"), "utf8")).toContain(`"${SESSION_COOKIE}"`);
     for (const k of Object.values(STORAGE_KEYS)) expect(BROWSER_STORAGE_KEYS).toContain(k);
     expect(readFileSync(resolve(root, "src/admin/uploader.ts"), "utf8")).toContain('const JOURNAL = "hcg-store.uploads"');
-    expect(STORAGE_ITEMS.map((i) => i.name)).toEqual([SESSION_COOKIE, ...BROWSER_STORAGE_KEYS]);
+    const guest = readFileSync(resolve(root, "server/src/guest-commerce.ts"), "utf8");
+    for (const c of GUEST_COOKIES) expect(guest).toContain(`"${c}"`);
+    expect(STORAGE_ITEMS.map((i) => i.name)).toEqual([SESSION_COOKIE, ...GUEST_COOKIES, ...BROWSER_STORAGE_KEYS]);
   });
 
   it("English and Norwegian have the same keys", () => {

@@ -114,6 +114,8 @@ export interface HarnessOptions {
   shippedCatalogue?: boolean;
   /** Guest-commerce fault injection (guest-commerce.ts). */
   guestHooks?: { beforeFulfil?: (orderId: string) => void };
+  /** Pinned legal documents for guest checkout (server/src/legal.ts). */
+  legal?: import("../src/legal").LegalLibrary | null;
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -175,7 +177,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
         ? new HcgEcosystemAuthority(cfg.ecosystem!.baseUrl, opts.ecosystemFetch)
         : new NoAuthority();
   const outbox = new CentralGrantOutbox(db, clock.now, cfg.grants, opts.grantFetch);
-  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch, repoFetch: opts.repoFetch, guestHooks: opts.guestHooks });
+  const app = createStoreApp({ cfg, db, registry, connect, authority, now: clock.now, outbox, ecosystemFetch: opts.ecosystemFetch, paymentsFetch: opts.paymentsFetch, repoFetch: opts.repoFetch, guestHooks: opts.guestHooks, legal: opts.legal });
   server.on("request", (req, res) => void app.handle(req, res));
 
   const anonymous = () => new Client(origin);

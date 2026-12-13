@@ -1,12 +1,14 @@
 /**
  * Everything HCG Store keeps in a visitor's browser. Tests check this list against the code that sets each item
- * (server/src/sessions.ts, src/theme/theme.ts, src/admin/uploader.ts), so it cannot drift silently.
+ * (server/src/sessions.ts, server/src/guest-commerce.ts, src/theme/theme.ts, src/admin/uploader.ts), so it cannot drift silently.
  */
 import type { Lang } from "./i18n";
 
 export interface StorageItem { name: string; type: "cookie" | "localStorage"; when: Record<Lang, string>; purpose: Record<Lang, string>; kept: Record<Lang, string> }
 
 export const SESSION_COOKIE = "__Host-hcg_store_session";
+/** Guest purchases (docs/GUEST-COMMERCE.md): set only when buying without an account is switched on. */
+export const GUEST_COOKIES = ["__Host-hcg_purchase", "__Host-hcg_recovery"] as const;
 export const BROWSER_STORAGE_KEYS = ["hcg-store.theme", "hcg-store.effects", "hcg-store.uploads"] as const;
 
 export const STORAGE_ITEMS: StorageItem[] = [
@@ -19,6 +21,26 @@ export const STORAGE_ITEMS: StorageItem[] = [
       nb: "Holder deg innlogget. En tilfeldig verdi uten personopplysninger; HttpOnly, Secure, SameSite=Lax. Strengt nødvendig.",
     },
     kept: { en: "Up to 30 days, or 7 days without activity; removed when you sign out", nb: "Inntil 30 dager, eller 7 dager uten aktivitet; fjernes når du logger ut" },
+  },
+  {
+    name: "__Host-hcg_purchase",
+    type: "cookie",
+    when: { en: "Only when you buy without an HCG account (not available yet)", nb: "Bare når du kjøper uten HCG-konto (ikke tilgjengelig ennå)" },
+    purpose: {
+      en: "Lets this browser show the purchase you just made: your licence, downloads and confirmation. A random value; HttpOnly, Secure, SameSite=Lax. Strictly necessary.",
+      nb: "Lar denne nettleseren vise kjøpet du nettopp gjorde: lisens, nedlastinger og bekreftelse. En tilfeldig verdi; HttpOnly, Secure, SameSite=Lax. Strengt nødvendig.",
+    },
+    kept: { en: "14 days", nb: "14 dager" },
+  },
+  {
+    name: "__Host-hcg_recovery",
+    type: "cookie",
+    when: { en: "Only after you verify your email address to recover a purchase (not available yet)", nb: "Bare etter at du har bekreftet e-postadressen din for å finne igjen et kjøp (ikke tilgjengelig ennå)" },
+    purpose: {
+      en: "Shows your purchases after you proved you own the email address. A random value; HttpOnly, Secure, SameSite=Lax. Strictly necessary.",
+      nb: "Viser kjøpene dine etter at du har bekreftet at du eier e-postadressen. En tilfeldig verdi; HttpOnly, Secure, SameSite=Lax. Strengt nødvendig.",
+    },
+    kept: { en: "30 minutes, or until you end recovery", nb: "30 minutter, eller til du avslutter" },
   },
   {
     name: "hcg-store.theme",

@@ -20,7 +20,7 @@ const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: 
 // 1 January 2027 00:00 Europe/Oslo (the Founding Player boundary).
 const BOUNDARY = "2027-01-01T00:00:00+01:00";
 const BOUNDARY_MS = Date.parse(BOUNDARY);
-const base = { productId: "fixture-quasar-shell", centralProductId: "fixture.quasar.shell", kind: "one-time", interval: null, currency: "NOK", testOnly: true, status: "approved-for-sale" } as const;
+const base = { productId: "fixture-quasar-shell", centralProductId: "fixture.quasar.shell", kind: "one-time", interval: null, currency: "NOK", testOnly: true, status: "approved-for-sale", systemRequirements: ["macOS 14 or later (TEST)"] } as const;
 const tax = { jurisdiction: "NO", rateBasisPoints: 2500, inclusive: true, label: "MVA" };
 const licence = { type: "perpetual", updates: "all", major: null };
 const FOUNDING = { ...base, id: "fixture-guest-founding-test", editionId: "unleashed", title: "Founding (TEST)", unitAmount: 69900, grants: [{ edition: "unleashed" }], availableUntil: BOUNDARY, customerTypes: ["guest", "connected"], tax, licence };
@@ -335,7 +335,7 @@ describe("HCG Payments events (hcg.store-payments/1)", () => {
     expect((await body(await c.get(`/api/v1/orders/${orderId}`))).status).toBe("fulfilled");
     expect(count(h, "licences", orderId)).toBe(1);
     expect((h.db.prepare("SELECT COUNT(*) AS n FROM simulated_payment_requests").get() as { n: number }).n).toBe(1);
-    const history = (h.db.prepare("SELECT to_status, cause FROM order_events WHERE order_id = ? ORDER BY id").all(orderId) as Json[]).map((e) => `${e.to_status}:${e.cause}`);
+    const history = (h.db.prepare("SELECT to_status, cause FROM order_events WHERE order_id = ? AND cause != 'notice' ORDER BY id").all(orderId) as Json[]).map((e) => `${e.to_status}:${e.cause}`);
     expect(history).toEqual(["created:guest_checkout", "awaiting_payment:payment_request_created", "payment_confirmed:payment.confirmed", "fulfillment_pending:payment_confirmed", "fulfillment_pending:fulfilment_failed", "fulfilled:fulfilment_succeeded"]);
     // Order history is append-only.
     expect(() => h!.db.prepare("UPDATE order_events SET cause = 'x'").run()).toThrow();
@@ -395,10 +395,11 @@ describe("guest purchase recovery", () => {
     expect(Object.keys(u).sort()).toEqual(Object.keys(k).sort());
     expect(u.message).toBe(k.message);
     expect(capturedMail(h.cfg, h.db, "nobody@example.test")).toEqual([]);
-    const mail = capturedMail(h.cfg, h.db, "known@example.test");
-    expect(mail).toHaveLength(1);
+    const all = capturedMail(h.cfg, h.db, "known@example.test");
+    expect(all.map((m) => m.template).sort()).toEqual(["receipt", "recovery-code"]);
+    const mail = all.filter((m) => m.template === "recovery-code");
     // Receipts and recovery mail carry no download link or lasting credential.
-    expect(mail[0]!.body).not.toContain("/api/v1/guest-downloads/");
+    for (const m of all) expect(m.body).not.toContain("/api/v1/guest-downloads/");
     // The unknown address's challenge can never succeed.
     expect((await c.post("/api/v1/recovery/verify", { challengeId: u.challengeId, code: "00000000" })).status).toBe(400);
     const code = codeIn(mail[0]!.body);

@@ -169,3 +169,42 @@ technology entitlement is granted automatically: an offer grants exactly what it
 - Code: revert this branch's commits; migration 18 only adds tables, so an older Store ignores them (no destructive
   down-migration is needed, and existing purchase records are kept).
 - A wrongly issued licence: refund or revoke the order; it appears in the signed revocation list.
+
+## Legal evidence, delivery choice and customer notices (STORE-LEGAL-001)
+
+These are drafts for founder and counsel review; see `legal/README.md` and `legal/READINESS.md`. Nothing here publishes a legal text or opens a sale.
+
+- **Pinned documents.** With `HCG_STORE_LEGAL_DIR` set, checkout loads `legal/registry.json` and checks every
+  text's SHA-256. It then shows the buyer's language set: Terms of Service, Digital Content Purchase Terms, EULA, and
+  Refund/Withdrawal/Cancellation Policy are *accepted*; the privacy policy, cookie policy, withdrawal form and complaints
+  information are *for information*. Test mode uses drafts, labelled as drafts. **Live mode uses only texts that are
+  `active` and have a founder approval record and no placeholders.** Otherwise guest checkout stays closed, as it
+  also does without a customer-support contact for the seller. `terms.version` is the set id (`legalset-…`), and a stale set gets `409 terms_changed`.
+- **Seller and VAT.** The verified seller (`legal/seller.json`: HAKMI CAPITAL GROUP, ENK, 936 378 625, Jerpefaret 4B,
+  0788 Oslo, not VAT registered) is shown before payment and on every confirmation. A seller that is not VAT registered
+  can sell only offers with a 0 % tax block, and the page says that no VAT is charged.
+- **Checkout disclosures.** Shown before payment: the product summary, system requirements and compatibility limits (`systemRequirements`
+  and `compatibility` on the offer; required for a guest offer approved for sale), the licence scope, the total price,
+  the delivery timing and the offer end in Oslo time.
+- **Delivery choice, never preselected.**
+  - *Deliver immediately* needs two unticked statements: the express request, and the acknowledgement that the right of withdrawal is lost.
+  - *Keep my right of withdrawal* delivers the licence the day after the 14-day period ends. The server releases it (`releaseDue`, every 15 minutes and before an order is read), never earlier, and never while a withdrawal is pending.
+  - Toward HCG Payments the deferred mode needs contract amendment A1 (`docs/contracts/hcg-store-payments-v1.md`).
+- **Evidence.** These tables are append-only (triggers):
+  - `order_agreements`: document, language, version, SHA-256, state and role per order;
+  - `order_consents`: consent id, text version, language, SHA-256 of the exact text;
+  - `withdrawal_requests`.
+  A later document version never rewrites what an earlier order agreed to. Superseded texts stay retrievable under `legal/archive/` and at `/legal/<id>/<lang>/<version>`.
+- **Durable confirmation.** When payment is confirmed, the Store emails a confirmation in the buyer's language. The same text is at `GET /api/v1/orders/:id/confirmation` (owner only, a .txt download). It contains:
+  - the seller, order reference, product, licence scope, total and VAT line;
+  - the delivery mode, and either the consent statements given with their times or the withdrawal deadline and delivery date;
+  - every document with its version, link and SHA-256;
+  - how to withdraw and complain.
+  It never contains the licence or a download link.
+- **Withdrawal online.** `POST /api/v1/orders/:id/withdrawal` (owner: the purchase cookie, email recovery, or a claimed account) records the notice. The customer gets an email acknowledgement and deferred delivery is held. The answer says whether the notice is within the period, after it, or after a consented delivery. The refund itself is made in HCG ERP through HCG Payments, never by the Store.
+- **Notices.** Each notice is emailed, and its sending (not its content) is recorded in `order_events`:
+  - `licence-revoked` on a full refund or a lost dispute, with the reason, a statement that app data is not deleted, encrypted or locked, and how to ask for a correction;
+  - `refund-confirmed`, when nothing had been delivered;
+  - `licence-delivered`, for deferred orders;
+  - `withdrawal-received`.
+- **Blocker: email.** The mailer has only `none` and `test-capture`. A confirmation on a durable medium is a legal condition before the right of withdrawal can lapse. So **an approved transactional mail service is a launch blocker**, not just a recovery feature.

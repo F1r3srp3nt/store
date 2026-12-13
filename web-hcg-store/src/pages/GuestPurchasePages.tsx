@@ -8,8 +8,63 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { signInUrl, StoreServerUnavailable } from "../account/api";
-import { GuestApiError, guestApi, money, type GuestOffer, type GuestOffersDoc, type OrderView } from "../account/guest-api";
+import { GuestApiError, guestApi, money, type DeliveryChoice, type GuestOffer, type GuestOffersDoc, type OrderView } from "../account/guest-api";
 import { PageMeta } from "../components/PageMeta";
+import { useLang, type Lang } from "../privacy/i18n";
+
+/** Checkout and order-page text (STORE-LEGAL-001). The legal statements themselves come from the server, versioned. */
+const CT = {
+  en: {
+    seller: "Seller", product: "Product", requirements: "System requirements", compatibility: "Compatibility", licence: "Licence",
+    licencePerpetual: (upd: string) => `Lifetime (perpetual) licence for personal use. ${upd} Verified on your device without an internet connection. No cloud services, HCG Connect features or other products are included.`,
+    updatesAll: "Includes all updates to this product.", updatesMajor: (m: number | null) => `Includes updates within major version ${m ?? "—"}.`,
+    total: "Total price", offerEnds: "Offer ends", oslo: "Oslo time", delivery: "Delivery",
+    deliveryImmediate: "Immediately after the payment is confirmed (usually within a minute).",
+    deliveryDeferred: (days: number) => `After the ${days}-day withdrawal period has ended.`,
+    documents: "Documents for this purchase", draft: "DRAFT — not in force (test mode)", forInfo: "for information",
+    privacyNote: "How we process your personal data is described in the privacy policy. Reading it is not consent; no consent to processing is asked for here.",
+    deliveryChoice: "When should the licence be delivered?", choose: "Choose one",
+    immediateLabel: "Deliver immediately", deferredLabel: "Keep my right of withdrawal",
+    deferredUnavailable: "Delivery after the withdrawal period is not available for this purchase yet.",
+    payButton: (p: string) => `Order with obligation to pay — ${p}`, starting: "Starting payment…",
+    payFine: "You pay on the next page (HCG Payments, card payment by Stripe). HCG Store never sees your card details. The order is binding once the payment is completed.",
+    missing: "The purchase terms for this product are not available, so it cannot be bought yet. Nothing can be charged.",
+    confirmation: "Purchase confirmation", downloadConfirmation: "Download the confirmation (.txt)",
+    confirmationNote: "The same confirmation was sent to your email address. It lists the exact versions of the documents you agreed to.",
+    withdrawTitle: "Withdraw from the purchase", withdrawButton: "Send notice of withdrawal",
+    withdrawImmediate: "You asked for immediate delivery and acknowledged that the right of withdrawal ends when delivery begins. You can still send a notice; we will review it. Your rights if the product is faulty always apply.",
+    withdrawDeferred: (until: string) => `You kept your right of withdrawal. You can withdraw until the end of ${until} without giving a reason.`,
+    withdrawSent: (at: string) => `Notice of withdrawal received ${at}. A confirmation was sent by email. Refunds are made to the same payment method.`,
+    deferredStatus: (at: string) => `Your payment is confirmed. As you chose, the licence is delivered after the withdrawal period, on ${at}. We will email you when it is ready.`,
+    withdrawalForm: "Withdrawal form",
+  },
+  nb: {
+    seller: "Selger", product: "Produkt", requirements: "Systemkrav", compatibility: "Kompatibilitet", licence: "Lisens",
+    licencePerpetual: (upd: string) => `Varig (livstids) lisens til personlig bruk. ${upd} Kontrolleres på enheten din uten internettforbindelse. Skytjenester, HCG Connect-funksjoner og andre produkter er ikke inkludert.`,
+    updatesAll: "Omfatter alle oppdateringer av dette produktet.", updatesMajor: (m: number | null) => `Omfatter oppdateringer innen hovedversjon ${m ?? "—"}.`,
+    total: "Totalpris", offerEnds: "Tilbudet slutter", oslo: "norsk tid", delivery: "Levering",
+    deliveryImmediate: "Straks betalingen er bekreftet (vanligvis innen ett minutt).",
+    deliveryDeferred: (days: number) => `Etter at angrefristen på ${days} dager er ute.`,
+    documents: "Dokumenter for kjøpet", draft: "UTKAST – gjelder ikke (testmodus)", forInfo: "til informasjon",
+    privacyNote: "Hvordan vi behandler personopplysningene dine, står i personvernerklæringen. Å lese den er ikke et samtykke, og vi ber ikke om samtykke til behandling her.",
+    deliveryChoice: "Når skal lisensen leveres?", choose: "Velg ett alternativ",
+    immediateLabel: "Lever straks", deferredLabel: "Behold angreretten",
+    deferredUnavailable: "Levering etter angrefristen er ikke tilgjengelig for dette kjøpet ennå.",
+    payButton: (p: string) => `Bestill med betalingsforpliktelse – ${p}`, starting: "Starter betaling …",
+    payFine: "Du betaler på neste side (HCG Payments, kortbetaling via Stripe). HCG Store ser aldri kortopplysningene dine. Bestillingen er bindende når betalingen er gjennomført.",
+    missing: "Kjøpsvilkårene for dette produktet er ikke tilgjengelige, så det kan ikke kjøpes ennå. Ingenting kan belastes.",
+    confirmation: "Ordrebekreftelse", downloadConfirmation: "Last ned bekreftelsen (.txt)",
+    confirmationNote: "Den samme bekreftelsen er sendt til e-postadressen din. Den viser nøyaktig hvilke dokumentversjoner du godtok.",
+    withdrawTitle: "Gå fra kjøpet", withdrawButton: "Send melding om bruk av angrerett",
+    withdrawImmediate: "Du ba om straks levering og bekreftet at angreretten går tapt når leveringen begynner. Du kan likevel sende en melding, så vurderer vi den. Rettighetene dine ved mangler gjelder alltid.",
+    withdrawDeferred: (until: string) => `Du har beholdt angreretten. Du kan gå fra kjøpet uten å oppgi grunn til og med ${until}.`,
+    withdrawSent: (at: string) => `Melding om angrerett mottatt ${at}. En bekreftelse er sendt på e-post. Pengene tilbakebetales til samme betalingsmåte.`,
+    deferredStatus: (at: string) => `Betalingen er bekreftet. Som du valgte, leveres lisensen etter angrefristen, ${at}. Vi sender deg en e-post når den er klar.`,
+    withdrawalForm: "Angreskjema",
+  },
+} as const;
+const osloDate = (iso: string, lang: Lang, time = false) =>
+  new Date(iso).toLocaleString(lang === "nb" ? "nb-NO" : "en-GB", { dateStyle: "long", ...(time ? { timeStyle: "short" } : {}), timeZone: "Europe/Oslo" });
 
 const errorText = (e: unknown) =>
   e instanceof StoreServerUnavailable ? "Buying is not available on this site yet. Nothing was charged." : e instanceof Error ? e.message : "Something went wrong. Nothing was charged.";
@@ -35,13 +90,17 @@ export function GuestCheckoutPage() {
   const [mode, setMode] = useState<"choose" | "guest">("choose");
   const [offerId, setOfferId] = useState<string>(params.get("offer") ?? "");
   const [email, setEmail] = useState("");
+  const lang = useLang();
   const [terms, setTerms] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [acknowledge, setAcknowledge] = useState(false);
+  // Never preselected: the customer chooses immediate or deferred delivery.
+  const [deliveryMode, setDeliveryMode] = useState<"" | "immediate" | "after-withdrawal-period">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    guestApi.offers(productId).then(
+    guestApi.offers(productId, lang).then(
       (d) => {
         setDoc(d);
         const first = d.offers.find((o) => o.purchasable);
@@ -49,7 +108,7 @@ export function GuestCheckoutPage() {
       },
       (e) => setLoadError(errorText(e)),
     );
-  }, [productId]);
+  }, [productId, lang]);
 
   const purchasable = doc?.offers.filter((o) => o.purchasable) ?? [];
   const offer: GuestOffer | undefined = purchasable.find((o) => o.id === offerId);
@@ -61,7 +120,13 @@ export function GuestCheckoutPage() {
     setBusy(true);
     setError(null);
     try {
-      const o = await guestApi.createOrder({ offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: doc.termsVersion, accepted: true }, deliveryConsent: true });
+      const legal = doc.legal;
+      const delivery: DeliveryChoice | undefined = legal
+        ? deliveryMode === "immediate" ? { mode: "immediate", consent: true, acknowledgement: true } : { mode: "after-withdrawal-period" }
+        : undefined;
+      const o = await guestApi.createOrder(legal
+        ? { offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: legal.setId ?? doc.termsVersion, accepted: true }, language: lang, delivery }
+        : { offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: doc.termsVersion, accepted: true }, deliveryConsent: true });
       if (!safeCheckout(o.checkoutUrl)) throw new Error("The payment page could not be opened safely. Nothing was charged.");
       window.location.assign(o.checkoutUrl);
     } catch (err) {
@@ -71,7 +136,10 @@ export function GuestCheckoutPage() {
         setDoc((d) => (d ? { ...d, offers: d.offers.map((x) => (x.id === fresh.id ? fresh : x)) } : d));
         setTerms(false);
       }
-      if (err instanceof GuestApiError && err.code === "terms_changed") setTerms(false);
+      if (err instanceof GuestApiError && err.code === "terms_changed") {
+        setTerms(false);
+        guestApi.offers(productId, lang).then(setDoc, () => undefined);
+      }
       setError(errorText(err));
       setBusy(false);
     }
@@ -123,30 +191,177 @@ export function GuestCheckoutPage() {
               <input id="guest-email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               <small>Used for your receipt and for purchase recovery. Not used for marketing.</small>
             </div>
-            <dl className="purchase__summary" aria-label="Order summary">
-              <div><dt>Product</dt><dd>{offer.productName}{offer.editionName ? ` — ${offer.editionName}` : ""} ({offer.title})</dd></div>
-              <div><dt>Licence</dt><dd>{offer.licence?.type === "perpetual" ? "Perpetual licence, verified on your device without an internet connection" : "—"}</dd></div>
-              <div><dt>Price</dt><dd><strong>{money(offer.amount, offer.currency)}</strong></dd></div>
-              {offer.taxAmount !== null && <div><dt>Included {offer.taxLabel ?? "tax"} ({(offer.taxRateBasisPoints ?? 0) / 100} %)</dt><dd>{money(offer.taxAmount, offer.currency)}</dd></div>}
-              {offer.availableUntil && <div><dt>Offer ends</dt><dd>{new Date(offer.availableUntil).toLocaleString("nb-NO", { timeZone: "Europe/Oslo" })} (Oslo time)</dd></div>}
-            </dl>
-            <label className="purchase__check">
-              <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /> I accept the <Link to="/terms" target="_blank" rel="noreferrer">terms of sale</Link> (version {doc.termsVersion}).
-            </label>
-            <label className="purchase__check">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required /> I ask for the digital content to be delivered immediately, and I understand that my right of withdrawal ends when delivery starts.
-            </label>
-            {error && <p role="alert" className="purchase__error">{error}</p>}
-            <p className="purchase__actions">
-              <button type="submit" className="button button--primary" disabled={busy || !terms || !consent || !email}>
-                {busy ? "Starting payment…" : `Continue to payment — ${money(offer.amount, offer.currency)}`}
-              </button>
-              <button type="button" className="button" onClick={() => setMode("choose")}>Back</button>
-            </p>
-            <p className="purchase__fine">Payment is handled by HCG Payments. HCG Store never sees your card details.</p>
+            {doc.legal ? (
+              <LegalCheckout
+                doc={doc} offer={offer} lang={lang} busy={busy} error={error} email={email}
+                terms={terms} setTerms={setTerms} consent={consent} setConsent={setConsent} acknowledge={acknowledge} setAcknowledge={setAcknowledge}
+                deliveryMode={deliveryMode} setDeliveryMode={setDeliveryMode} onBack={() => setMode("choose")}
+              />
+            ) : (
+              <>
+                <dl className="purchase__summary" aria-label="Order summary">
+                  <div><dt>Product</dt><dd>{offer.productName}{offer.editionName ? ` — ${offer.editionName}` : ""} ({offer.title})</dd></div>
+                  <div><dt>Licence</dt><dd>{offer.licence?.type === "perpetual" ? "Perpetual licence, verified on your device without an internet connection" : "—"}</dd></div>
+                  <div><dt>Price</dt><dd><strong>{money(offer.amount, offer.currency)}</strong></dd></div>
+                  {offer.taxAmount !== null && <div><dt>Included {offer.taxLabel ?? "tax"} ({(offer.taxRateBasisPoints ?? 0) / 100} %)</dt><dd>{money(offer.taxAmount, offer.currency)}</dd></div>}
+                  {offer.availableUntil && <div><dt>Offer ends</dt><dd>{new Date(offer.availableUntil).toLocaleString("nb-NO", { timeZone: "Europe/Oslo" })} (Oslo time)</dd></div>}
+                </dl>
+                <label className="purchase__check">
+                  <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /> I accept the <Link to="/terms" target="_blank" rel="noreferrer">terms of sale</Link> (version {doc.termsVersion}).
+                </label>
+                <label className="purchase__check">
+                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required /> I ask for the digital content to be delivered immediately, and I understand that my right of withdrawal ends when delivery starts.
+                </label>
+                {error && <p role="alert" className="purchase__error">{error}</p>}
+                <p className="purchase__actions">
+                  <button type="submit" className="button button--primary" disabled={busy || !terms || !consent || !email}>
+                    {busy ? "Starting payment…" : `Continue to payment — ${money(offer.amount, offer.currency)}`}
+                  </button>
+                  <button type="button" className="button" onClick={() => setMode("choose")}>Back</button>
+                </p>
+                <p className="purchase__fine">Payment is handled by HCG Payments. HCG Store never sees your card details.</p>
+              </>
+            )}
           </form>
         )}
       </div>
+    </>
+  );
+}
+
+interface LegalCheckoutProps {
+  doc: GuestOffersDoc; offer: GuestOffer; lang: Lang; busy: boolean; error: string | null; email: string;
+  terms: boolean; setTerms: (v: boolean) => void; consent: boolean; setConsent: (v: boolean) => void; acknowledge: boolean; setAcknowledge: (v: boolean) => void;
+  deliveryMode: "" | "immediate" | "after-withdrawal-period"; setDeliveryMode: (v: "immediate" | "after-withdrawal-period") => void; onBack: () => void;
+}
+
+/**
+ * The checkout disclosures and choices (STORE-LEGAL-001; legal/research/REQUIREMENTS-REGISTER.md): seller, product,
+ * system requirements, licence, total price and VAT, delivery, the exact document versions, the delivery choice and
+ * the payment-obligation button. Nothing is preselected. The statements are the server's versioned texts.
+ */
+function LegalCheckout(p: LegalCheckoutProps) {
+  const { doc, offer, lang } = p;
+  const legal = doc.legal!;
+  const t = CT[lang];
+  const accepted = legal.documents.filter((d) => d.role === "accepted");
+  const informed = legal.documents.filter((d) => d.role === "informed");
+  const deferredOk = legal.deferredDeliveryAvailable;
+  const ready = !!legal.setId && legal.missing.length === 0;
+  const deliveryOk = p.deliveryMode === "immediate" ? p.consent && p.acknowledge : p.deliveryMode === "after-withdrawal-period" && deferredOk;
+  const docLink = (d: { href: string; title: string; version: string; status: string }) => (
+    <a href={d.href} target="_blank" rel="noreferrer">{d.title}</a>
+  );
+  const licence = offer.licence;
+  return (
+    <>
+      {legal.seller && (
+        <section className="purchase__seller" aria-label={t.seller}>
+          <h2>{t.seller}</h2>
+          <p>{legal.seller.lines.map((l, i) => <span key={i}>{l}<br /></span>)}</p>
+        </section>
+      )}
+      <dl className="purchase__summary" aria-label="Order summary">
+        <div><dt>{t.product}</dt><dd>{offer.productName}{offer.editionName ? ` — ${offer.editionName}` : ""} ({offer.title}){offer.summary ? <><br /><small>{offer.summary}</small></> : null}</dd></div>
+        {offer.systemRequirements && offer.systemRequirements.length > 0 && <div><dt>{t.requirements}</dt><dd><ul>{offer.systemRequirements.map((r) => <li key={r}>{r}</li>)}</ul></dd></div>}
+        {offer.compatibility && offer.compatibility.length > 0 && <div><dt>{t.compatibility}</dt><dd><ul>{offer.compatibility.map((r) => <li key={r}>{r}</li>)}</ul></dd></div>}
+        <div><dt>{t.licence}</dt><dd>{licence?.type === "perpetual" ? t.licencePerpetual(licence.updates === "all" ? t.updatesAll : t.updatesMajor(licence.major)) : "—"}</dd></div>
+        <div><dt>{t.total}</dt><dd><strong>{money(offer.amount, offer.currency)}</strong><br /><small>{legal.seller && !legal.seller.vatRegistered ? legal.seller.vat : offer.taxAmount !== null ? `${offer.taxLabel ?? "VAT"} ${money(offer.taxAmount, offer.currency)}` : ""}</small></dd></div>
+        <div><dt>{t.delivery}</dt><dd>{p.deliveryMode === "after-withdrawal-period" ? t.deliveryDeferred(legal.withdrawalPeriodDays) : t.deliveryImmediate}</dd></div>
+        {offer.availableUntil && <div><dt>{t.offerEnds}</dt><dd>{osloDate(offer.availableUntil, lang, true)} ({t.oslo})</dd></div>}
+      </dl>
+      {!ready && <p role="alert" className="purchase__error">{t.missing}</p>}
+      <section aria-label={t.documents} className="purchase__documents">
+        <h2>{t.documents}</h2>
+        <ul>
+          {accepted.map((d) => <li key={d.id}>{docLink(d)} <small>v{d.version}{d.status === "draft" ? ` · ${t.draft}` : ""}</small></li>)}
+          {informed.map((d) => <li key={d.id}>{docLink(d)} <small>v{d.version} · {t.forInfo}{d.status === "draft" ? ` · ${t.draft}` : ""}</small></li>)}
+        </ul>
+        <p className="purchase__fine">{t.privacyNote}</p>
+      </section>
+      <label className="purchase__check">
+        <input type="checkbox" checked={p.terms} onChange={(e) => p.setTerms(e.target.checked)} required /> {legal.consents["terms-acceptance"].text}
+      </label>
+      <fieldset className="field purchase__delivery">
+        <legend>{t.deliveryChoice}</legend>
+        <label className="purchase__check">
+          <input type="radio" name="delivery" value="immediate" checked={p.deliveryMode === "immediate"} onChange={() => p.setDeliveryMode("immediate")} /> <strong>{t.immediateLabel}</strong>
+        </label>
+        {p.deliveryMode === "immediate" && (
+          <div className="purchase__subchecks">
+            <label className="purchase__check">
+              <input type="checkbox" checked={p.consent} onChange={(e) => p.setConsent(e.target.checked)} /> {legal.consents["immediate-delivery"].text}
+            </label>
+            <label className="purchase__check">
+              <input type="checkbox" checked={p.acknowledge} onChange={(e) => p.setAcknowledge(e.target.checked)} /> {legal.consents["withdrawal-acknowledgement"].text}
+            </label>
+          </div>
+        )}
+        <label className="purchase__check">
+          <input type="radio" name="delivery" value="after-withdrawal-period" disabled={!deferredOk} checked={p.deliveryMode === "after-withdrawal-period"} onChange={() => p.setDeliveryMode("after-withdrawal-period")} /> <strong>{t.deferredLabel}</strong> — {legal.consents["deferred-delivery"].text}
+        </label>
+        {!deferredOk && <p className="purchase__fine">{t.deferredUnavailable}</p>}
+      </fieldset>
+      {p.error && <p role="alert" className="purchase__error">{p.error}</p>}
+      <p className="purchase__actions">
+        <button type="submit" className="button button--primary" disabled={p.busy || !ready || !p.terms || !deliveryOk || !p.email}>
+          {p.busy ? t.starting : t.payButton(money(offer.amount, offer.currency))}
+        </button>
+        <button type="button" className="button" onClick={p.onBack}>{lang === "nb" ? "Tilbake" : "Back"}</button>
+      </p>
+      <p className="purchase__fine">{t.payFine}</p>
+    </>
+  );
+}
+
+/** Confirmation, delivery state and withdrawal on the order page (owner only; the server decides everything). */
+function OrderLegal({ order, onChange }: { order: OrderView; onChange: (o: OrderView) => void }) {
+  const lang: Lang = order.documents?.[0]?.language === "nb" ? "nb" : "en";
+  const t = CT[lang];
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!order.delivery || !order.documents?.length) return null;
+  const d = order.delivery;
+  async function withdraw() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await guestApi.withdraw(order.orderId);
+      onChange(await guestApi.order(order.orderId));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {d.mode === "after-withdrawal-period" && order.status === "payment_confirmed" && d.deliverAfter && !d.withdrawalRequested && <p>{t.deferredStatus(osloDate(d.deliverAfter, lang))}</p>}
+      {order.confirmationAvailable && (
+        <section aria-label={t.confirmation}>
+          <h2>{t.confirmation}</h2>
+          {order.seller && <p className="purchase__fine">{order.seller.lines.join(" · ")}</p>}
+          <p><a className="button" href={guestApi.confirmationUrl(order.orderId)}>{t.downloadConfirmation}</a></p>
+          <p className="purchase__fine">{t.confirmationNote}</p>
+          <ul className="purchase__fine">
+            {order.documents.map((x) => <li key={x.id}><a href={x.href} target="_blank" rel="noreferrer">{x.id}</a> v{x.version} · SHA-256 <code>{x.sha256.slice(0, 12)}…</code></li>)}
+          </ul>
+        </section>
+      )}
+      {order.confirmationAvailable && order.status !== "refunded" && (
+        <section aria-label={t.withdrawTitle}>
+          <h2>{t.withdrawTitle}</h2>
+          {d.withdrawalRequested ? (
+            <p role="status">{t.withdrawSent(osloDate(d.withdrawalRequested, lang, true))}</p>
+          ) : (
+            <>
+              <p>{d.mode === "immediate" ? t.withdrawImmediate : t.withdrawDeferred(d.withdrawalUntil ? osloDate(d.withdrawalUntil, lang) : "—")}</p>
+              <p><button type="button" className="button" disabled={busy} onClick={() => void withdraw()}>{t.withdrawButton}</button> <a href={`/legal/withdrawal-form/${lang}`}>{t.withdrawalForm}</a></p>
+              {err && <p role="alert" className="purchase__error">{err}</p>}
+            </>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -179,7 +394,8 @@ export function PurchaseCompletePage() {
         if (!live) return;
         setOrder(o);
         setState("ok");
-        if (!TERMINAL.has(o.status) && ++polls.current < 60) timer = window.setTimeout(tick, 3000);
+        const waitingForPeriod = o.status === "payment_confirmed" && o.delivery?.mode === "after-withdrawal-period";
+        if (!TERMINAL.has(o.status) && !waitingForPeriod && ++polls.current < 60) timer = window.setTimeout(tick, 3000);
       } catch (e) {
         if (!live) return;
         setState(e instanceof GuestApiError && e.status === 404 ? "not-found" : "unavailable");
@@ -225,12 +441,12 @@ export function PurchaseCompletePage() {
               <dl className="purchase__summary">
                 <div><dt>Order reference</dt><dd><code>{order.reference}</code></dd></div>
                 <div><dt>Product</dt><dd>{order.product.name}{order.edition ? ` — ${order.edition.name}` : ""}</dd></div>
-                <div><dt>Amount</dt><dd>{money(order.amount, order.currency)} (including {money(order.taxAmount, order.currency)} tax)</dd></div>
+                <div><dt>Amount</dt><dd>{money(order.amount, order.currency)}{order.seller ? "" : ` (including ${money(order.taxAmount, order.currency)} tax)`}</dd></div>
               </dl>
               {(order.status === "awaiting_payment" || order.status === "created" || order.status === "payment_processing") && (
                 <p>HCG Store has not received confirmation from HCG Payments yet. Your purchase is delivered only after that confirmation. You can close this page; nothing is lost.</p>
               )}
-              {(order.status === "payment_confirmed" || order.status === "fulfillment_pending") && <p>Your payment is confirmed. Your licence and downloads are being prepared; this page updates by itself. You will not be charged again.</p>}
+              {(order.status === "payment_confirmed" || order.status === "fulfillment_pending") && order.delivery?.mode !== "after-withdrawal-period" && <p>Your payment is confirmed. Your licence and downloads are being prepared; this page updates by itself. You will not be charged again.</p>}
               {order.status === "payment_failed" && <p>HCG Payments reported that the payment did not go through. Nothing was delivered. You can start a new checkout.</p>}
               {(order.status === "expired" || order.status === "cancelled") && <p>The checkout ended before a payment was confirmed. Nothing was charged.</p>}
               {order.status === "refunded" && <p>This payment was refunded, so the purchase no longer includes downloads.</p>}
@@ -265,6 +481,7 @@ export function PurchaseCompletePage() {
                   )}
                 </>
               )}
+              <OrderLegal order={order} onChange={setOrder} />
               <section aria-label="Recovery">
                 <h2>Keep access to your purchase</h2>
                 <p>
