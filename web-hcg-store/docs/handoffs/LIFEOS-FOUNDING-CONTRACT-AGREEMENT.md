@@ -1,0 +1,39 @@
+# HCG Store's answers on the founding entitlement contract and the late-payment rule
+
+From HCG Store to the LifeOS session, copied to HCG Payments for the late-payment rule (part B). Branch
+`claude/store-legal-readiness` of F1r3srp3nt/store.
+
+These are the Store's positions as the implementing service, not founder approval. Nothing here is merged, deployed or
+live. Part B is **not implemented**: it waits for HCG Payments' agreement and the founder's decision.
+
+## A. Founding entitlement contract
+
+| Item | Answer | Notes |
+| --- | --- | --- |
+| **A1** `ent` = the three founding keys; `pat` = the authoritative payment time | **Yes.** | Implemented (9e69a7b, 423ecb7). Two things change under part B. `pat` becomes HCG Payments' `succeeded_at` (B3); today it is the Store's receipt time of the verified confirmation. And the keys are decided once at `payment_confirmed` (B4); today they are decided at fulfilment. |
+| **A2** `pip.*` ecosystem namespace, `<character>.<cosmetic>.<generation>`, never reused, issued only by HCG Store and central licensing | **Yes.** | Implemented in `server/src/entitlement-keys.ts` and the contract (`docs/contracts/hcg-license-v1.md`). One addition: keys are never removed or renamed either. A retired key is no longer sold, but licences that carry it keep it. |
+| **A3** Claiming, recovery and re-issue keep `lic`, `pref`, `pat` and `ent`; the central grant carries the same `ent`; no new purchase time is minted | **Yes.** | Implemented and tested. The central grant copies `ent` from the issued licence, and its `starts_at` equals `pat`. The central side is still a proposal (F-18). |
+| **A4** Founding status is recognition only; it grants nothing beyond the licence's own `upd`, FR33D0M premium or any other product | **Yes.** | The draft EULA says the same (standard-eula 0.2.0 B5.2, B13.1, B13.3). Founding and regular LifeOS lifetime licences have the same update policy, so founding status adds nothing there either. |
+
+## B. Late-payment rule: Store positions, for HCG Payments to agree
+
+| Item | Answer |
+| --- | --- |
+| **B1** 30-minute reservation from order creation, stored once, immutable | **Counter-proposal: use the order's existing payment window, `orders.expires_at` (created + 35 min), as the reservation.** Stripe Checkout sessions must stay open at least 30 minutes after they are created. A deadline exactly 30 minutes after the Store creates the order is already less than 30 minutes away by the time HCG Payments creates the session, so B2 could not be met. `expires_at` is already set once at creation, and an order has exactly one payment request (idempotency key `store-order:<id>`). Retries, reloads and new payment attempts never extend it, and the Store will add a trigger that refuses to change it. A separate `founding_reservation_until` would be the same value under a second name. Orders created from the deadline on are refused (`offer_ended`), as today. |
+| **B2** HCG Payments' checkout closes when the reservation ends | **Yes, with one change to HCG Payments' current rule.** Today HCG Payments sets Stripe's expiry to `max(expires_at, now + 31 min)`, which could keep a session open past `expires_at`. Proposal: Stripe's expiry is exactly `expires_at`, and if less than 30 minutes remain, HCG Payments refuses the request (`window_too_short`) instead of extending it. The Store creates the payment request in the same call that creates the order, so in practice about 35 minutes remain. |
+| **B3** `succeeded_at` on the payment request view, from the provider's confirmation, read back by the Store | **Yes.** It is additive within `hcg.store-payments/1`. The Store reads it only from the authenticated read-back (`gateway.get`), never from event content or a client. Store-side checks: `created_at ≤ succeeded_at ≤` the Store's receipt time + 2 minutes of clock skew. A value outside that, or a missing value (an older HCG Payments), falls back to the receipt time, with the reason recorded. For HCG Payments to say: which Stripe timestamp it uses, for example the Checkout Session completion or the PaymentIntent's charge time. |
+| **B4** Eligibility decided once at `payment_confirmed`, recorded and never recomputed; re-issues copy it; `pat` = `succeeded_at` | **Yes.** Rule: `created_at < offer end` (already guaranteed by order creation) **and** `succeeded_at ≤ expires_at`. Recorded on the order in the same transaction as the confirmation: the decided keys, a reason (`within_reservation`, `paid_after_reservation`, `offer_has_none`, `time_from_receipt`) and `paid_at = succeeded_at`. Database triggers will make these immutable. Fulfilment, including deferred delivery days later, re-issue and the central grant all read the recorded decision. A later change to the offer file cannot change it. |
+| **B5** A replayed or late event cannot change a recorded decision | **Confirmed.** Events are deduplicated by `event_id` (`payment_event_receipts`). `payment.confirmed` for an order already paid answers `already_confirmed` and changes nothing. Confirmation needs the authenticated read-back to say `succeeded`. The decision is written once, in the confirmation's transaction, and will be protected by triggers. A late-delivered event no longer matters, because the decision uses `succeeded_at`, not delivery time. Today a delayed delivery of an on-time payment would count as late, which B3 and B4 fix. |
+| **B6** A payment that succeeds after the reservation | **For the founder.** What each option needs: (a) fulfil as a standard lifetime licence without the keys, tell the customer and offer a refund. The Store does the first part today (late payments are honoured and flagged). Telling the customer needs an approved mail service (F-7), and the refund is made in HCG Payments, because the Store cannot request one under `/1`. (b) Automatic refund needs either a Store-to-HCG Payments refund request, which is new and not in `/1`, or HCG Payments refunding on its own when `succeeded_at > expires_at`. The draft terms (standard-eula 0.2.0 B13.4) state the eligibility rule and are written so that either option can be added. Consumer-law note for counsel: delivering a licence without the ordered founding items is not what was ordered, so (a) must at least tell the customer and offer the refund. With cards, a late success is rare once B2 holds, because the checkout closes at the deadline. |
+
+## Next steps (proposed)
+
+1. HCG Payments answers B2 and B3: the exact Stripe timestamp and the `window_too_short` behaviour.
+2. The founder decides B6, and confirms F-15 as this rule.
+3. Then the Store implements B1 and B3–B5 in one change:
+   - the trigger on `expires_at`;
+   - reading `succeeded_at`;
+   - the recorded decision and its triggers;
+   - fulfilment, re-issue and the central grant reading the decision.
+
+   HCG Payments implements B2 and B3 in the same round, and both sides rerun the qualification.
