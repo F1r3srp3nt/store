@@ -583,3 +583,28 @@ describe("HCG Payments store-orders client (contract hcg.store-payments/1)", () 
     db.close();
   });
 });
+
+describe("checkout redirect allow-list", () => {
+  it("accepts HCG Payments' local simulated Stripe page only when its exact origin is listed, in test mode", async () => {
+    const { checkoutUrlAllowed } = await import("../src/guest-commerce");
+    const local = ["http://127.0.0.1:8793"];
+    expect(checkoutUrlAllowed("https://checkout.stripe.com/c/pay/cs_test_x", "production", [])).toBe(true);
+    expect(checkoutUrlAllowed("http://127.0.0.1:8793/c/pay/cs_test_local", "test", local)).toBe(true);
+    expect(checkoutUrlAllowed("http://127.0.0.1:8793/c/pay/cs_test_local", "production", local)).toBe(false);
+    expect(checkoutUrlAllowed("http://127.0.0.1:9999/c/pay/cs_test_local", "test", local)).toBe(false);
+    expect(checkoutUrlAllowed("http://localhost:8793/c/pay/cs_test_local", "test", local)).toBe(false);
+    expect(checkoutUrlAllowed("http://user:pw@127.0.0.1:8793/c/pay/x", "test", local)).toBe(false);
+    expect(checkoutUrlAllowed("http://checkout.stripe.com/c/pay/x", "test", local)).toBe(false);
+    expect(checkoutUrlAllowed("https://checkout.stripe.com.evil.example/c/pay/x", "test", local)).toBe(false);
+    expect(checkoutUrlAllowed("javascript:alert(1)", "test", local)).toBe(false);
+  });
+
+  it("refuses the setting outside test mode, and anything that is not an exact origin", async () => {
+    const { parseStoreConfig } = await import("../src/config");
+    const base = { ...process.env, HCG_STORE_MODE: "test" } as NodeJS.ProcessEnv;
+    for (const bad of ["http://127.0.0.1:8793/c/pay", "http://*.example.test", "127.0.0.1:8793", "ftp://127.0.0.1"]) {
+      expect(() => parseStoreConfig({ ...base, HCG_STORE_TEST_CHECKOUT_ORIGINS: bad })).toThrow(/HCG_STORE_TEST_CHECKOUT_ORIGINS/);
+    }
+    expect(() => parseStoreConfig({ ...process.env, HCG_STORE_MODE: "production", HCG_STORE_TEST_CHECKOUT_ORIGINS: "http://127.0.0.1:8793" })).toThrow(/only allowed in test mode/);
+  });
+});

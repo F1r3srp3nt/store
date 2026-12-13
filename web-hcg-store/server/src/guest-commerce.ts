@@ -115,6 +115,21 @@ const OrderRequestSchema = z.strictObject({
   deliveryConsent: z.literal(true),
 });
 
+/**
+ * Where the Store may send the browser to pay: Stripe Checkout over https, or (test mode only) a local simulated Stripe
+ * page whose exact origin is listed in HCG_STORE_TEST_CHECKOUT_ORIGINS. Never a URL with credentials.
+ */
+export function checkoutUrlAllowed(u: string, mode: string, testOrigins: readonly string[]): boolean {
+  try {
+    const x = new URL(u);
+    if (x.username || x.password) return false;
+    if (mode === "test" && testOrigins.includes(x.origin)) return true;
+    return x.protocol === "https:" && CHECKOUT_HOSTS.has(x.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function createGuestCommerce(deps: GuestCommerceDeps) {
   const { cfg, db, registry, now } = deps;
   const g = cfg.guestCommerce;
@@ -389,14 +404,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return json(res, 201, { orderId: o.id, reference: o.reference, status: "awaiting_payment", checkoutUrl: view.checkout_url }, setCookie);
   }
 
-  function safeCheckoutUrl(u: string): boolean {
-    try {
-      const x = new URL(u);
-      return x.protocol === "https:" && CHECKOUT_HOSTS.has(x.hostname) && !x.username && !x.password;
-    } catch {
-      return false;
-    }
-  }
+  const safeCheckoutUrl = (u: string) => checkoutUrlAllowed(u, cfg.mode, g.testCheckoutOrigins);
 
   // ------------------------------------------------------------ order view
 
@@ -768,7 +776,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (p === "/api/v1/guest-checkout/offers" && m === "GET") {
       const product = url.searchParams.get("product");
       const offers = registry.offers.filter((o) => (!product || o.productId === product) && o.customerTypes.includes("guest") && (o.status === "approved-for-sale" || o.status === "announced") && offerWindow(o, now()) !== "ended");
-      json(res, 200, { available: ready, termsVersion: g.termsVersion, recoveryAvailable: ready && mailer.transport !== "none", offers: offers.map(guestOffer) });
+      json(res, 200, { available: ready, termsVersion: g.termsVersion, recoveryAvailable: ready && mailer.transport !== "none", offers: offers.map(guestOffer), testCheckoutOrigins: cfg.mode === "test" ? g.testCheckoutOrigins : [] });
       return true;
     }
     if (p === "/api/v1/orders" && m === "POST") return void (await createOrder(req, res)), true;

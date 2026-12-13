@@ -137,6 +137,12 @@ export interface GuestCommerceSettings {
   mail: "none" | "test-capture";
   /** Version of the purchase terms a guest accepts (draft until approved). */
   termsVersion: string;
+  /**
+   * HCG_STORE_TEST_CHECKOUT_ORIGINS (test mode only): exact origins of a LOCAL simulated Stripe Checkout page that HCG
+   * Payments' test environment returns (e.g. http://127.0.0.1:8793). Exact origin match, no wildcards; refused outside
+   * test mode. Production only ever redirects to https://checkout.stripe.com.
+   */
+  testCheckoutOrigins: string[];
 }
 
 /**
@@ -411,6 +417,22 @@ export function parseStoreConfig(env: Env): StoreConfig {
     const { privateKey } = generateKeyPairSync("ed25519");
     licenseKey = { kid: `test-${randomBytes(4).toString("hex")}`, privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
   }
+  const testCheckoutOrigins: string[] = [];
+  for (const raw of (env.HCG_STORE_TEST_CHECKOUT_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    if (!test) {
+      problems.push("HCG_STORE_TEST_CHECKOUT_ORIGINS is only allowed in test mode.");
+      break;
+    }
+    let origin: string | null = null;
+    try {
+      const u = new URL(raw);
+      if ((u.protocol === "http:" || u.protocol === "https:") && u.origin === raw && !raw.includes("*")) origin = u.origin;
+    } catch {
+      origin = null;
+    }
+    if (origin) testCheckoutOrigins.push(origin);
+    else problems.push(`HCG_STORE_TEST_CHECKOUT_ORIGINS: "${raw}" is not an exact origin (scheme://host[:port], no path, no wildcard).`);
+  }
   const mail = (env.HCG_STORE_MAIL ?? (guestMode === "test" ? "test-capture" : "none")) as GuestCommerceSettings["mail"];
   if (!["none", "test-capture"].includes(mail)) problems.push('HCG_STORE_MAIL must be "none" or "test-capture" (no mail service is approved yet).');
   if (mail === "test-capture" && !test) problems.push("Captured test mail can only be used in test mode.");
@@ -598,6 +620,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       licenseKey,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",
+      testCheckoutOrigins,
     },
     protectedDownloads,
     freeDownloads,

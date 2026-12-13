@@ -11,7 +11,7 @@ export interface GuestOffer {
   licence: { type: "perpetual"; updates: "all" | "same-major"; major: number | null } | null;
   availableUntil: string | null; window: "upcoming" | "open" | "ended"; purchasable: boolean;
 }
-export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[] }
+export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; testCheckoutOrigins?: string[] }
 
 export type OrderStatus =
   | "created" | "awaiting_payment" | "payment_processing" | "payment_confirmed" | "fulfillment_pending" | "fulfilled"

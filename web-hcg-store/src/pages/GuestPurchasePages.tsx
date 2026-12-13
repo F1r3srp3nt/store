@@ -14,11 +14,15 @@ import { PageMeta } from "../components/PageMeta";
 const errorText = (e: unknown) =>
   e instanceof StoreServerUnavailable ? "Buying is not available on this site yet. Nothing was charged." : e instanceof Error ? e.message : "Something went wrong. Nothing was charged.";
 
-/** Only the simulated test checkout (same origin) or Stripe Checkout; the server checks this too. */
-function safeCheckout(url: string): boolean {
+/**
+ * Only the simulated test checkout (same origin), Stripe Checkout, or (test-mode servers only) the exact local
+ * simulated-Stripe origins the server lists; the server checks this too.
+ */
+function safeCheckout(url: string, testOrigins: readonly string[] = []): boolean {
   if (url.startsWith("/api/v1/test-payments/")) return true;
   try {
     const u = new URL(url);
+    if (!u.username && !u.password && testOrigins.includes(u.origin)) return true;
     return u.protocol === "https:" && u.hostname === "checkout.stripe.com";
   } catch {
     return false;
@@ -62,7 +66,7 @@ export function GuestCheckoutPage() {
     setError(null);
     try {
       const o = await guestApi.createOrder({ offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: doc.termsVersion, accepted: true }, deliveryConsent: true });
-      if (!safeCheckout(o.checkoutUrl)) throw new Error("The payment page could not be opened safely. Nothing was charged.");
+      if (!safeCheckout(o.checkoutUrl, doc.testCheckoutOrigins)) throw new Error("The payment page could not be opened safely. Nothing was charged.");
       window.location.assign(o.checkoutUrl);
     } catch (err) {
       if (err instanceof GuestApiError && err.code === "price_changed" && err.body.offer) {
