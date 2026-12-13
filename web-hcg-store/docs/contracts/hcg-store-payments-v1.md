@@ -98,7 +98,9 @@ Both endpoints answer with the payment request view:
 ```
 
 The Store sends the browser only to `checkout_url` values on `https://checkout.stripe.com` (and, in test mode with the
-simulated gateway, to its own `/api/v1/test-payments/…` page). Anything else cancels the order.
+simulated gateway, to its own `/api/v1/test-payments/…` page). In test mode only, it also accepts HCG Payments'
+local simulated Stripe Checkout when that page's exact origin is listed in `HCG_STORE_TEST_CHECKOUT_ORIGINS`
+(e.g. `http://127.0.0.1:8793`; no paths or wildcards, and the setting is refused outside test mode). Anything else cancels the order.
 
 ## Payments → Store
 

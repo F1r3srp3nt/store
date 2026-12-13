@@ -137,6 +137,21 @@ const OrderRequestSchema = z.strictObject({
   ]).optional(),
 });
 
+/**
+ * Where the Store may send the browser to pay: Stripe Checkout over https, or (test mode only) a local simulated Stripe
+ * page whose exact origin is listed in HCG_STORE_TEST_CHECKOUT_ORIGINS. Never a URL with credentials.
+ */
+export function checkoutUrlAllowed(u: string, mode: string, testOrigins: readonly string[]): boolean {
+  try {
+    const x = new URL(u);
+    if (x.username || x.password) return false;
+    if (mode === "test" && testOrigins.includes(x.origin)) return true;
+    return x.protocol === "https:" && CHECKOUT_HOSTS.has(x.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function createGuestCommerce(deps: GuestCommerceDeps) {
   const { cfg, db, registry, now } = deps;
   const g = cfg.guestCommerce;
@@ -449,14 +464,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return json(res, 201, { orderId: o.id, reference: o.reference, status: "awaiting_payment", checkoutUrl: view.checkout_url }, setCookie);
   }
 
-  function safeCheckoutUrl(u: string): boolean {
-    try {
-      const x = new URL(u);
-      return x.protocol === "https:" && CHECKOUT_HOSTS.has(x.hostname) && !x.username && !x.password;
-    } catch {
-      return false;
-    }
-  }
+  const safeCheckoutUrl = (u: string) => checkoutUrlAllowed(u, cfg.mode, g.testCheckoutOrigins);
 
   // ------------------------------------------------------------ order view
 
@@ -1016,6 +1024,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const set = legal && first ? legalSetFor(first, lang) : null;
       json(res, 200, {
         available: ready, termsVersion: set?.ok ? set.setId : g.termsVersion, recoveryAvailable: ready && mailer.transport !== "none", offers: offers.map(guestOffer),
+        testCheckoutOrigins: cfg.mode === "test" ? g.testCheckoutOrigins : [],
         legal: legal ? {
           language: lang, mode: legalMode, setId: set?.ok ? set.setId : null, documents: set?.ok ? set.documents : [], missing: set && !set.ok ? set.missing : [],
           consents: consentTexts(lang), deferredDeliveryAvailable: deferredAvailable, withdrawalPeriodDays: WITHDRAWAL_PERIOD_DAYS,

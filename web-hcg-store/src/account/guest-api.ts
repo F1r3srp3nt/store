@@ -20,7 +20,7 @@ export interface GuestLegal {
   deferredDeliveryAvailable: boolean; withdrawalPeriodDays: number;
   seller: { lines: string[]; vat: string; vatRegistered: boolean } | null;
 }
-export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; legal?: GuestLegal | null }
+export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; legal?: GuestLegal | null; testCheckoutOrigins?: string[] }
 export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" };
 
 export type OrderStatus =
