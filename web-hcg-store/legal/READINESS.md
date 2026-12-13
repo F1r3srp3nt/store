@@ -161,9 +161,12 @@ Full inventory: `legal/privacy/PROCESSING-INVENTORY.md`. LifeOS evidence: `legal
 | `npm run legal:check` | passes (drafts only) |
 | Claim → central licensing → refund/dispute revocation | covered by the guest suite at f35cc58 plus the notice assertions above |
 | Privacy controls | privacy policy is "informed" and never a consent statement (test); cookie list matches the code (test) |
+| **Store ⇄ HCG Payments across real processes** (HCG Payments `test/store-orders-e2e.test.ts` at a149de7; real Store server, real HCG Payments, simulated Stripe, signed webhooks and signed events; local test licensing) | Commerce branch e800e3b: **7/7 passed**. Legal branch b8cbb04: **7/7 passed** after adding `systemRequirements` to the Payments test offers (the Store now refuses a guest offer approved for sale without them). With `HCG_STORE_LEGAL_DIR` set, 0 % tax on the test offers, and orders sent with the legal set and an explicit immediate-delivery choice: **8/8 passed**. The Store disclosed the nb legal set `legalset-2022bcce53653507aa7e08ac` (4 accepted and 5 informed documents, all drafts, none missing), the seller lines and the "no MVA" line. It did not offer deferred delivery, because amendment A1 has not been agreed. |
 
 **Not qualified:**
-- real HCG Payments (it has not implemented `hcg.store-payments/1` and is waiting for direct founder authorisation);
+- HCG Payments with genuine Stripe test mode (its configured Stripe key is live, so only simulated Stripe runs are possible);
+- deferred delivery through HCG Payments (amendment A1 is not agreed);
+- connected (HCG Connect) purchases through HCG Payments with central licensing (`hcg.lifeos` is not registered centrally);
 - real email delivery;
 - live mode end to end (guest commerce is test-only by configuration);
 - LifeOS licence verification;
@@ -181,7 +184,8 @@ Full inventory: `legal/privacy/PROCESSING-INVENTORY.md`. LifeOS evidence: `legal
 - [ ] The LifeOS evidence package (§14 of the earlier handoff) is delivered: supported macOS versions, a qualified feature inventory, a signed and notarised Release build, and licence verification implemented and tested in the app. The handoff `docs/handoffs/LIFEOS-LICENCE-AND-EVIDENCE-REQUEST.md` must first reach the LifeOS session.
 - [ ] LifeOS About text corrected, and the product privacy declaration reviewed and approved in the Privacy Centre.
 - [ ] HCG Payments: direct founder authorisation in its own session; implementation against simulated Stripe; amendment A1 agreed or declined.
-- [ ] Store ⇄ Payments end-to-end qualification on Stripe test mode.
+- [x] Store ⇄ Payments end-to-end qualification against simulated Stripe (§6).
+- [ ] Store ⇄ Payments end-to-end qualification on genuine Stripe test mode (blocked: the configured Stripe key is live).
 - [ ] Offer data for LifeOS: tax block (0 % while not registered), licence scope, system requirements, compatibility. Status moves to approved-for-sale only after a release is approved.
 - [ ] Retention jobs and an Art. 30 record; the privacy notices published through the Privacy Centre process.
 - [ ] Production payment and payout readiness (HCG Payments `PRODUCTION-READINESS.md`), and the launch conditions in `docs/ACCESS.md`.
