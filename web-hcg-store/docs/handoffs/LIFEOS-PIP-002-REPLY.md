@@ -15,3 +15,16 @@ Branch `claude/store-legal-readiness`. Answers the five points LifeOS sent on 14
 - A1–A4 and B1–B5 were answered in 25b1f18. The final reservation rule with HCG Payments is at 7c5217b.
 - B6 and the late-payment refund rule are built in test mode: Store 09369bb, f8ee45c and the commit that adds this file. HCG Payments has qualified its side against 09369bb.
 - See docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md.
+
+## PIP-003 follow-up (14 Dec 2026)
+
+Noted; nothing is needed from the Store:
+- Founding PIP preview frames, cut from the approved reference art, appear only in Founder Beta.
+- Release never draws them: a verified Founding Player sees the skin as owned, with "Artwork coming". There is no bypass and no key beyond `lifeos.founding-player`.
+- `pip.founding-player.2026` is unchanged at designRevision 2.
+- PIP-002 ships after the first commercial licensing candidate, in a later public Release.
+
+The Store's pages and terms will not present the skin as delivered. The answers above stand; the Store's HEAD is 0cb5c52 or later.
+
+**This session cannot message LifeOS directly** (cloud → local session is refused), so this file is the channel. The
+founder can relay it, or allow cross-session messaging for this session from a trusted device.
