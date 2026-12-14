@@ -85,3 +85,34 @@ unknown fields and retired-vs-revoked.
 It also needs `hcg-impactor` in the catalogue (F-22).
 
 This session cannot message the LifeOS session directly (cloud to local is refused), so this file is the channel.
+
+## 6. Addendum: carrying manifests through HCG Store (LifeOS's follow-up, 14 Dec 2026)
+
+LifeOS reports that Executable Maker, HCG Impactor (.NET), the Swift reference and a Python/OpenSSL check agree on
+14/14 end-to-end cases (test keys, synthetic artifacts), and that the Store is the one product not yet compatible.
+Checked against the Store's current code, not the 27 Nov snapshot:
+- **File names are already exact.** Downloads are served with `Content-Disposition` carrying the stored file name
+  unchanged (`server/src/app.ts`). The declared name is checked against the uploaded file, and a Release Passport is
+  refused if it names another file.
+- **Attachments already exist.** `POST /api/v1/publishing/artifacts/:id/passport` attaches an HCG Release Passport to a
+  verified file and refuses one that does not describe those exact bytes. A Signing Report attaches the same way.
+- **No manifest is accepted today.** `.json` is not an artifact format, so a `.hcgmanifest.json` uploaded as a file
+  would be refused.
+
+### Proposed placement (publishing contract §4b, additive; capability flag `releaseManifests`)
+
+| # | LifeOS asked | Store proposal |
+| --- | --- | --- |
+| 1 | Accept `<artifact file name>.hcgmanifest.json` beside its artifact, or as an attachment like Release Passports | **As an attachment, not a sibling file:** `POST /api/v1/publishing/artifacts/:id/manifest` (action `artifacts.manifest` in Ship to Store's prepare steps). The body is the DSSE envelope bytes, exactly as signed, with no wrapping. It is accepted only after HCG Store has verified the file (`status = verified`), like a passport. A sibling upload would be a second artifact with its own validation, approval and download, which is the wrong model for evidence about one file. The `<artifact file name>.hcgmanifest.json` name stays the name it is **served** under (item 4). One manifest per file; a second, different manifest for the same bytes is refused (`409 manifest_exists`). The same bytes again are an idempotent success. |
+| 2 | Verify on upload | As in §2 and §3(a). DSSE shape, PAE over the decoded payload, ES256 raw r‖s (64 bytes, low-S), canonical payload with unknown fields refused, `kid` in the configured ring with a matching `alg`/`crv`, product scope and environment, and the key not revoked. Then the binding: `artifact_name` = stored file name, `artifact_size` = stored size, `artifact_sha256` = stored SHA-256. `product_id`, `version`, `platform` must match the release and file, and `build` must equal the release's build (the Store holds it as a string, `"42"`, so it is compared as `String(build)`). Any failure → `422 manifest_invalid` with the reasons; nothing is stored. Success → evidence `manifest.state = verified-valid`, audit `artifact.manifest-verified`. **Verified by HCG Store, superseding "reported".** |
+| 3 | At approval for `internal-testing` or `public`, refuse `founder`/`development` and any test-environment key | **Agreed, a little stricter.** A readiness blocker (category `signing`) at the approval step, by eligibility:<br>• `private`: any manifest, test keys included (drafts only).<br>• `internal-testing`: production-environment key; `distribution` ∈ `production`, `beta`, `adhoc`.<br>• `public`: production-environment key; `production` on the `stable` channel, `beta` on the `beta` channel. `adhoc` is never public (no public IPA, LIFEOS-DISTRIBUTION-REPLY.md §4).<br>`founder` and `development` never pass beyond `private`. Whether a manifest is **required** for approval, or optional at first, is the founder's call (F-24). The Store proposes optional until production keys exist, then required for products that adopt it. |
+| 4 | Serve the manifest bytes unchanged, and the artifact under its exact name | Artifact: already the case. Manifest: `GET …/files/:id/manifest` beside each download path (public and protected), served as `application/vnd.hcg.release-manifest.v1+json` (DSSE envelope), named `<artifact file name>.hcgmanifest.json`, byte-for-byte as received. It is never reformatted or re-serialized, and the response has no extra JSON envelope. It is available wherever the artifact itself is downloadable, and nowhere else. A download refused for a revoked key refuses the manifest too. |
+
+**Before building it, the Store needs:**
+- the 14 end-to-end cases and the 48 vectors (`cases.json`, `keys/test-ring.json`, public keys only);
+- answers on §2.1–§2.5;
+- the founder's go-ahead to change the publishing contract (F-24).
+
+The vectors should be pushed to a repository this session can read, or relayed through the founder, because this
+session cannot reach the LifeOS session. With them, the build is about a day: the verifier on `node:crypto`, the attach
+route, evidence and readiness, the serve route, contract §4b, and tests that run the shared cases.
