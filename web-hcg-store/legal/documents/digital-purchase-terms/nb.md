@@ -2,7 +2,7 @@
 id: digital-purchase-terms
 language: nb
 title: Kjøpsvilkår for digitale ytelser
-version: 0.1.0
+version: 0.1.1
 status: draft
 phase: first-party-launch
 category: commerce-payments
@@ -69,7 +69,7 @@ Vi kommuniserer på norsk og engelsk.
 
 5.3 Du belastes når du fullfører betalingen. Betalingen regnes først som bekreftet når HCG Payments har bekreftet den overfor butikken. En kvitteringsside, en videresending eller en melding i nettleseren er ikke i seg selv en bekreftelse.
 
-5.4 Du må fullføre betalingen innenfor betalingsvinduet (for tiden 35 minutter). Gjør du ikke det, bortfaller bestillingen, og du belastes ikke.
+5.4 Bestillingen din er reservert i 30 minutter. Du må fullføre betalingen innen da. Gjør du ikke det, bortfaller bestillingen, og du belastes ikke.
 
 ## 6. Slik bestiller du
 

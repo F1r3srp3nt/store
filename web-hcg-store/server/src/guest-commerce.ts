@@ -68,8 +68,14 @@ export const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
 /** Statuses in which money was taken (the purchase exists for the customer, whatever happens next). */
 const PAID: readonly OrderStatus[] = ["payment_confirmed", "fulfillment_pending", "fulfilled", "refunded", "disputed"];
 
-/** 35 minutes: Stripe Checkout sessions must stay open at least 30 minutes after HCG Payments creates them. */
-const ORDER_PAYMENT_WINDOW_MS = 35 * 60 * 1000;
+/**
+ * 30 minutes: the order's reservation (agreed with HCG Payments, docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md). HCG Payments
+ * creates the Stripe Checkout session at once with `expires_at` as its expiry (Stripe's minimum is 30 minutes after
+ * creation) and actively expires it at `expires_at`, so no new payment can start after it.
+ */
+export const ORDER_PAYMENT_WINDOW_MS = 30 * 60 * 1000;
+/** How far HCG Payments' confirmation time may be after the Store received it before it is distrusted (clock skew). */
+const SUCCEEDED_AT_MAX_AHEAD_MS = 2 * 60 * 1000;
 const PURCHASE_SESSION_MS = 14 * 24 * 3600 * 1000;
 const RECOVERY_SESSION_MS = 30 * 60 * 1000;
 const RECOVERY_CHALLENGE_MS = 15 * 60 * 1000;
@@ -91,19 +97,46 @@ interface OrderRow {
   created_at: number; expires_at: number; updated_at: number;
   delivery_mode: "immediate" | "after-withdrawal-period"; deliver_after: number | null; language: string | null; legal_set: string | null;
   confirmed_at: number | null; withdrawal_requested_at: number | null;
+  paid_at: number | null; paid_at_source: string | null; licence_entitlements: string | null;
+  founding_late_refund: "requested" | "completed" | "failed" | null; founding_late_refund_requested_at: number | null;
+  founding_late_refund_updated_at: number | null; founding_late_refund_ref: string | null;
 }
 /**
- * The licence entitlements an order receives (claim `ent`): the offer's, only if the order was paid within its own
- * payment window. The offer is locked when the order is created, and an order can only be created while the offer is on
- * sale, so an order started before an offer ends and paid within its window keeps the offer's entitlements; a payment
- * that arrives after the order expired (a late payment, honoured and flagged) receives the licence without them.
+ * The licence entitlements an order receives (claim `ent`). Since migration 22 they are decided once, when the payment
+ * is confirmed, and recorded on the order (`licence_entitlements`): the offer's entitlements, because a founding order
+ * paid after its reservation is never fulfilled at all (foundingLate). An order confirmed before migration 22 has no
+ * recorded decision and keeps the earlier rule: the offer's entitlements, unless the payment was late.
  *
- * PROVISIONAL: this is LifeOS's recommended rule for the Founding Player boundary. The founder has not yet decided it
- * (legal/READINESS.md F-15); this function is the only place the rule lives.
+ * The offer is locked when the order is created, and an order can only be created while the offer is on sale, so an
+ * order started before an offer ends and paid within its reservation keeps the offer's entitlements.
  */
-export function licenceEntitlements(order: { late_payment: number }, offer: Pick<Offer, "licence">): string[] {
+export function licenceEntitlements(order: { late_payment: number; licence_entitlements?: string | null }, offer: Pick<Offer, "licence">): string[] {
+  if (order.licence_entitlements != null) return JSON.parse(order.licence_entitlements) as string[];
   if (order.late_payment) return [];
   return [...(offer.licence?.entitlements ?? [])];
+}
+
+/**
+ * When the money was confirmed, for the reservation decision and the licence's purchase time `pat`: HCG Payments'
+ * `succeeded_at` (the provider's clock), if it is no earlier than the order and no more than two minutes after the Store
+ * received the confirmation; otherwise the Store's receipt time, with the reason.
+ */
+export function paidAt(order: { created_at: number }, view: Pick<PaymentRequestView, "succeeded_at" | "succeeded_at_source">, receivedAt: number): { at: number; source: string } {
+  if (!view.succeeded_at) return { at: receivedAt, source: "receipt" };
+  const at = Date.parse(view.succeeded_at);
+  if (!Number.isFinite(at)) return { at: receivedAt, source: "receipt:unparseable" };
+  if (at < order.created_at) return { at: receivedAt, source: "receipt:before_order" };
+  if (at > receivedAt + SUCCEEDED_AT_MAX_AHEAD_MS) return { at: receivedAt, source: "receipt:ahead_of_receipt" };
+  return { at, source: view.succeeded_at_source ?? "charge" };
+}
+
+/**
+ * Founder decision B6 (relayed by LifeOS, 14 Dec 2026; legal/READINESS.md F-15): a payment for an offer that carries
+ * licence entitlements (the Founding Player offer) confirmed after the order's reservation ended receives no licence of
+ * any kind; HCG Payments refunds it in full. Standard offers are unaffected: a late payment is honoured and flagged.
+ */
+export function foundingLate(order: { expires_at: number }, offer: Pick<Offer, "licence"> | undefined, paid: number): boolean {
+  return !!offer?.licence?.entitlements?.length && paid > order.expires_at;
 }
 
 interface CustomerRow { id: string; email_hash: string; email_sealed: string; created_at: number; claimed_sub: string | null; claimed_at: number | null }
@@ -262,7 +295,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const ent = issued ? (storedLicensePayload(issued.token).ent ?? []) : [];
     for (const gr of grantsOf(offer)) {
       if (deps.authority.canGrant) deps.authority.grant(sub, offer.centralProductId, gr.edition, `guest:${o.id}`, null);
-      if (deps.outbox?.enabled) deps.outbox.setActive(deps.outbox.key("store-guest", o.id, gr.centralEdition), sub, offer.centralProductId, gr.centralEdition, o.confirmed_at ?? o.created_at, null, gr.features, ent);
+      if (deps.outbox?.enabled) deps.outbox.setActive(deps.outbox.key("store-guest", o.id, gr.centralEdition), sub, offer.centralProductId, gr.centralEdition, o.paid_at ?? o.confirmed_at ?? o.created_at, null, gr.features, ent);
     }
   }
   function revokeCentral(o: OrderRow, reason: "refund" | "chargeback") {
@@ -282,6 +315,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function fulfil(orderId: string): OrderRow {
     let o = getOrder(orderId)!;
+    // A founding payment confirmed after its reservation is refunded, never fulfilled (B6).
+    if (o.founding_late_refund !== null) return o;
     // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
     if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
@@ -290,7 +325,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     try {
       return transaction(db, () => {
         const cur = getOrder(orderId)!;
-        if (cur.status !== "fulfillment_pending") return cur;
+        if (cur.status !== "fulfillment_pending" || cur.founding_late_refund !== null) return cur;
         deps.hooks?.beforeFulfil?.(cur.id);
         const offer = offerOf(cur);
         if (!offer || !offer.licence) throw new Error("offer_unavailable_for_fulfilment");
@@ -302,7 +337,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         const token = signLicense(signer, {
           lic, prod: cur.product_id, ed: cur.edition_id, typ: offer.licence.type, pref: cur.reference, iat: Math.floor(t / 1000), nbf: Math.floor(cur.created_at / 1000), exp: null,
           upd: { policy: offer.licence.updates, major: offer.licence.major }, mode: cfg.mode === "test" ? "test" : "live",
-          ...(cur.confirmed_at !== null ? { pat: Math.floor(cur.confirmed_at / 1000) } : {}),
+          ...((cur.paid_at ?? cur.confirmed_at) !== null ? { pat: Math.floor((cur.paid_at ?? cur.confirmed_at)! / 1000) } : {}),
           ...(ent.length ? { ent } : {}),
         });
         db.prepare("INSERT OR IGNORE INTO licences (id, order_id, kid, token, issued_at) VALUES (?, ?, ?, ?, ?)").run(lic, cur.id, signer.kid, token, t);
@@ -335,7 +370,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const prior = storedLicensePayload(row.token);
       const offer = offerOf(o);
       const ent = prior.ent ?? (offer ? licenceEntitlements(o, offer) : []);
-      const pat = prior.pat ?? (o.confirmed_at !== null ? Math.floor(o.confirmed_at / 1000) : undefined);
+      const purchased = o.paid_at ?? o.confirmed_at;
+      const pat = prior.pat ?? (purchased !== null ? Math.floor(purchased / 1000) : undefined);
       const t = now();
       const { ent: _e, pat: _p, ...rest } = prior;
       const token = reissueLicense(withSigner, { ...rest, ...(pat !== undefined ? { pat } : {}), ...(ent.length ? { ent } : {}) }, Math.floor(t / 1000));
@@ -363,6 +399,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const o = getOrder(orderId);
     if (!o) return null;
     if (o.status !== "fulfillment_pending" && o.status !== "payment_confirmed") return o;
+    if (o.founding_late_refund !== null) return o;
     if (o.fulfilment_attempts >= MAX_FULFILMENT_ATTEMPTS) return o;
     return fulfil(orderId);
   }
@@ -503,6 +540,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       customer: { type: "guest", ref: created.customer.id, email: body.email }, currency: o.currency, amount: o.amount,
       tax: { amount: o.tax_amount, rate_basis_points: o.tax_rate_bp, inclusive: true, jurisdiction: o.tax_jurisdiction },
       expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS,
+      // Founding offers only: HCG Payments refunds, in full and once, a payment that succeeds after the reservation (B6).
+      ...(offer.licence?.entitlements?.length ? { late_payment_policy: "refund" as const } : {}),
       // delivery_mode is sent only for deferred orders, which HCG Payments receives only once the amendment is agreed.
       terms: deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
     };
@@ -541,6 +580,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       product: { id: o.product_id, name: product?.name ?? o.product_id }, edition: o.edition_id ? { id: o.edition_id, name: edition?.name ?? o.edition_id } : null,
       currency: o.currency, amount: o.amount, taxAmount: o.tax_amount, taxRateBasisPoints: o.tax_rate_bp, taxJurisdiction: o.tax_jurisdiction,
       createdAt: new Date(o.created_at).toISOString(), latePayment: !!o.late_payment,
+      reservedUntil: new Date(o.expires_at).toISOString(),
+      foundingLateRefund: o.founding_late_refund,
       refund: { status: o.refund_status, amount: o.refunded_amount }, dispute: o.dispute_status,
       entitlement: ent ? ent.status : null,
       licence: licence && ent && ent.status !== "revoked" ? { id: licence.id, format: LICENSE_FORMAT, keyId: licence.kid, token: licence.token, issuedAt: new Date(licence.issued_at).toISOString() } : null,
@@ -729,11 +770,19 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
             return "retry";
           }
           if (PAID.includes(o.status)) return outcome("already_confirmed");
-          const late = o.status === "expired" || o.status === "cancelled" || now() > o.expires_at;
           const t = now();
+          const paid = paidAt(o, view, t);
+          const offer = offerOf(o);
+          const late = o.status === "cancelled" || paid.at > o.expires_at;
+          const held = foundingLate(o, offer, paid.at);
           const deliverAfter = o.delivery_mode === "after-withdrawal-period" ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
-          transition(o, "payment_confirmed", e.type, { event: e.event_id, late, deliverAfter }, { verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter });
-          return outcome("confirmed");
+          const ent = held || !offer ? [] : [...(offer.licence?.entitlements ?? [])];
+          transition(o, "payment_confirmed", e.type, { event: e.event_id, late, deliverAfter, paidAt: paid.at, paidAtSource: paid.source, ...(held ? { foundingLate: true } : {}) }, {
+            verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter,
+            paid_at: paid.at, paid_at_source: paid.source, licence_entitlements: JSON.stringify(ent),
+            ...(held ? { founding_late_refund: "requested", founding_late_refund_requested_at: t, founding_late_refund_updated_at: t } : {}),
+          });
+          return outcome(held ? "confirmed_founding_late" : "confirmed");
         }
         case "payment.failed":
           if (view.status !== "failed" || !TRANSITIONS[o.status].includes("payment_failed")) return outcome("ignored");
@@ -751,7 +800,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           const refunded = Math.min(view.refunded_amount, o.amount);
           if (refunded <= o.refunded_amount) return outcome("ignored_stale");
           if (refunded >= o.amount) {
-            transition(o, "refunded", e.type, { event: e.event_id, refunded }, { refunded_amount: refunded, refund_status: "full" });
+            transition(o, "refunded", e.type, { event: e.event_id, refunded }, {
+              refunded_amount: refunded, refund_status: "full",
+              ...(o.founding_late_refund === "requested" || o.founding_late_refund === "failed"
+                ? { founding_late_refund: "completed", founding_late_refund_updated_at: now(), founding_late_refund_ref: e.refund_id ?? o.founding_late_refund_ref }
+                : {}),
+            });
             revokeEntitlement(o, "refund");
           } else {
             // A partial refund is a price adjustment: the purchase and its licence stay (policy pending review).
@@ -761,7 +815,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           return outcome("applied");
         }
         case "refund.failed":
-          db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause) VALUES (?, ?, ?, ?, 'refund_failed')").run(o.id, now(), o.status, o.status);
+          // A failed late-payment refund stays open for HCG staff (founding-late-refunds CLI) until a refund succeeds.
+          // The Store never asks for another refund: HCG Payments' refund is keyed to the payment request.
+          if (o.founding_late_refund === "requested") {
+            db.prepare("UPDATE orders SET founding_late_refund = 'failed', founding_late_refund_updated_at = ?, founding_late_refund_ref = COALESCE(?, founding_late_refund_ref), updated_at = ? WHERE id = ?").run(now(), e.refund_id ?? null, now(), o.id);
+          }
+          db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'refund_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ event: e.event_id, ...(e.refund_id ? { refund: e.refund_id } : {}), ...(o.founding_late_refund ? { foundingLate: true } : {}) }));
           return outcome("recorded");
         case "dispute.opened":
           if (view.dispute_status !== "open" || !TRANSITIONS[o.status].includes("disputed")) return outcome("ignored");
@@ -784,7 +843,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       }
     });
     // Fulfilment runs after the payment is recorded, in its own step: its failure never undoes the payment.
-    if (confirmedNow === "confirmed") {
+    if (confirmedNow === "confirmed_founding_late") {
+      notify(getOrder(o0.id)!, "founding-late-refund", foundingLateText(getOrder(o0.id)!));
+    } else if (confirmedNow === "confirmed") {
       const done = fulfil(o0.id);
       // The durable purchase confirmation (angrerettloven: confirmation on a durable medium), in the buyer's language.
       notify(done, "receipt", confirmationText(done));
@@ -814,7 +875,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const money = (minor: number, currency: string, lang: LegalLanguage) => new Intl.NumberFormat(lang === "nb" ? "nb-NO" : "en-GB", { style: "currency", currency }).format(minor / 100);
 
   /** Sends a notice to the order's email address and records that it was sent (never the content). */
-  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed", body: string) {
+  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed" | "founding-late-refund", body: string) {
     const c = o.guest_customer_id ? getCustomer(o.guest_customer_id) : undefined;
     const email = c ? unseal(cfg.secretKey, c.email_sealed, `guest-email:${c.id}`) : null;
     const sent = email ? mailer.send(email, template, body) : false;
@@ -828,6 +889,29 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return db.prepare("SELECT consent_id, text_version, language, text_sha256, at FROM order_consents WHERE order_id = ? ORDER BY at, consent_id").all(orderId) as { consent_id: keyof typeof CONSENT_TEXTS; text_version: string; language: LegalLanguage; text_sha256: string; at: number }[];
   }
   const withdrawalDeadline = (o: OrderRow) => (o.confirmed_at ?? o.created_at) + WITHDRAWAL_PERIOD_DAYS * DAY_MS;
+
+  /** B6: the payment came after the reservation ended, so no licence is issued and the full amount is refunded. */
+  function foundingLateText(o: OrderRow): string {
+    const lang = langOf(o);
+    const nb = lang === "nb";
+    const product = findProduct(registry, o.product_id);
+    const offer = offerOf(o);
+    const lines: string[] = [nb ? "Betalingen kom etter reservasjonen – HCG Store" : "Your payment arrived after the reservation – HCG Store", ""];
+    if (cfg.mode === "test") lines.push(nb ? "TESTMODUS: ingen ekte betaling." : "TEST MODE: no real payment.", "");
+    lines.push(
+      `${nb ? "Ordrereferanse" : "Order reference"}: ${o.reference}`,
+      `${nb ? "Produkt" : "Product"}: ${product?.name ?? o.product_id} (${offer?.title ?? o.offer_id})`,
+      `${nb ? "Reservasjonen gjaldt til" : "Reserved until"}: ${oslo(o.expires_at, lang)}`,
+      `${nb ? "Betaling bekreftet" : "Payment confirmed"}: ${o.paid_at ? oslo(o.paid_at, lang) : "—"}`,
+      `${nb ? "Beløp" : "Amount"}: ${money(o.amount, o.currency, lang)}`,
+      "",
+      nb
+        ? "Betalingen ble bekreftet etter at reservasjonen din var utløpt. Derfor er ingen lisens utstedt, og hele beløpet blir refundert til samme betalingsmåte. Du trenger ikke gjøre noe."
+        : "Your payment was confirmed after your reservation had ended. No licence has been issued, and the full amount is being refunded to the same payment method. You do not need to do anything.",
+    );
+    if (seller) lines.push("", nb ? "Selger:" : "Seller:", ...sellerLines(seller, lang).map((l) => `  ${l}`));
+    return lines.join("\n");
+  }
 
   /** The purchase confirmation: seller, product, licence, price, delivery, withdrawal and the exact documents agreed to. */
   function confirmationText(o: OrderRow): string {

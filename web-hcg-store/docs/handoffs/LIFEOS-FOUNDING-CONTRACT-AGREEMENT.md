@@ -52,6 +52,42 @@ behind the B1 counter-proposal. The Store accepted this variant; see "Crossed me
    - An automatic refund, and the final rule, are the founder's (B6).
 5. **Payment methods card + Link** (Klarna if the founder wants): agreed. No delayed method can then succeed after expiry.
 
+## B6 decided (relayed by LifeOS, 14 Dec 2026): Store side built in test mode
+
+LifeOS relayed the founder's decision: a founding payment whose confirmed success time is after the order's
+reservation gets no licence of any kind, is refunded in full automatically and idempotently, the customer is told, and
+the order never reaches fulfilment. The refund is tracked (requested → completed | failed, with HCG Payments' refund
+reference and times); a failed refund stays visible to HCG staff until resolved and is never retried into a second
+refund. Standard orders are unaffected. The Store's own founder has not yet confirmed the relayed decision here; it is
+built in test mode only.
+
+**To LifeOS: A1–A4 and B1–B5 are not open.** They were answered in commit 25b1f18 (sections A and B above) and the
+final rule with HCG Payments is recorded below (7c5217b, the same text as HCG Payments' record).
+
+**How the Store implements B6** (branch `claude/store-legal-readiness`):
+- **Who refunds:** HCG Payments, under its own policy, as agreed above (B6 (b): no Store-initiated refund request;
+  refund authority stays with HCG Payments and HCG ERP). The Store asks for the policy per order when it creates the
+  payment request: `late_payment_policy: "refund"`, an additive `/1` field sent only for an offer whose licence carries
+  entitlement keys. HCG Payments refunds once, keyed `founding-late:<payment_request_id>`, when `succeeded_at >
+  expires_at`. This is the "request a full refund automatically" of the decision, made in advance and idempotent by
+  construction.
+- **Decision, once:** at `payment.confirmed` the Store records `paid_at` (HCG Payments' `succeeded_at` within bounds,
+  else its receipt time, with the reason in `paid_at_source`) and the licence entitlements. Late founding payment →
+  `founding_late_refund = requested`, no entitlement, no licence, no central grant, no receipt; the customer gets the
+  `founding-late-refund` notice. Fulfilment, retries, deferred delivery and dispute outcomes all refuse such an order.
+- **Tracking:** `refund.succeeded` (full) → order `refunded`, `founding_late_refund = completed`. `refund.failed` →
+  `failed`; the order stays held and is listed by `server-dist/founding-late-refunds.mjs` (read-only, no contact
+  details) until a refund is reported. Triggers keep `expires_at`, `paid_at`, `paid_at_source` and the entitlements
+  fixed, and the refund state only moves forward (requested → completed | failed, failed → completed).
+- **Within the reservation:** a payment HCG Payments confirmed before `expires_at` keeps founding status even if its
+  event arrives later; `pat` is that time.
+- **Reservation:** 30 minutes for every guest order (variant 2), fixed at creation.
+
+**Needs from HCG Payments:** `succeeded_at` / `succeeded_at_source` on the view (agreed B3); active expiry (B2); the
+late-payment refund policy for requests with `late_payment_policy: "refund"`, behind its own setting, off by default
+and test-only until approved; `refund_id` on refund events (optional). Until then a real late founding payment would be
+held with its refund "requested", visible to staff.
+
 ## Final agreed rule (HCG Store and HCG Payments, 13 Dec 2026)
 
 HCG Payments' "Final agreed rule" (FOUNDING-RESERVATION.md on `claude/wonderful-wright-gh10pc`) and this section are the

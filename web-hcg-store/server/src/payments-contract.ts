@@ -43,6 +43,12 @@ export interface PaymentRequestInput {
   expires_at: string;
   return_destinations: typeof RETURN_DESTINATIONS;
   /**
+   * PROPOSED additive field (docs/contracts/hcg-store-payments-v1.md, Founding Player reservation): "refund" asks HCG
+   * Payments to refund automatically, in full and once, a payment that succeeds after `expires_at`. Sent only for orders
+   * whose offer carries licence entitlements (the Founding Player offer). Absent: a late payment is confirmed as today.
+   */
+  late_payment_policy?: "refund";
+  /**
    * delivery_consent=false (deferred delivery after the withdrawal period) is a PROPOSED amendment
    * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
    */
@@ -60,6 +66,13 @@ export const PaymentRequestViewSchema = z.object({
   checkout_url: z.string().nullable(),
   expires_at: z.string(),
   mode: z.enum(["test", "live"]),
+  /**
+   * Additive within /1 (agreed with HCG Payments, docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md): when the provider confirmed the money, by
+   * the provider's clock, set once. `charge`: the succeeded Charge's creation time; `async_event`: a delayed method's
+   * async-payment-succeeded event. Older HCG Payments versions omit it.
+   */
+  succeeded_at: z.string().nullable().optional(),
+  succeeded_at_source: z.enum(["charge", "async_event"]).nullable().optional(),
   refunded_amount: z.number().int().min(0),
   dispute_status: z.enum(["none", "open", "won", "lost"]),
 });
@@ -80,6 +93,8 @@ export const PaymentEventSchema = z.object({
   correlation_id: z.string().max(100).optional(),
   /** refund.*: cumulative refunded amount (minor units). */
   refunded_amount: z.number().int().min(0).optional(),
+  /** refund.*: HCG Payments' refund reference (additive within /1; recorded for staff, never trusted for amounts). */
+  refund_id: z.string().max(100).optional(),
   /** Diagnostics only (HCG Payments review): the read-back of the payment request remains the confirmation. */
   amount: z.number().int().optional(),
   currency: z.string().optional(),
@@ -193,17 +208,18 @@ export class SimulatedPayments implements PaymentGateway {
     private readonly eventsSecret: Buffer,
   ) {}
 
-  private view(row: { id: string; request: string; status: string; refunded_amount: number; dispute_status: string }): PaymentRequestView {
+  private view(row: { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null }): PaymentRequestView {
     const r = JSON.parse(row.request) as PaymentRequestInput;
     return {
       contract: STORE_PAYMENTS_CONTRACT, id: row.id, store_order_id: r.store_order_id, status: row.status as PaymentRequestView["status"], amount: r.amount, currency: r.currency,
       tax_amount: r.tax.amount, checkout_url: row.status === "requires_payment" ? `/api/v1/test-payments/${row.id}` : null, expires_at: r.expires_at, mode: "test",
       refunded_amount: row.refunded_amount, dispute_status: row.dispute_status as PaymentRequestView["dispute_status"],
+      ...(row.succeeded_at ? { succeeded_at: new Date(row.succeeded_at).toISOString(), succeeded_at_source: "charge" as const } : {}),
     };
   }
 
   private row(id: string) {
-    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string } | undefined;
+    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at: number | null } | undefined;
   }
 
   async create(input: PaymentRequestInput, idempotencyKey: string) {
@@ -227,7 +243,12 @@ export class SimulatedPayments implements PaymentGateway {
   }
 
   /** Drives the simulated provider and reports the change as a signed event. Returns the event it sent. */
-  async act(id: string, action: "pay" | "processing" | "fail" | "cancel" | "expire" | "refund" | "partial-refund" | "dispute" | "dispute-won" | "dispute-lost", opts: { send?: boolean } = {}) {
+  /**
+   * `succeededAt` (pay): the provider's confirmation time, if not now (e.g. a success just before the deadline whose
+   * event arrives later). `lateRefund` (pay): how HCG Payments' automatic late-payment refund ends, for requests with
+   * `late_payment_policy: "refund"` that succeed after `expires_at` (default "succeed").
+   */
+  async act(id: string, action: "pay" | "processing" | "fail" | "cancel" | "expire" | "refund" | "partial-refund" | "dispute" | "dispute-won" | "dispute-lost", opts: { send?: boolean; succeededAt?: number; lateRefund?: "succeed" | "fail" } = {}) {
     const r = this.row(id);
     if (!r) throw new GatewayError(404, "not_found", "No such payment request.");
     const req = JSON.parse(r.request) as PaymentRequestInput;
@@ -236,7 +257,11 @@ export class SimulatedPayments implements PaymentGateway {
     let type: PaymentEvent["type"];
     let refunded: number | undefined;
     switch (action) {
-      case "pay": set("succeeded"); type = "payment.confirmed"; break;
+      case "pay":
+        set("succeeded");
+        this.db.prepare("UPDATE simulated_payment_requests SET succeeded_at = COALESCE(succeeded_at, ?) WHERE id = ?").run(opts.succeededAt ?? this.now(), id);
+        type = "payment.confirmed";
+        break;
       case "processing": set("processing"); type = "payment.processing"; break;
       case "fail": set("failed"); type = "payment.failed"; break;
       case "cancel": set("cancelled"); type = "payment_request.cancelled"; break;
@@ -253,6 +278,21 @@ export class SimulatedPayments implements PaymentGateway {
       amount: req.amount, currency: req.currency, payment_request_status: this.row(id)!.status,
     };
     if (opts.send !== false) await this.send(event);
+    // HCG Payments' automatic late-payment refund (proposed policy): once, in full, keyed to the payment request.
+    // Only on the payment's first success (HCG Payments keys this refund `founding-late:<payment request id>`).
+    if (action === "pay" && r.status !== "succeeded" && req.late_payment_policy === "refund") {
+      const cur = this.row(id)!;
+      if (cur.succeeded_at !== null && cur.succeeded_at > Date.parse(req.expires_at) && cur.refunded_amount < req.amount) {
+        const ok = (opts.lateRefund ?? "succeed") === "succeed";
+        if (ok) set(cur.status, req.amount);
+        const refundEvent: PaymentEvent = {
+          contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type: ok ? "refund.succeeded" : "refund.failed", occurred_at: new Date(this.now()).toISOString(), mode: "test",
+          store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, ...(ok ? { refunded_amount: req.amount } : {}), refund_id: `sre_${id.slice(-12)}`,
+          amount: req.amount, currency: req.currency, payment_request_status: this.row(id)!.status,
+        };
+        if (opts.send !== false) await this.send(refundEvent);
+      }
+    }
     return event;
   }
 

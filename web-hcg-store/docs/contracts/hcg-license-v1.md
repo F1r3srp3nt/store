@@ -34,7 +34,7 @@ HCGL1.<base64url(JSON payload)>.<base64url(Ed25519 signature over the ASCII byte
 | `upd` | update entitlement: `{ "policy": "all" \| "same-major", "major": n \| null }` |
 | `mode` | `test` or `live`; production app builds refuse `test` licences and `test-` keys |
 | `ent` | *optional*: entitlement keys granted with the purchase, from the offer's licence description (`licence.entitlements` in `server/data/offers.json`); each `[a-z0-9._-]{1,100}`, at most 32. Omitted when there are none. A key unlocks no software by itself |
-| `pat` | *optional*: original purchase time (seconds): when HCG Payments' verified confirmation was recorded (the `payment_confirmed` order event, `orders.confirmed_at`). Never the order's creation or fulfilment time, never rewritten |
+| `pat` | *optional*: original purchase time (seconds): when the money was confirmed — HCG Payments' `succeeded_at` if it is within bounds (no earlier than the order, at most 2 minutes after the Store received the confirmation), otherwise the time the Store recorded HCG Payments' verified confirmation (`orders.paid_at`, recorded once at `payment_confirmed`; orders confirmed before it fall back to `orders.confirmed_at`). Never the order's creation or fulfilment time, never rewritten |
 
 `ent` and `pat` were added within `/1`; they are optional, so licences issued before them stay valid. Any **other**
 unknown field still makes a licence `malformed`.

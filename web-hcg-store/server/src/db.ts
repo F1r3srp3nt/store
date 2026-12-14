@@ -852,6 +852,34 @@ const MIGRATIONS: string[] = [
    CREATE TRIGGER licences_identity_fixed BEFORE UPDATE OF id, order_id ON licences
      WHEN NEW.id IS NOT OLD.id OR NEW.order_id IS NOT OLD.order_id
      BEGIN SELECT RAISE(ABORT, 'licence records are never rewritten'); END;`,
+  // 22: the Founding Player reservation (docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md). An order's reservation end
+  // (`expires_at`) is fixed when the order is created. When HCG Payments confirms the payment, the Store records once
+  // when the money was confirmed (`paid_at`, from HCG Payments' read-back where it is within bounds, else the receipt
+  // time) and the entitlements the licence carries; neither is rewritten. A founding payment confirmed after the
+  // reservation ended is never fulfilled: HCG Payments refunds it in full, and its progress is tracked here
+  // (requested → completed | failed; a failed refund can still complete, never go back). Staff list the open ones with
+  // server-dist/founding-late-refunds.mjs.
+  `ALTER TABLE orders ADD COLUMN paid_at INTEGER;
+   ALTER TABLE orders ADD COLUMN paid_at_source TEXT;
+   ALTER TABLE orders ADD COLUMN licence_entitlements TEXT;
+   ALTER TABLE orders ADD COLUMN founding_late_refund TEXT CHECK (founding_late_refund IN ('requested', 'completed', 'failed'));
+   ALTER TABLE orders ADD COLUMN founding_late_refund_requested_at INTEGER;
+   ALTER TABLE orders ADD COLUMN founding_late_refund_updated_at INTEGER;
+   ALTER TABLE orders ADD COLUMN founding_late_refund_ref TEXT;
+   ALTER TABLE simulated_payment_requests ADD COLUMN succeeded_at INTEGER;
+   CREATE TRIGGER orders_reservation_fixed BEFORE UPDATE OF expires_at ON orders WHEN NEW.expires_at IS NOT OLD.expires_at
+     BEGIN SELECT RAISE(ABORT, 'the reservation end is never rewritten'); END;
+   CREATE TRIGGER orders_payment_decision_fixed BEFORE UPDATE OF paid_at, paid_at_source, licence_entitlements ON orders
+     WHEN (OLD.paid_at IS NOT NULL AND NEW.paid_at IS NOT OLD.paid_at)
+       OR (OLD.paid_at_source IS NOT NULL AND NEW.paid_at_source IS NOT OLD.paid_at_source)
+       OR (OLD.licence_entitlements IS NOT NULL AND NEW.licence_entitlements IS NOT OLD.licence_entitlements)
+     BEGIN SELECT RAISE(ABORT, 'the payment decision is never rewritten'); END;
+   CREATE TRIGGER orders_founding_late_refund_forward BEFORE UPDATE OF founding_late_refund ON orders
+     WHEN NEW.founding_late_refund IS NOT OLD.founding_late_refund AND NOT (
+       (OLD.founding_late_refund IS NULL AND NEW.founding_late_refund = 'requested')
+       OR (OLD.founding_late_refund = 'requested' AND NEW.founding_late_refund IN ('completed', 'failed'))
+       OR (OLD.founding_late_refund = 'failed' AND NEW.founding_late_refund = 'completed'))
+     BEGIN SELECT RAISE(ABORT, 'a late-payment refund only moves forward'); END;`,
 ];
 
 /**

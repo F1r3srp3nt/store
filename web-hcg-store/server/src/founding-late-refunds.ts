@@ -1,0 +1,26 @@
+import type { DatabaseSync } from "node:sqlite";
+
+export interface FoundingLateRefund {
+  orderId: string; reference: string; offerId: string; paymentRequestId: string | null; amount: number; currency: string;
+  reservedUntil: string; paidAt: string | null; paidAtSource: string | null;
+  refund: "requested" | "completed" | "failed"; requestedAt: string | null; updatedAt: string | null; refundRef: string | null;
+}
+
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+/** Founding payments confirmed after their reservation (B6), oldest first; open ones (requested or failed) unless `all`. */
+export function foundingLateRefunds(db: DatabaseSync, opts: { all?: boolean } = {}): FoundingLateRefund[] {
+  const rows = db.prepare(`SELECT id, reference, offer_id, payment_request_id, amount, currency, expires_at, paid_at, paid_at_source,
+      founding_late_refund, founding_late_refund_requested_at, founding_late_refund_updated_at, founding_late_refund_ref
+    FROM orders WHERE founding_late_refund IS NOT NULL ${opts.all ? "" : "AND founding_late_refund != 'completed'"}
+    ORDER BY founding_late_refund_requested_at, id`).all() as {
+      id: string; reference: string; offer_id: string; payment_request_id: string | null; amount: number; currency: string; expires_at: number;
+      paid_at: number | null; paid_at_source: string | null; founding_late_refund: FoundingLateRefund["refund"];
+      founding_late_refund_requested_at: number | null; founding_late_refund_updated_at: number | null; founding_late_refund_ref: string | null;
+    }[];
+  return rows.map((r) => ({
+    orderId: r.id, reference: r.reference, offerId: r.offer_id, paymentRequestId: r.payment_request_id, amount: r.amount, currency: r.currency,
+    reservedUntil: iso(r.expires_at)!, paidAt: iso(r.paid_at), paidAtSource: r.paid_at_source, refund: r.founding_late_refund,
+    requestedAt: iso(r.founding_late_refund_requested_at), updatedAt: iso(r.founding_late_refund_updated_at), refundRef: r.founding_late_refund_ref,
+  }));
+}

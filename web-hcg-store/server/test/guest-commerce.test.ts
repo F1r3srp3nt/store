@@ -189,11 +189,13 @@ describe("Founding Player boundary (server clock, 1 January 2027 00:00 Europe/Os
     to(h, -10 * 60_000);
     const c = h.anonymous();
     const o = await body(await order(h, c, FOUNDING));
-    // The payment window is 35 minutes (Stripe needs at least 30 after HCG Payments creates the session).
-    to(h, 24 * 60_000);
+    // The reservation is 30 minutes (agreed with HCG Payments, docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md). This offer carries no licence
+    // entitlements, so a late payment is honoured and flagged (only founding entitlement offers are refunded, B6).
+    to(h, 19 * 60_000);
     expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).status).toBe("awaiting_payment");
-    to(h, 25 * 60_000);
+    to(h, 20 * 60_000);
     expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).status).toBe("expired");
+    to(h, 21 * 60_000); // the money is confirmed a minute after the reservation ended
     await h.app.guest.simulated!.act(paymentRequestOf(h, o.orderId), "pay");
     const view = await body(await c.get(`/api/v1/orders/${o.orderId}`));
     expect(view).toMatchObject({ status: "fulfilled", amount: 69900, latePayment: true });

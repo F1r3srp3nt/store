@@ -217,7 +217,7 @@ B13.2 De hører til lisensen: De følger med når du installerer på nytt, flytt
 
 B13.3 Andre HCG-applikasjoner som støtter det, kan vise Founding Player-statusen og PIP-kosmetikken. Det gir ingen lisens til disse applikasjonene. [[FOUNDER: confirm that PIP is recognised in other HCG applications]]
 
-B13.4 Founding Player-lisensen utstedes for bestillinger som legges inn mens tilbudet gjelder, og som betales innen bestillingens betalingsfrist. [[FOUNDER: decide F-15, an order placed before the offer ends and paid after it]]
+B13.4 Founding Player-lisensen utstedes for en bestilling som legges inn mens tilbudet gjelder, og som betales innen reservasjonen på 30 minutter. Blir betalingen bekreftet etter at reservasjonen er utløpt, utstedes ingen lisens av noe slag: vi gir deg beskjed, og hele beløpet refunderes automatisk til samme betalingsmåte. [[FOUNDER: confirm decision B6 / F-15 as relayed by LifeOS on 14 December 2026]]
 
 ### B14. Prøveperiode
 

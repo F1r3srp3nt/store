@@ -79,10 +79,18 @@ payment request; with a different body, `409 idempotency_conflict`. Never create
 - `return_destinations` are **identifiers**, never URLs. HCG Payments maps them to return URLs it has registered for the
   Store's origin: `store.purchase-complete` → `https://<store>/purchase/complete?order={store_order_id}`,
   `store.checkout-cancelled` → `https://<store>/purchase/complete?order={store_order_id}&cancelled=1`.
-- `expires_at` is the Store's payment window: **35 minutes** from order creation, because Stripe Checkout sessions must
-  stay open at least 30 minutes after creation. HCG Payments sets Stripe's expiry to `max(expires_at, now + 31 min)` and
-  reports the request expired at `expires_at`; money that arrives later is still confirmed (the Store fulfils it as a
-  late payment).
+- `expires_at` is the order's reservation: **30 minutes** from order creation, fixed when the order is created (agreed
+  with HCG Payments, docs/handoffs/LIFEOS-FOUNDING-CONTRACT-AGREEMENT.md "Final agreed rule"). HCG Payments creates the
+  Stripe Checkout session at once with Stripe's minimum lifetime and actively expires it at `expires_at`. Money that
+  arrives later is still confirmed; for a standard offer the Store fulfils it as a late payment (flagged).
+  *(Superseded: 35 minutes with Stripe expiry `max(expires_at, now + 31 min)`.)*
+- `late_payment_policy` *(PROPOSED, additive)*: `"refund"`, sent only for an offer whose licence carries entitlement keys
+  (the Founding Player offer). It asks HCG Payments to refund, automatically, in full and once, a payment whose
+  `succeeded_at` is after `expires_at` (founder decision B6, relayed by LifeOS on 14 Dec 2026), with an idempotency key
+  of its own such as `founding-late:<payment_request_id>`. HCG Payments decides how it runs this policy (behind its own
+  setting, off by default, test-only until approved). The Store never fulfils such a payment and never sends a refund
+  request of its own: it holds the order and tracks the refund from `refund.succeeded` / `refund.failed`. Absent: as
+  today.
 - Unknown `x-hcg-contract` → `400 unsupported_contract`. Within `/1` fields are only ever added, never changed or removed.
 
 ### `GET /v1/store-orders/payment-requests/:id`
@@ -94,8 +102,16 @@ Both endpoints answer with the payment request view:
   "status": "requires_payment | processing | succeeded | failed | expired | cancelled",
   "amount": 69900, "currency": "NOK", "tax_amount": 13980,
   "checkout_url": "https://checkout.stripe.com/… | null", "expires_at": "…", "mode": "test | live",
-  "refunded_amount": 0, "dispute_status": "none | open | won | lost" }
+  "refunded_amount": 0, "dispute_status": "none | open | won | lost",
+  "succeeded_at": "… | null", "succeeded_at_source": "charge | async_event | null" }
 ```
+
+`succeeded_at` / `succeeded_at_source` (additive, agreed B3): when the provider confirmed the money, set once —
+`charge` is the succeeded Charge's `created` time, `async_event` the `checkout.session.async_payment_succeeded` event's
+time. The Store uses it for the reservation decision and the licence's purchase time `pat` only if it is no earlier than
+the order and no more than 2 minutes after the Store received the confirmation; otherwise it uses its own receipt time
+and records why (`orders.paid_at_source`). Refund events may carry `refund_id` (HCG Payments' refund reference, additive),
+which the Store records for staff.
 
 The Store sends the browser only to `checkout_url` values on `https://checkout.stripe.com` (and, in test mode with the
 simulated gateway, to its own `/api/v1/test-payments/…` page). In test mode only, it also accepts HCG Payments'
@@ -165,7 +181,7 @@ Any non-2xx answer except `duplicate` should be retried by HCG Payments with bac
 
 The Store decides the offer window with its own clock at order creation (e.g. the Founding Player offer ends at
 1 January 2027 00:00 Europe/Oslo = 2026-12-31T23:00:00Z). An order created before the boundary keeps its price for its
-35-minute payment window, even if payment completes after the boundary. New orders from the boundary get `410
+30-minute reservation, even if payment completes after the boundary. New orders from the boundary get `410
 offer_ended`. HCG Payments locks the price version on the payment request when it is created, by its own clock, and
 accepts payment for it after the boundary.
 

@@ -41,7 +41,7 @@ Baseline: contract `hcg.store-payments/1`, branch `claude/store-guest-commerce`,
 
 - Buying without an account: a guest gives an email address only. HCG Connect is optional.
 - Price authority: the Store's offer is the price. HCG Payments creates a Stripe Checkout session from it. Payment
-  results come from HCG Payments as signed events, and only a verified `paid` event fulfils an order. The window is 35 minutes.
+  results come from HCG Payments as signed events, and only a verified `paid` event fulfils an order. Each order is reserved for 30 minutes (agreed with HCG Payments; HCG Payments actively expires the checkout at the end).
 - Guest delivery: when payment is confirmed, the Store issues a signed licence (`hcg.license/1`). It is an
   Ed25519 `HCGL1.<payload>.<sig>`. It contains no directly identifying data (it carries a licence ID and the order reference, which
   HCG can link to the purchase email, so it is pseudonymous personal data for HCG), and the app verifies it offline. Access goes through an HttpOnly purchase cookie (14 days)

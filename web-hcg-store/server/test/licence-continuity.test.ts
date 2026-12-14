@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseStoreConfig } from "../src/config";
 import { ECOSYSTEM_KEY, ENTITLEMENT_KEYS, entitlementKeyProblem } from "../src/entitlement-keys";
-import { licenceEntitlements } from "../src/guest-commerce";
+import { foundingLateRefunds } from "../src/founding-late-refunds";
+import { foundingLate, licenceEntitlements, paidAt } from "../src/guest-commerce";
 import { licenseSigner, signLicense, storedLicensePayload, verifyLicense, type LicensePayload } from "../src/licensing";
 import { capturedMail } from "../src/mailer";
 import { startHarness, type Client, type Harness, type HarnessOptions } from "./harness";
@@ -87,27 +88,106 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     expect(typeof rp.pat).toBe("number");
   });
 
-  it("an order created before midnight and paid within its window is founding; paid after it expired, it is not (provisional rule F-15)", async () => {
+  it("an order created before midnight and paid within its reservation is founding; paid after it, no licence and a full refund (B6)", async () => {
     h = await start();
     to(h, -10 * 60_000);
     const c = h.anonymous();
     const c2 = h.anonymous();
     const inWindow = await order(h, c, FOUNDING, "a@example.test");
     const late = await order(h, c2, FOUNDING, "b@example.test");
-    to(h, 10 * 60_000); // 00:10, after the offer ended, inside both orders' payment windows
+    to(h, 10 * 60_000); // 00:10, after the offer ended, inside both orders' 30-minute reservations
     await h.app.guest.simulated!.act(prOf(h, inWindow.orderId), "pay");
-    to(h, 40 * 60_000); // 00:40: the second order's window has elapsed
+    to(h, 40 * 60_000); // 00:40: the second order's reservation ended at 00:20
     await h.app.guest.simulated!.act(prOf(h, late.orderId), "pay");
     const k = await keys(c);
     const a = await body(await c.get(`/api/v1/orders/${inWindow.orderId}`));
     const b = await body(await c2.get(`/api/v1/orders/${late.orderId}`));
-    expect(a).toMatchObject({ status: "fulfilled", latePayment: false });
-    expect(b).toMatchObject({ status: "fulfilled", latePayment: true });
+    expect(a).toMatchObject({ status: "fulfilled", latePayment: false, foundingLateRefund: null });
     expect(payloadOf(check(a.licence.token, k, h)).ent).toEqual(FOUNDING_KEYS);
-    expect(payloadOf(check(b.licence.token, k, h)).ent).toBeUndefined();
+    // The late founding order: no licence of any kind, never fulfilled, refunded in full by HCG Payments.
+    expect(b).toMatchObject({ status: "refunded", latePayment: true, foundingLateRefund: "completed", licence: null, entitlement: null, refund: { status: "full", amount: 69900 } });
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM licences WHERE order_id = ?").get(late.orderId)).toEqual({ n: 0 });
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM store_entitlements WHERE order_id = ?").get(late.orderId)).toEqual({ n: 0 });
+    const events = (h.db.prepare("SELECT to_status FROM order_events WHERE order_id = ? AND cause != 'notice' ORDER BY rowid").all(late.orderId) as { to_status: string }[]).map((e) => e.to_status);
+    expect(events).not.toContain("fulfillment_pending");
+    expect(events).not.toContain("fulfilled");
+    const mail = capturedMail(h.cfg, h.db, "b@example.test").map((m) => m.template);
+    expect(mail).toContain("founding-late-refund");
+    expect(mail).not.toContain("receipt");
+    expect(capturedMail(h.cfg, h.db, "b@example.test").find((m) => m.template === "founding-late-refund")!.body).toMatch(/No licence has been issued, and the full amount is being refunded/);
+    // Only founding orders ask HCG Payments for the late-payment refund policy.
+    const policy = (id: string) => JSON.parse((h!.db.prepare("SELECT request FROM simulated_payment_requests WHERE id = ?").get(prOf(h!, id)) as { request: string }).request).late_payment_policy;
+    expect(policy(late.orderId)).toBe("refund");
+    to(h, 60 * 60_000);
+    const regular = await order(h, h.anonymous(), REGULAR, "r@example.test");
+    expect(policy(regular.orderId)).toBeUndefined();
     // The rule itself, in one place.
+    expect(foundingLate({ expires_at: 1000 }, FOUNDING as any, 1000)).toBe(false);
+    expect(foundingLate({ expires_at: 1000 }, FOUNDING as any, 1001)).toBe(true);
+    expect(foundingLate({ expires_at: 1000 }, REGULAR as any, 5000)).toBe(false);
+    // Orders confirmed before the decision was recorded keep the earlier rule.
     expect(licenceEntitlements({ late_payment: 0 }, FOUNDING as any)).toEqual(FOUNDING_KEYS);
     expect(licenceEntitlements({ late_payment: 1 }, FOUNDING as any)).toEqual([]);
+    expect(licenceEntitlements({ late_payment: 1, licence_entitlements: "[\"x.y\"]" }, FOUNDING as any)).toEqual(["x.y"]);
+  });
+
+  it("a payment HCG Payments confirmed before the reservation ended is founding even if the event arrives later; pat is that time", async () => {
+    h = await start();
+    to(h, -10 * 60_000);
+    const c = h.anonymous();
+    const o = await order(h, c, FOUNDING);
+    const reservedUntil = (h.db.prepare("SELECT expires_at FROM orders WHERE id = ?").get(o.orderId) as { expires_at: number }).expires_at;
+    to(h, 20 * 60_000 + 30_000); // the event arrives 30 s after the reservation ended…
+    await h.app.guest.simulated!.act(prOf(h, o.orderId), "pay", { succeededAt: reservedUntil - 5_000 }); // …for money confirmed 5 s before it
+    const v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "fulfilled", latePayment: false, foundingLateRefund: null });
+    const p = payloadOf(check(v.licence.token, await keys(c), h));
+    expect(p.ent).toEqual(FOUNDING_KEYS);
+    expect(p.pat).toBe(Math.floor((reservedUntil - 5_000) / 1000));
+    const row = h.db.prepare("SELECT paid_at, paid_at_source, confirmed_at FROM orders WHERE id = ?").get(o.orderId) as { paid_at: number; paid_at_source: string; confirmed_at: number };
+    expect(row).toMatchObject({ paid_at: reservedUntil - 5_000, paid_at_source: "charge" });
+    expect(row.confirmed_at).toBe(h.clock.now()); // the Store's receipt time is kept separately
+    // HCG Payments' time is used only within bounds; otherwise the Store's receipt time, with the reason.
+    const view = (s: string | null) => ({ succeeded_at: s, succeeded_at_source: "charge" as const });
+    expect(paidAt({ created_at: 1_000_000 }, view(null), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt" });
+    expect(paidAt({ created_at: 1_000_000 }, view(new Date(999_000).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:before_order" });
+    expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 121_000).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:ahead_of_receipt" });
+    expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 119_000).toISOString()), 2_000_000)).toEqual({ at: 2_119_000, source: "charge" });
+    expect(paidAt({ created_at: 1_000_000 }, view("not a time"), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:unparseable" });
+  });
+
+  it("a failed late-payment refund stays open for staff, is never fulfilled or asked for again, and completes when HCG Payments refunds", async () => {
+    h = await start();
+    to(h, -10 * 60_000);
+    const c = h.anonymous();
+    const o = await order(h, c, FOUNDING);
+    to(h, 25 * 60_000);
+    const pr = prOf(h, o.orderId);
+    await h.app.guest.simulated!.act(pr, "pay", { lateRefund: "fail" });
+    let v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "payment_confirmed", foundingLateRefund: "failed", licence: null });
+    expect(foundingLateRefunds(h.db)).toEqual([expect.objectContaining({ orderId: o.orderId, reference: o.reference, refund: "failed", paymentRequestId: pr, refundRef: expect.any(String) })]);
+    expect(JSON.stringify(foundingLateRefunds(h.db))).not.toContain("guest@example.test");
+    // Fulfilment retries (operator, completion page, redelivery) never deliver it.
+    expect(h.app.guest.retryFulfilment(o.orderId)!.status).toBe("payment_confirmed");
+    expect(h.app.guest.fulfil(o.orderId).status).toBe("payment_confirmed");
+    // A second confirmation does not trigger a second refund.
+    const before = (h.db.prepare("SELECT COUNT(*) AS n FROM payment_event_receipts WHERE order_id = ? AND type LIKE 'refund.%'").get(o.orderId) as { n: number }).n;
+    await h.app.guest.simulated!.act(pr, "pay");
+    expect((h.db.prepare("SELECT COUNT(*) AS n FROM payment_event_receipts WHERE order_id = ? AND type LIKE 'refund.%'").get(o.orderId) as { n: number }).n).toBe(before);
+    // HCG staff resolve it in HCG Payments; the refund is reported and the order completes.
+    await h.app.guest.simulated!.act(pr, "refund");
+    v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "refunded", foundingLateRefund: "completed", licence: null });
+    expect(foundingLateRefunds(h.db)).toEqual([]);
+    expect(foundingLateRefunds(h.db, { all: true })).toHaveLength(1);
+    // The reservation end, the payment decision and the refund's progress are never rewritten or moved back.
+    expect(() => h!.db.prepare("UPDATE orders SET expires_at = expires_at + 1 WHERE id = ?").run(o.orderId)).toThrow(/never rewritten/);
+    expect(() => h!.db.prepare("UPDATE orders SET paid_at = paid_at - 1 WHERE id = ?").run(o.orderId)).toThrow(/never rewritten/);
+    expect(() => h!.db.prepare("UPDATE orders SET licence_entitlements = '[]' WHERE id = ?").run(o.orderId)).not.toThrow(); // same value
+    expect(() => h!.db.prepare("UPDATE orders SET licence_entitlements = '[\"a.b\"]' WHERE id = ?").run(o.orderId)).toThrow(/never rewritten/);
+    expect(() => h!.db.prepare("UPDATE orders SET founding_late_refund = 'requested' WHERE id = ?").run(o.orderId)).toThrow(/only moves forward/);
+    expect(() => h!.db.prepare("UPDATE orders SET founding_late_refund = NULL WHERE id = ?").run(o.orderId)).toThrow(/only moves forward/);
   });
 
   it("the purchase time is never rewritten", async () => {

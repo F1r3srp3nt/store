@@ -2,7 +2,7 @@
 id: digital-purchase-terms
 language: en
 title: Digital Content Purchase Terms
-version: 0.1.0
+version: 0.1.1
 status: draft
 phase: first-party-launch
 category: commerce-payments
@@ -69,7 +69,7 @@ We communicate in English and Norwegian.
 
 5.3 You are charged when you complete payment. A payment counts as confirmed only when HCG Payments has confirmed it to the Store. A success page, a redirect or a message in your browser is not confirmation on its own.
 
-5.4 You must complete payment within the checkout window (currently 35 minutes). If you do not, the order lapses and nothing is charged.
+5.4 Your order is reserved for 30 minutes. You must complete payment within that time. If you do not, the order lapses and nothing is charged.
 
 ## 6. The order process
 

@@ -217,7 +217,7 @@ B13.2 They belong to the licence: they survive reinstalling, moving to a new Mac
 
 B13.3 Other HCG applications that support them may show the Founding Player status and the PIP cosmetic. This gives no licence to those applications. [[FOUNDER: confirm that PIP is recognised in other HCG applications]]
 
-B13.4 A Founding Player licence is issued for orders placed while the offer is on sale and paid within the order's payment window. [[FOUNDER: decide F-15, an order placed before the offer ends and paid after it]]
+B13.4 A Founding Player licence is issued for an order placed while the offer is on sale and paid within its 30-minute reservation. If your payment is confirmed after the reservation has ended, no licence of any kind is issued: we tell you, and the full amount is refunded automatically to the same payment method. [[FOUNDER: confirm decision B6 / F-15 as relayed by LifeOS on 14 December 2026]]
 
 ### B14. Trial
 
