@@ -867,6 +867,7 @@ const MIGRATIONS: string[] = [
    ALTER TABLE orders ADD COLUMN founding_late_refund_updated_at INTEGER;
    ALTER TABLE orders ADD COLUMN founding_late_refund_ref TEXT;
    ALTER TABLE simulated_payment_requests ADD COLUMN succeeded_at INTEGER;
+   ALTER TABLE simulated_payment_requests ADD COLUMN refunds TEXT NOT NULL DEFAULT '[]';
    CREATE TRIGGER orders_reservation_fixed BEFORE UPDATE OF expires_at ON orders WHEN NEW.expires_at IS NOT OLD.expires_at
      BEGIN SELECT RAISE(ABORT, 'the reservation end is never rewritten'); END;
    CREATE TRIGGER orders_payment_decision_fixed BEFORE UPDATE OF paid_at, paid_at_source, licence_entitlements ON orders

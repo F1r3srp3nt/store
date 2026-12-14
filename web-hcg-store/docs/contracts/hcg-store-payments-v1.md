@@ -110,8 +110,13 @@ Both endpoints answer with the payment request view:
 `charge` is the succeeded Charge's `created` time, `async_event` the `checkout.session.async_payment_succeeded` event's
 time. The Store uses it for the reservation decision and the licence's purchase time `pat` only if it is no earlier than
 the order and no more than 2 minutes after the Store received the confirmation; otherwise it uses its own receipt time
-and records why (`orders.paid_at_source`). Refund events may carry `refund_id` (HCG Payments' refund reference, additive),
-which the Store records for staff.
+and records why (`orders.paid_at_source`). Refund events may carry `refund_id` (HCG Payments' refund reference, additive).
+
+`refunds` *(PROPOSED by HCG Payments, additive)*: `[{ id, key, status: requested | succeeded | failed, amount, currency,
+reason, requested_at, succeeded_at, failed_at, failure_code }]`. The Store takes a refund's state only from this signed
+read-back: a `refund.failed` event marks a late-payment refund failed only if the view shows the failed refund keyed
+`founding-late:<payment_request_id>` (and no succeeded one). Without `refunds`, the refund stays "requested" and listed
+for staff.
 
 The Store sends the browser only to `checkout_url` values on `https://checkout.stripe.com` (and, in test mode with the
 simulated gateway, to its own `/api/v1/test-payments/…` page). In test mode only, it also accepts HCG Payments'

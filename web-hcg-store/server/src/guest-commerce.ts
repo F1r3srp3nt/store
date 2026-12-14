@@ -803,7 +803,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
             transition(o, "refunded", e.type, { event: e.event_id, refunded }, {
               refunded_amount: refunded, refund_status: "full",
               ...(o.founding_late_refund === "requested" || o.founding_late_refund === "failed"
-                ? { founding_late_refund: "completed", founding_late_refund_updated_at: now(), founding_late_refund_ref: e.refund_id ?? o.founding_late_refund_ref }
+                ? { founding_late_refund: "completed", founding_late_refund_updated_at: now(), founding_late_refund_ref: (view.refunds?.find((x) => x.status === "succeeded" && x.key === `founding-late:${view.id}`) ?? view.refunds?.findLast((x) => x.status === "succeeded"))?.id ?? e.refund_id ?? o.founding_late_refund_ref }
                 : {}),
             });
             revokeEntitlement(o, "refund");
@@ -818,7 +818,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           // A failed late-payment refund stays open for HCG staff (founding-late-refunds CLI) until a refund succeeds.
           // The Store never asks for another refund: HCG Payments' refund is keyed to the payment request.
           if (o.founding_late_refund === "requested") {
-            db.prepare("UPDATE orders SET founding_late_refund = 'failed', founding_late_refund_updated_at = ?, founding_late_refund_ref = COALESCE(?, founding_late_refund_ref), updated_at = ? WHERE id = ?").run(now(), e.refund_id ?? null, now(), o.id);
+            // The failure is taken from the signed read-back (`refunds`), never from the event alone. An HCG Payments
+            // version without `refunds` cannot confirm it, so the refund stays "requested" (still listed for staff).
+            const failed = view.refunds?.find((x) => x.status === "failed" && x.key === `founding-late:${view.id}`);
+            if (!failed || view.refunds?.some((x) => x.status === "succeeded")) return outcome("ignored_stale");
+            db.prepare("UPDATE orders SET founding_late_refund = 'failed', founding_late_refund_updated_at = ?, founding_late_refund_ref = ?, updated_at = ? WHERE id = ?").run(now(), failed.id, now(), o.id);
           }
           db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'refund_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ event: e.event_id, ...(e.refund_id ? { refund: e.refund_id } : {}), ...(o.founding_late_refund ? { foundingLate: true } : {}) }));
           return outcome("recorded");
@@ -908,6 +912,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       nb
         ? "Betalingen ble bekreftet etter at reservasjonen din var utløpt. Derfor er ingen lisens utstedt, og hele beløpet blir refundert til samme betalingsmåte. Du trenger ikke gjøre noe."
         : "Your payment was confirmed after your reservation had ended. No licence has been issued, and the full amount is being refunded to the same payment method. You do not need to do anything.",
+      nb
+        ? "Ønsker du fortsatt produktet, kan du kjøpe det på nytt i HCG Store til ordinær pris. Det blir et nytt, separat kjøp."
+        : "If you still want the product, you can buy it again in HCG Store at the standard price. That is a new, separate purchase.",
     );
     if (seller) lines.push("", nb ? "Selger:" : "Seller:", ...sellerLines(seller, lang).map((l) => `  ${l}`));
     return lines.join("\n");

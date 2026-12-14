@@ -156,6 +156,29 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     expect(paidAt({ created_at: 1_000_000 }, view("not a time"), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:unparseable" });
   });
 
+  it("a refund's state is taken from HCG Payments' signed read-back, never from an event alone", async () => {
+    h = await start();
+    to(h, -10 * 60_000);
+    const c = h.anonymous();
+    const o = await order(h, c, FOUNDING);
+    to(h, 25 * 60_000);
+    const pr = prOf(h, o.orderId);
+    const sim = h.app.guest.simulated!;
+    // HCG Payments confirms and refunds, but its events are delayed: deliver only the confirmation for now.
+    const confirmed = await sim.act(pr, "pay", { send: false });
+    await sim.send(confirmed);
+    expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).foundingLateRefund).toBe("requested");
+    // A refund.failed event that the read-back does not show changes nothing.
+    const base = { contract: confirmed.contract, occurred_at: new Date(h.clock.now()).toISOString(), mode: "test", store_order_id: o.orderId, payment_request_id: pr };
+    await sim.send({ ...base, event_id: "sevt_forgedfail01", type: "refund.failed" });
+    expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).foundingLateRefund).toBe("requested");
+    await sim.send({ ...base, event_id: "sevt_latesucc0001", type: "refund.succeeded", refunded_amount: 69900 });
+    const v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "refunded", foundingLateRefund: "completed", licence: null });
+    expect(foundingLateRefunds(h.db, { all: true })[0]?.refundRef).toBe(`sre_${pr.slice(-12)}`);
+    expect(capturedMail(h.cfg, h.db, "guest@example.test").find((m) => m.template === "founding-late-refund")!.body).toMatch(/new, separate purchase/);
+  });
+
   it("a failed late-payment refund stays open for staff, is never fulfilled or asked for again, and completes when HCG Payments refunds", async () => {
     h = await start();
     to(h, -10 * 60_000);
@@ -166,7 +189,7 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     await h.app.guest.simulated!.act(pr, "pay", { lateRefund: "fail" });
     let v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
     expect(v).toMatchObject({ status: "payment_confirmed", foundingLateRefund: "failed", licence: null });
-    expect(foundingLateRefunds(h.db)).toEqual([expect.objectContaining({ orderId: o.orderId, reference: o.reference, refund: "failed", paymentRequestId: pr, refundRef: expect.any(String) })]);
+    expect(foundingLateRefunds(h.db)).toEqual([expect.objectContaining({ orderId: o.orderId, reference: o.reference, refund: "failed", paymentRequestId: pr, refundRef: `sre_${pr.slice(-12)}` })]);
     expect(JSON.stringify(foundingLateRefunds(h.db))).not.toContain("guest@example.test");
     // Fulfilment retries (operator, completion page, redelivery) never deliver it.
     expect(h.app.guest.retryFulfilment(o.orderId)!.status).toBe("payment_confirmed");

@@ -83,6 +83,14 @@ final rule with HCG Payments is recorded below (7c5217b, the same text as HCG Pa
   event arrives later; `pat` is that time.
 - **Reservation:** 30 minutes for every guest order (variant 2), fixed at creation.
 
+**HCG Payments' answer (FOUNDING-RESERVATION.md, last section, on `claude/wonderful-wright-gh10pc`; crossed with the
+Store's):** the same trigger is recommended — HCG Payments refunds by itself when `succeeded_at > expires_at`, once,
+keyed `founding-late:<payment request id>`, only for the reservation-bound founding offer, behind a setting until the
+founder approves. A Store-requested `POST …/late-refund` is only an alternative if the founder wants it. Refund state
+is read back from a new `refunds` list on the signed view; a failed refund goes to HCG ERP for a manual decision.
+`succeeded_at` stays Stripe's clock. The Store has aligned: it reads `refunds` from the view (never an event alone) and
+the notice says a standard purchase can be made separately. HCG Payments builds only after the founder confirms there.
+
 **Needs from HCG Payments:** `succeeded_at` / `succeeded_at_source` on the view (agreed B3); active expiry (B2); the
 late-payment refund policy for requests with `late_payment_policy: "refund"`, behind its own setting, off by default
 and test-only until approved; `refund_id` on refund events (optional). Until then a real late founding payment would be

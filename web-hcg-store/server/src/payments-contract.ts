@@ -73,6 +73,17 @@ export const PaymentRequestViewSchema = z.object({
    */
   succeeded_at: z.string().nullable().optional(),
   succeeded_at_source: z.enum(["charge", "async_event"]).nullable().optional(),
+  /**
+   * Additive within /1 (proposed by HCG Payments, FOUNDING-RESERVATION.md): the refunds of this payment request. The
+   * Store reads a refund's state only from this signed read-back, never from an event. `key` is HCG Payments'
+   * idempotency key (`founding-late:<payment request id>` for the automatic late-payment refund).
+   */
+  refunds: z.array(z.object({
+    id: z.string().max(100), key: z.string().max(200).nullable().optional(), status: z.enum(["requested", "succeeded", "failed"]),
+    amount: z.number().int().min(0), currency: z.string(), reason: z.string().max(100).nullable().optional(),
+    requested_at: z.string().nullable().optional(), succeeded_at: z.string().nullable().optional(), failed_at: z.string().nullable().optional(),
+    failure_code: z.string().max(100).nullable().optional(),
+  })).optional(),
   refunded_amount: z.number().int().min(0),
   dispute_status: z.enum(["none", "open", "won", "lost"]),
 });
@@ -208,18 +219,19 @@ export class SimulatedPayments implements PaymentGateway {
     private readonly eventsSecret: Buffer,
   ) {}
 
-  private view(row: { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null }): PaymentRequestView {
+  private view(row: { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null; refunds?: string }): PaymentRequestView {
     const r = JSON.parse(row.request) as PaymentRequestInput;
     return {
       contract: STORE_PAYMENTS_CONTRACT, id: row.id, store_order_id: r.store_order_id, status: row.status as PaymentRequestView["status"], amount: r.amount, currency: r.currency,
       tax_amount: r.tax.amount, checkout_url: row.status === "requires_payment" ? `/api/v1/test-payments/${row.id}` : null, expires_at: r.expires_at, mode: "test",
       refunded_amount: row.refunded_amount, dispute_status: row.dispute_status as PaymentRequestView["dispute_status"],
       ...(row.succeeded_at ? { succeeded_at: new Date(row.succeeded_at).toISOString(), succeeded_at_source: "charge" as const } : {}),
+      refunds: JSON.parse(row.refunds ?? "[]") as NonNullable<PaymentRequestView["refunds"]>,
     };
   }
 
   private row(id: string) {
-    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at: number | null } | undefined;
+    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at: number | null; refunds: string } | undefined;
   }
 
   async create(input: PaymentRequestInput, idempotencyKey: string) {
@@ -266,7 +278,12 @@ export class SimulatedPayments implements PaymentGateway {
       case "fail": set("failed"); type = "payment.failed"; break;
       case "cancel": set("cancelled"); type = "payment_request.cancelled"; break;
       case "expire": set("expired"); type = "payment_request.expired"; break;
-      case "refund": refunded = req.amount; set(r.status, refunded); type = "refund.succeeded"; break;
+      case "refund":
+        refunded = req.amount;
+        set(r.status, refunded);
+        this.addRefund(id, { id: `sre_${randomToken(8)}`, key: null, status: "succeeded", amount: req.amount - r.refunded_amount, currency: req.currency, reason: "erp", requested_at: new Date(this.now()).toISOString(), succeeded_at: new Date(this.now()).toISOString() });
+        type = "refund.succeeded";
+        break;
       case "partial-refund": refunded = Math.min(req.amount, r.refunded_amount + Math.floor(req.amount / 2)); set(r.status, refunded); type = "refund.succeeded"; break;
       case "dispute": set(r.status, r.refunded_amount, "open"); type = "dispute.opened"; break;
       case "dispute-won": set(r.status, r.refunded_amount, "won"); type = "dispute.won"; break;
@@ -285,6 +302,11 @@ export class SimulatedPayments implements PaymentGateway {
       if (cur.succeeded_at !== null && cur.succeeded_at > Date.parse(req.expires_at) && cur.refunded_amount < req.amount) {
         const ok = (opts.lateRefund ?? "succeed") === "succeed";
         if (ok) set(cur.status, req.amount);
+        const at = new Date(this.now()).toISOString();
+        this.addRefund(id, {
+          id: `sre_${id.slice(-12)}`, key: `founding-late:${id}`, status: ok ? "succeeded" : "failed", amount: req.amount, currency: req.currency, reason: "founding_late",
+          requested_at: at, ...(ok ? { succeeded_at: at } : { failed_at: at, failure_code: "simulated_failure" }),
+        });
         const refundEvent: PaymentEvent = {
           contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type: ok ? "refund.succeeded" : "refund.failed", occurred_at: new Date(this.now()).toISOString(), mode: "test",
           store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, ...(ok ? { refunded_amount: req.amount } : {}), refund_id: `sre_${id.slice(-12)}`,
@@ -294,6 +316,11 @@ export class SimulatedPayments implements PaymentGateway {
       }
     }
     return event;
+  }
+
+  private addRefund(id: string, refund: NonNullable<PaymentRequestView["refunds"]>[number]) {
+    const list = JSON.parse(this.row(id)!.refunds) as NonNullable<PaymentRequestView["refunds"]>;
+    this.db.prepare("UPDATE simulated_payment_requests SET refunds = ? WHERE id = ?").run(JSON.stringify([...list, refund]), id);
   }
 
   /** Signs and delivers an event exactly as HCG Payments would. */
