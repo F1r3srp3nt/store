@@ -91,6 +91,12 @@ is read back from a new `refunds` list on the signed view; a failed refund goes 
 `succeeded_at` stays Stripe's clock. The Store has aligned: it reads `refunds` from the view (never an event alone) and
 the notice says a standard purchase can be made separately. HCG Payments builds only after the founder confirms there.
 
+**HCG Payments implemented and qualified it (14 Dec 2026, `claude/wonderful-wright-gh10pc` caad91c + 3487f64, against
+Store 09369bb; test mode only):** Store e2e 15/15, 19 simulated reservation tests, 9/9 Stripe test-mode tests. HCG
+Payments reports that the founder confirmed the decisions in its session. At its request the Store now also holds a
+founding order whose payment time cannot be established (receipt-time fallback) for reconciliation instead of deciding
+it (`payment_timing_hold`), per the founder's ruling relayed there.
+
 **Needs from HCG Payments:** `succeeded_at` / `succeeded_at_source` on the view (agreed B3); active expiry (B2); the
 late-payment refund policy for requests with `late_payment_policy: "refund"`, behind its own setting, off by default
 and test-only until approved; `refund_id` on refund events (optional). Until then a real late founding payment would be

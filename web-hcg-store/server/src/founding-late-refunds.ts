@@ -24,3 +24,14 @@ export function foundingLateRefunds(db: DatabaseSync, opts: { all?: boolean } = 
     requestedAt: iso(r.founding_late_refund_requested_at), updatedAt: iso(r.founding_late_refund_updated_at), refundRef: r.founding_late_refund_ref,
   }));
 }
+
+export interface PaymentTimingHeld { orderId: string; reference: string; offerId: string; paymentRequestId: string | null; reservedUntil: string; receivedAt: string | null }
+
+/** Founding payments held because their payment time was not established, still unreconciled (oldest first). */
+export function paymentTimingHeld(db: DatabaseSync): PaymentTimingHeld[] {
+  const rows = db.prepare(`SELECT id, reference, offer_id, payment_request_id, expires_at, confirmed_at FROM orders
+    WHERE payment_timing_hold = 'held' AND status != 'refunded' ORDER BY confirmed_at, id`).all() as {
+      id: string; reference: string; offer_id: string; payment_request_id: string | null; expires_at: number; confirmed_at: number | null;
+    }[];
+  return rows.map((r) => ({ orderId: r.id, reference: r.reference, offerId: r.offer_id, paymentRequestId: r.payment_request_id, reservedUntil: iso(r.expires_at)!, receivedAt: iso(r.confirmed_at) }));
+}

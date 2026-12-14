@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseStoreConfig } from "../src/config";
 import { ECOSYSTEM_KEY, ENTITLEMENT_KEYS, entitlementKeyProblem } from "../src/entitlement-keys";
-import { foundingLateRefunds } from "../src/founding-late-refunds";
+import { foundingLateRefunds, paymentTimingHeld } from "../src/founding-late-refunds";
 import { foundingLate, licenceEntitlements, paidAt } from "../src/guest-commerce";
 import { licenseSigner, signLicense, storedLicensePayload, verifyLicense, type LicensePayload } from "../src/licensing";
 import { capturedMail } from "../src/mailer";
@@ -154,6 +154,41 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 121_000).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:ahead_of_receipt" });
     expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 119_000).toISOString()), 2_000_000)).toEqual({ at: 2_119_000, source: "charge" });
     expect(paidAt({ created_at: 1_000_000 }, view("not a time"), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:unparseable" });
+  });
+
+  it("a founding payment whose time is not established is held for reconciliation, never decided on the Store's receipt time", async () => {
+    h = await start();
+    to(h, -10 * 60_000);
+    const c = h.anonymous();
+    const o = await order(h, c, FOUNDING);
+    const pr = prOf(h, o.orderId);
+    to(h, 5 * 60_000);
+    // HCG Payments reports a success time ten minutes in the future: out of bounds, so not authoritative.
+    await h.app.guest.simulated!.act(pr, "pay", { succeededAt: h.clock.now() + 10 * 60_000 });
+    let v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "payment_confirmed", paymentTimingHeld: true, licence: null, foundingLateRefund: null });
+    expect(h.db.prepare("SELECT paid_at, paid_at_source, licence_entitlements FROM orders WHERE id = ?").get(o.orderId)).toEqual({ paid_at: null, paid_at_source: null, licence_entitlements: null });
+    expect(h.app.guest.retryFulfilment(o.orderId)!.status).toBe("payment_confirmed");
+    expect(paymentTimingHeld(h.db)).toEqual([expect.objectContaining({ orderId: o.orderId, paymentRequestId: pr })]);
+    expect(capturedMail(h.cfg, h.db, "guest@example.test").map((m) => m.template)).not.toContain("receipt");
+    // Still unknown: it stays held.
+    expect(await h.app.guest.reconcileTiming(o.orderId)).toBe("still_timing_held");
+    // The provider data now establishes the time (test DB: HCG Payments' record corrected), within the reservation.
+    const created = (h.db.prepare("SELECT created_at FROM orders WHERE id = ?").get(o.orderId) as { created_at: number }).created_at;
+    h.db.prepare("UPDATE simulated_payment_requests SET succeeded_at = ? WHERE id = ?").run(created + 4 * 60_000, pr);
+    expect(await h.app.guest.reconcileTiming(o.orderId)).toBe("confirmed");
+    v = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(v).toMatchObject({ status: "fulfilled", paymentTimingHeld: false, latePayment: false });
+    const p = payloadOf(check(v.licence.token, await keys(c), h));
+    expect(p.ent).toEqual(FOUNDING_KEYS);
+    expect(p.pat).toBe(Math.floor((created + 4 * 60_000) / 1000));
+    expect(paymentTimingHeld(h.db)).toEqual([]);
+    expect(() => h!.db.prepare("UPDATE orders SET payment_timing_hold = 'held' WHERE id = ?").run(o.orderId)).toThrow(/only moves forward/);
+    // A standard offer is unaffected: without an authoritative time it is decided on the receipt time.
+    const s = await order(h, c, REGULAR, "s@example.test");
+    to(h, 61 * 60_000);
+    await h.app.guest.simulated!.act(prOf(h, s.orderId), "pay", { succeededAt: h.clock.now() + 10 * 60_000 });
+    expect(h.db.prepare("SELECT status, paid_at_source FROM orders WHERE id = ?").get(s.orderId)).toEqual({ status: "fulfilled", paid_at_source: "receipt:ahead_of_receipt" });
   });
 
   it("a refund's state is taken from HCG Payments' signed read-back, never from an event alone", async () => {
@@ -376,6 +411,10 @@ describe("ecosystem entitlements (pip.*) and permanent purchase evidence", () =>
     // No offer mints a key that is not defined, and a product key stays with its product.
     expect(entitlementKeyProblem("pip.gold-hat.2027", live)).toMatch(/not a defined/);
     expect(entitlementKeyProblem("lifeos.founding-player", { centralProductId: "hcg.clarity", testOnly: false })).toMatch(/belongs to hcg.lifeos/);
+    // PIP's Basic skin is reserved, never sold and never in a licence.
+    expect(ENTITLEMENT_KEYS.some((d) => d.key === "pip.basic.2026")).toBe(true);
+    expect(entitlementKeyProblem("pip.basic.2026", live)).toMatch(/reserved id/);
+    expect(entitlementKeyProblem("pip.basic.2026", { centralProductId: "fixture.quasar.shell", testOnly: true })).toMatch(/reserved id/);
   });
 
   it("refuses an offer that carries an undefined key", async () => {

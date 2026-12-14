@@ -18,6 +18,8 @@ export interface EntitlementKeyDefinition {
   meaning: string;
   definedAt: string;
   retired?: boolean;
+  /** false: a reserved id that is never sold and never appears in a licence (e.g. a default every player has). */
+  issuable?: false;
 }
 
 export const ECOSYSTEM_NAMESPACES = ["pip"] as const;
@@ -29,6 +31,7 @@ export const ENTITLEMENT_KEYS: readonly EntitlementKeyDefinition[] = [
   { key: "lifeos.founding-player", scope: "product", centralProductId: "hcg.lifeos", meaning: "The FOUNDING PLAYER designation in HCG LifeOS.", definedAt: "2026-12-13" },
   { key: "lifeos.founding-generation.2026", scope: "product", centralProductId: "hcg.lifeos", meaning: "Founding generation 2026 of HCG LifeOS.", definedAt: "2026-12-13" },
   { key: "pip.founding-player.2026", scope: "ecosystem", meaning: "PIP's Founding Player cosmetic, generation 2026. A permanent HCG ecosystem entitlement for qualifying Founding Players; never sold on its own.", definedAt: "2026-12-13" },
+  { key: "pip.basic.2026", scope: "ecosystem", meaning: "PIP's Basic (default) cosmetic, 2026: included for every player. Reserved id: never sold and never in a licence (LifeOS LIFEOS-PIP-002).", definedAt: "2026-12-14", issuable: false },
 ];
 
 export const namespaceOf = (key: string) => key.split(".")[0]!;
@@ -39,6 +42,7 @@ export function entitlementKeyProblem(key: string, offer: { centralProductId: st
   const def = ENTITLEMENT_KEYS.find((d) => d.key === key);
   if (!def) return `"${key}" is not a defined entitlement key (server/src/entitlement-keys.ts)`;
   if (def.retired) return `"${key}" is retired and is no longer issued`;
+  if (def.issuable === false) return `"${key}" is a reserved id that never appears in a licence`;
   if (def.scope === "ecosystem" && !ECOSYSTEM_KEY.test(key)) return `"${key}" is not <character>.<cosmetic>.<generation>`;
   if (def.scope === "product" && def.centralProductId !== offer.centralProductId && !offer.testOnly) return `"${key}" belongs to ${def.centralProductId}`;
   return null;

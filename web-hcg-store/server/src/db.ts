@@ -858,7 +858,8 @@ const MIGRATIONS: string[] = [
   // time) and the entitlements the licence carries; neither is rewritten. A founding payment confirmed after the
   // reservation ended is never fulfilled: HCG Payments refunds it in full, and its progress is tracked here
   // (requested → completed | failed; a failed refund can still complete, never go back). Staff list the open ones with
-  // server-dist/founding-late-refunds.mjs.
+  // server-dist/founding-late-refunds.mjs. A founding payment whose time HCG Payments cannot establish is held
+  // (`payment_timing_hold`: held → resolved) until its read-back gives the time; it is never decided on receipt time.
   `ALTER TABLE orders ADD COLUMN paid_at INTEGER;
    ALTER TABLE orders ADD COLUMN paid_at_source TEXT;
    ALTER TABLE orders ADD COLUMN licence_entitlements TEXT;
@@ -866,6 +867,11 @@ const MIGRATIONS: string[] = [
    ALTER TABLE orders ADD COLUMN founding_late_refund_requested_at INTEGER;
    ALTER TABLE orders ADD COLUMN founding_late_refund_updated_at INTEGER;
    ALTER TABLE orders ADD COLUMN founding_late_refund_ref TEXT;
+   ALTER TABLE orders ADD COLUMN payment_timing_hold TEXT CHECK (payment_timing_hold IN ('held', 'resolved'));
+   CREATE TRIGGER orders_payment_timing_hold_forward BEFORE UPDATE OF payment_timing_hold ON orders
+     WHEN NEW.payment_timing_hold IS NOT OLD.payment_timing_hold AND NOT (
+       (OLD.payment_timing_hold IS NULL AND NEW.payment_timing_hold = 'held') OR (OLD.payment_timing_hold = 'held' AND NEW.payment_timing_hold = 'resolved'))
+     BEGIN SELECT RAISE(ABORT, 'a payment-timing hold only moves forward'); END;
    ALTER TABLE simulated_payment_requests ADD COLUMN succeeded_at INTEGER;
    ALTER TABLE simulated_payment_requests ADD COLUMN refunds TEXT NOT NULL DEFAULT '[]';
    CREATE TRIGGER orders_reservation_fixed BEFORE UPDATE OF expires_at ON orders WHEN NEW.expires_at IS NOT OLD.expires_at

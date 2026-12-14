@@ -100,6 +100,7 @@ interface OrderRow {
   paid_at: number | null; paid_at_source: string | null; licence_entitlements: string | null;
   founding_late_refund: "requested" | "completed" | "failed" | null; founding_late_refund_requested_at: number | null;
   founding_late_refund_updated_at: number | null; founding_late_refund_ref: string | null;
+  payment_timing_hold: "held" | "resolved" | null;
 }
 /**
  * The licence entitlements an order receives (claim `ent`). Since migration 22 they are decided once, when the payment
@@ -315,8 +316,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function fulfil(orderId: string): OrderRow {
     let o = getOrder(orderId)!;
-    // A founding payment confirmed after its reservation is refunded, never fulfilled (B6).
-    if (o.founding_late_refund !== null) return o;
+    // A founding payment confirmed after its reservation is refunded, never fulfilled (B6); one whose payment time is
+    // not established is held for reconciliation.
+    if (o.founding_late_refund !== null || o.payment_timing_hold === "held") return o;
     // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
     if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
@@ -325,7 +327,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     try {
       return transaction(db, () => {
         const cur = getOrder(orderId)!;
-        if (cur.status !== "fulfillment_pending" || cur.founding_late_refund !== null) return cur;
+        if (cur.status !== "fulfillment_pending" || cur.founding_late_refund !== null || cur.payment_timing_hold === "held") return cur;
         deps.hooks?.beforeFulfil?.(cur.id);
         const offer = offerOf(cur);
         if (!offer || !offer.licence) throw new Error("offer_unavailable_for_fulfilment");
@@ -399,7 +401,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const o = getOrder(orderId);
     if (!o) return null;
     if (o.status !== "fulfillment_pending" && o.status !== "payment_confirmed") return o;
-    if (o.founding_late_refund !== null) return o;
+    if (o.founding_late_refund !== null || o.payment_timing_hold === "held") return o;
     if (o.fulfilment_attempts >= MAX_FULFILMENT_ATTEMPTS) return o;
     return fulfil(orderId);
   }
@@ -582,6 +584,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       createdAt: new Date(o.created_at).toISOString(), latePayment: !!o.late_payment,
       reservedUntil: new Date(o.expires_at).toISOString(),
       foundingLateRefund: o.founding_late_refund,
+      paymentTimingHeld: o.payment_timing_hold === "held",
       refund: { status: o.refund_status, amount: o.refunded_amount }, dispute: o.dispute_status,
       entitlement: ent ? ent.status : null,
       licence: licence && ent && ent.status !== "revoked" ? { id: licence.id, format: LICENSE_FORMAT, keyId: licence.kid, token: licence.token, issuedAt: new Date(licence.issued_at).toISOString() } : null,
@@ -769,13 +772,22 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
             db.prepare("DELETE FROM payment_event_receipts WHERE event_id = ?").run(e.event_id);
             return "retry";
           }
+          if (o.payment_timing_hold === "held") return outcome(decideHeld(o, view, e.type));
           if (PAID.includes(o.status)) return outcome("already_confirmed");
           const t = now();
           const paid = paidAt(o, view, t);
           const offer = offerOf(o);
+          const deliverAfter = o.delivery_mode === "after-withdrawal-period" ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
+          if (offer?.licence?.entitlements?.length && paid.source.startsWith("receipt")) {
+            // Founder ruling (relayed by HCG Payments, 14 Dec 2026): if the authoritative payment time cannot be
+            // established, hold fulfilment for reconciliation rather than guess from the Store's receipt time.
+            transition(o, "payment_confirmed", e.type, { event: e.event_id, deliverAfter, timingHeld: paid.source }, {
+              verified_payment_event_id: e.event_id, late_payment: o.status === "cancelled" ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter, payment_timing_hold: "held",
+            });
+            return outcome("confirmed_timing_held");
+          }
           const late = o.status === "cancelled" || paid.at > o.expires_at;
           const held = foundingLate(o, offer, paid.at);
-          const deliverAfter = o.delivery_mode === "after-withdrawal-period" ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
           const ent = held || !offer ? [] : [...(offer.licence?.entitlements ?? [])];
           transition(o, "payment_confirmed", e.type, { event: e.event_id, late, deliverAfter, paidAt: paid.at, paidAtSource: paid.source, ...(held ? { foundingLate: true } : {}) }, {
             verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter,
@@ -847,14 +859,51 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       }
     });
     // Fulfilment runs after the payment is recorded, in its own step: its failure never undoes the payment.
-    if (confirmedNow === "confirmed_founding_late") {
-      notify(getOrder(o0.id)!, "founding-late-refund", foundingLateText(getOrder(o0.id)!));
-    } else if (confirmedNow === "confirmed") {
-      const done = fulfil(o0.id);
+    afterDecision(o0.id, confirmedNow);
+    return confirmedNow;
+  }
+
+  /** Fulfilment and notices after a payment decision, outside its transaction (a failure never undoes the payment). */
+  function afterDecision(orderId: string, decision: string) {
+    if (decision === "confirmed_founding_late") {
+      notify(getOrder(orderId)!, "founding-late-refund", foundingLateText(getOrder(orderId)!));
+    } else if (decision === "confirmed") {
+      const done = fulfil(orderId);
       // The durable purchase confirmation (angrerettloven: confirmation on a durable medium), in the buyer's language.
       notify(done, "receipt", confirmationText(done));
     }
-    return confirmedNow;
+  }
+
+  /**
+   * Decides an order held because its payment time was not established, once HCG Payments' read-back gives a time
+   * within bounds (measured against the Store's original receipt). Until then it stays held. Inside a transaction.
+   */
+  function decideHeld(o: OrderRow, view: PaymentRequestView, cause: string): string {
+    if (o.payment_timing_hold !== "held" || o.status !== "payment_confirmed" || view.status !== "succeeded") return "ignored";
+    const paid = paidAt(o, view, o.confirmed_at ?? now());
+    if (paid.source.startsWith("receipt")) return "still_timing_held";
+    const offer = offerOf(o);
+    const late = o.late_payment === 1 || paid.at > o.expires_at;
+    const isLate = foundingLate(o, offer, paid.at);
+    const ent = isLate || !offer ? [] : [...(offer.licence?.entitlements ?? [])];
+    const t = now();
+    db.prepare(`UPDATE orders SET paid_at = ?, paid_at_source = ?, licence_entitlements = ?, late_payment = ?, payment_timing_hold = 'resolved', updated_at = ?
+      ${isLate ? ", founding_late_refund = 'requested', founding_late_refund_requested_at = ?, founding_late_refund_updated_at = ?" : ""} WHERE id = ?`)
+      .run(paid.at, paid.source, JSON.stringify(ent), late ? 1 : 0, t, ...(isLate ? [t, t] : []), o.id);
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'payment_timing_reconciled', ?)").run(o.id, t, o.status, o.status, JSON.stringify({ via: cause, paidAt: paid.at, paidAtSource: paid.source, late, ...(isLate ? { foundingLate: true } : {}) }));
+    return isLate ? "confirmed_founding_late" : "confirmed";
+  }
+
+  /** Operator: re-reads a timing-held order's payment request from HCG Payments and decides it if the time is now known. */
+  async function reconcileTiming(orderId: string): Promise<string> {
+    const o = getOrder(orderId);
+    if (!o || o.payment_timing_hold !== "held" || !o.payment_request_id) return "not_held";
+    if (!gateway) return "payments_not_configured";
+    const view = await gateway.get(o.payment_request_id);
+    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency) return "payment_mismatch";
+    const decision = transaction(db, () => decideHeld(getOrder(orderId)!, view, "operator"));
+    afterDecision(orderId, decision);
+    return decision;
   }
 
   function revokeEntitlement(o: OrderRow, reason: "refund" | "chargeback") {
@@ -1232,7 +1281,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
+    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */
     emailOf: (customerId: string) => {
