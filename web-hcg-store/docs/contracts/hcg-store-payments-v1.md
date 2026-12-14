@@ -108,8 +108,9 @@ Both endpoints answer with the payment request view:
 
 `succeeded_at` / `succeeded_at_source` (additive, agreed B3): when the provider confirmed the money, set once —
 `charge` is the succeeded Charge's `created` time, `async_event` the `checkout.session.async_payment_succeeded` event's
-time. The Store uses it for the reservation decision and the licence's purchase time `pat` only if it is no earlier than
-the order and no more than 2 minutes after the Store received the confirmation. Otherwise, for a standard offer, it uses
+time. The Store uses it for the reservation decision and the licence's purchase time `pat` only if it is no more than
+5 seconds before the order was created (Stripe's whole-second truncation plus clock skew) and no more than 2 minutes
+after the Store received the confirmation. Otherwise, for a standard offer, it uses
 its own receipt time and records why (`orders.paid_at_source`); a **founding** order is instead held for reconciliation
 (`orders.payment_timing_hold = held`: no licence, no refund flag, listed for staff) until a read-back gives an in-bounds
 time (any later `payment.confirmed`, or the operator's `reconcileTiming`), because the founder ruled that the Store must

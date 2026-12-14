@@ -76,6 +76,11 @@ const PAID: readonly OrderStatus[] = ["payment_confirmed", "fulfillment_pending"
 export const ORDER_PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 /** How far HCG Payments' confirmation time may be after the Store received it before it is distrusted (clock skew). */
 const SUCCEEDED_AT_MAX_AHEAD_MS = 2 * 60 * 1000;
+/**
+ * How far HCG Payments' confirmation time may be before the order's creation: Stripe's `created` is whole seconds
+ * (truncated), so a charge in the same second as the order reads up to 999 ms earlier, plus clock skew under NTP.
+ */
+const SUCCEEDED_AT_MAX_BEHIND_ORDER_MS = 5 * 1000;
 const PURCHASE_SESSION_MS = 14 * 24 * 3600 * 1000;
 const RECOVERY_SESSION_MS = 30 * 60 * 1000;
 const RECOVERY_CHALLENGE_MS = 15 * 60 * 1000;
@@ -119,14 +124,15 @@ export function licenceEntitlements(order: { late_payment: number; licence_entit
 
 /**
  * When the money was confirmed, for the reservation decision and the licence's purchase time `pat`: HCG Payments'
- * `succeeded_at` (the provider's clock), if it is no earlier than the order and no more than two minutes after the Store
- * received the confirmation; otherwise the Store's receipt time, with the reason.
+ * `succeeded_at` (the provider's clock, whole seconds), if it is no more than 5 seconds before the order was created and no
+ * more than two minutes after the Store received the confirmation; otherwise the Store's receipt time, with the reason
+ * (a founding order is then held for reconciliation instead).
  */
 export function paidAt(order: { created_at: number }, view: Pick<PaymentRequestView, "succeeded_at" | "succeeded_at_source">, receivedAt: number): { at: number; source: string } {
   if (!view.succeeded_at) return { at: receivedAt, source: "receipt" };
   const at = Date.parse(view.succeeded_at);
   if (!Number.isFinite(at)) return { at: receivedAt, source: "receipt:unparseable" };
-  if (at < order.created_at) return { at: receivedAt, source: "receipt:before_order" };
+  if (at < order.created_at - SUCCEEDED_AT_MAX_BEHIND_ORDER_MS) return { at: receivedAt, source: "receipt:before_order" };
   if (at > receivedAt + SUCCEEDED_AT_MAX_AHEAD_MS) return { at: receivedAt, source: "receipt:ahead_of_receipt" };
   return { at, source: view.succeeded_at_source ?? "charge" };
 }

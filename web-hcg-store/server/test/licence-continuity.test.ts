@@ -150,7 +150,10 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     // HCG Payments' time is used only within bounds; otherwise the Store's receipt time, with the reason.
     const view = (s: string | null) => ({ succeeded_at: s, succeeded_at_source: "charge" as const });
     expect(paidAt({ created_at: 1_000_000 }, view(null), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt" });
-    expect(paidAt({ created_at: 1_000_000 }, view(new Date(999_000).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:before_order" });
+    // Stripe reports whole seconds: a charge in the order's own second (or within 5 s of clock skew) reads slightly earlier.
+    expect(paidAt({ created_at: 1_000_999 }, view(new Date(1_000_000).toISOString()), 2_000_000)).toEqual({ at: 1_000_000, source: "charge" });
+    expect(paidAt({ created_at: 1_000_000 }, view(new Date(995_000).toISOString()), 2_000_000)).toEqual({ at: 995_000, source: "charge" });
+    expect(paidAt({ created_at: 1_000_000 }, view(new Date(994_999).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:before_order" });
     expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 121_000).toISOString()), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:ahead_of_receipt" });
     expect(paidAt({ created_at: 1_000_000 }, view(new Date(2_000_000 + 119_000).toISOString()), 2_000_000)).toEqual({ at: 2_119_000, source: "charge" });
     expect(paidAt({ created_at: 1_000_000 }, view("not a time"), 2_000_000)).toEqual({ at: 2_000_000, source: "receipt:unparseable" });
@@ -162,6 +165,11 @@ describe("Founding Player claims ent and pat (hcg.license/1, additive)", () => {
     const c = h.anonymous();
     const o = await order(h, c, FOUNDING);
     const pr = prOf(h, o.orderId);
+    // A founding order paid in the same second as it was created (Stripe truncates to whole seconds) is not held.
+    const sameSecond = await order(h, h.anonymous(), FOUNDING, "same@example.test");
+    const ssCreated = (h.db.prepare("SELECT created_at FROM orders WHERE id = ?").get(sameSecond.orderId) as { created_at: number }).created_at;
+    await h.app.guest.simulated!.act(prOf(h, sameSecond.orderId), "pay", { succeededAt: Math.floor(ssCreated / 1000) * 1000 - 1 });
+    expect(h.db.prepare("SELECT status, payment_timing_hold FROM orders WHERE id = ?").get(sameSecond.orderId)).toEqual({ status: "fulfilled", payment_timing_hold: null });
     to(h, 5 * 60_000);
     // HCG Payments reports a success time ten minutes in the future: out of bounds, so not authoritative.
     await h.app.guest.simulated!.act(pr, "pay", { succeededAt: h.clock.now() + 10 * 60_000 });
