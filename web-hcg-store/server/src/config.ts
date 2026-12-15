@@ -157,9 +157,10 @@ export interface GuestCommerceSettings {
   paymentsAcceptDeferredDelivery: boolean;
   /**
    * Whether HCG Payments accepts paid pre-orders (LIFEOS-PREORDER-001): `terms.delivery_consent=false` with
-   * `delivery_mode: "at-release"` and the `preorder` block, plus the system refund call for cancellations and the
-   * long-stop. The simulated gateway does; HCG Payments only once that amendment is agreed and qualified
-   * (HCG_STORE_PAYMENTS_PREORDERS=agreed). Without it no paid pre-order can start (nothing is charged).
+   * `delivery_mode: "at-release"`, its pre-order catalogue entry for the product (release and long-stop dates), the
+   * `fulfilment.released` event and the cancellation endpoint (docs/PREORDERS.md). The simulated gateway does; HCG
+   * Payments only once that is qualified against the Store and the founder approves (HCG_STORE_PAYMENTS_PREORDERS=agreed).
+   * Without it no paid pre-order can start (nothing is charged).
    */
   paymentsAcceptPreorders: boolean;
   /**

@@ -219,6 +219,8 @@ B13.3 Andre HCG-applikasjoner som støtter det, kan vise Founding Player-statuse
 
 B13.4 Founding Player-lisensen utstedes for en bestilling som legges inn mens tilbudet gjelder, og som betales innen reservasjonen på 30 minutter. Blir betalingen bekreftet etter at reservasjonen er utløpt, utstedes ingen lisens av noe slag: vi gir deg beskjed, og hele beløpet refunderes automatisk til samme betalingsmåte. [[FOUNDER: confirm decision B6 / F-15 as relayed by LifeOS on 14 December 2026]]
 
+B13.5 PIP Founding Player-kosmetikken omfatter Founding PIP og alle nåværende og fremtidige PIP-drakter som HCG utpeker som kvalifiserte, i HCG-applikasjoner som støtter PIP-kosmetikk. En drakt som ikke finnes ennå, leveres når den utgis; ingen dato er lovet. Rettigheten omfatter ingen andre HCG-applikasjoner, betalte tjenester, abonnementer eller funksjoner, og den er verken Founder Class eller Founder Beta. [[COUNSEL: a lasting commitment to future skins (F-20; founder direction LIFEOS-PREORDER-001, 15 December 2026)]]
+
 ### B14. Prøveperiode
 
 B14.1 Du kan prøve LifeOS i **14 dager** med alle de frittstående funksjonene, uten konto og uten å oppgi betalingsopplysninger. Prøveperioden slutter av seg selv; ingenting fornyes, og ingenting belastes.

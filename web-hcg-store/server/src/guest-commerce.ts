@@ -639,8 +639,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       // delivery_mode is sent only for deferred orders, which HCG Payments receives only once the amendment is agreed.
       terms: atRelease ? { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" }
         : deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
-      // Pre-orders only (proposed amendment, sent once agreed): the fixed delivery commitment of this order.
-      ...(atRelease ? { preorder: { expected_delivery: new Date(o.preorder_expected_delivery!).toISOString(), long_stop_at: new Date(o.preorder_long_stop!).toISOString() } } : {}),
+      // Pre-orders: the flag is terms only (HCG Payments STORE-ORDERS.md "Pre-orders"); HCG Payments' catalogue holds the
+      // dates and locks the long-stop on the order. Its long-stop must equal the offer's (docs/PREORDERS.md, activation).
     };
     const setCookie: Record<string, string> = created.token ? { "set-cookie": cookie(purchaseCookie, created.token, PURCHASE_SESSION_MS) } : {};
     let view: PaymentRequestView;
@@ -785,14 +785,15 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         : `We received the cancellation of pre-order ${o.reference} on ${oslo(o.preorder_cancel_requested_at!, "en")}. No licence will be delivered, and the full amount (${money(o.amount, o.currency, "en")}) is refunded to the same payment method within 14 days at the latest.`)
       : (nb ? `Forhåndsbestillingen ${o.reference} ble ikke levert innen siste leveringsfrist (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "nb") : "—"}). Hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales automatisk til samme betalingsmåte. Du trenger ikke gjøre noe.`
         : `Pre-order ${o.reference} was not delivered by its long-stop date (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "en") : "—"}). The full amount (${money(o.amount, o.currency, "en")}) is refunded automatically to the same payment method. You do not need to do anything.`));
-    if (gateway && o.payment_request_id && preordersAvailable) {
+    if (gateway && o.payment_request_id) {
       try {
-        await gateway.refund(o.payment_request_id, {
-          contract: STORE_PAYMENTS_CONTRACT, store_order_id: o.id, reason: reason === "customer" ? "preorder_cancelled" : "preorder_long_stop", amount: o.amount, currency: o.currency,
-          key: `preorder-${reason === "customer" ? "cancel" : "long-stop"}:${o.payment_request_id}`,
-        });
+        // The customer's cancellation is the only refund the Store asks for. At long-stop HCG Payments refunds by its
+        // own rule (the Store has no authority to start it); the simulator plays that rule in test mode.
+        if (reason === "customer") await gateway.cancelPreorder(o.payment_request_id, o.id);
+        else if (simulated) await simulated.longStopRefund(o.payment_request_id);
       } catch (e) {
-        // Stays requested: HCG staff see it in the refund list and complete it in HCG ERP. The licence is never delivered.
+        // Stays requested: HCG staff see it in the refund list and complete it in HCG ERP (e.g. 403
+        // preorder_cancellation_not_enabled: cancellations go through HCG ERP). The licence is never delivered.
         db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'preorder_refund_request_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ code: e instanceof GatewayError ? e.code : "error" }));
       }
     }
@@ -978,6 +979,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
               ...(o.founding_late_refund === "requested" || o.founding_late_refund === "failed"
                 ? { founding_late_refund: "completed", founding_late_refund_updated_at: now(), founding_late_refund_ref: (view.refunds?.find((x) => x.status === "succeeded" && x.key === `founding-late:${view.id}`) ?? view.refunds?.findLast((x) => x.status === "succeeded"))?.id ?? e.refund_id ?? o.founding_late_refund_ref }
                 : {}),
+              // HCG Payments' own long-stop refund can arrive before the Store's tick marked the order.
+              ...(o.preorder_cancel === null && o.delivery_mode === "at-release" && view.refunds?.some((x) => x.status === "succeeded" && x.reason === "preorder_long_stop")
+                ? { preorder_cancel: "completed", preorder_cancel_reason: "long_stop", preorder_cancel_requested_at: now(), preorder_cancel_updated_at: now(), preorder_cancel_ref: view.refunds.find((x) => x.status === "succeeded" && x.reason === "preorder_long_stop")!.id }
+                : {}),
               ...(o.preorder_cancel === "requested" || o.preorder_cancel === "failed"
                 ? { preorder_cancel: "completed", preorder_cancel_updated_at: now(), preorder_cancel_ref: (view.refunds?.find((x) => x.status === "succeeded" && x.key?.startsWith("preorder-")) ?? view.refunds?.findLast((x) => x.status === "succeeded"))?.id ?? e.refund_id ?? o.preorder_cancel_ref }
                 : {}),
@@ -1009,6 +1014,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           }
           db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'refund_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ event: e.event_id, ...(e.refund_id ? { refund: e.refund_id } : {}), ...(o.founding_late_refund ? { foundingLate: true } : {}) }));
           return outcome("recorded");
+        case "fulfilment.released": {
+          // HCG Payments released the product for this pre-order. Delivered only if its read-back says may_deliver and
+          // the Store's own conditions hold (approved release, not cancelled, before long-stop).
+          if (o.delivery_mode !== "at-release" || o.status !== "payment_confirmed") return outcome("ignored");
+          if (view.may_deliver !== true || !preorderDeliverable(o)) return outcome("release_noted");
+          return outcome(deliverDue(o) ? "delivered" : "delivery_pending");
+        }
         case "dispute.opened":
           if (view.dispute_status !== "open" || !TRANSITIONS[o.status].includes("disputed")) return outcome("ignored");
           transition(o, "disputed", e.type, { event: e.event_id }, { dispute_status: "open" });
@@ -1232,13 +1244,33 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function releaseDue(): number {
     const due = db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
-    const pre = (db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[])
-      .filter((o) => preorderDeliverable(o));
+    // With HCG Payments, a pre-order is delivered only after its release signal (fulfilment.released / may_deliver,
+    // preorderRelease); the simulator has no release of its own, so the Store's approved release decides in test mode.
+    const pre = gateway?.kind === "hcg-payments" ? [] : preorderCandidates();
     let n = 0;
-    for (const o of [...due, ...pre]) {
+    for (const o of [...due, ...pre]) if (deliverDue(o)) n++;
+    return n;
+  }
+
+  const preorderCandidates = () =>
+    (db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[])
+      .filter((o) => preorderDeliverable(o));
+
+  /** HCG Payments only: delivers released pre-orders whose read-back says may_deliver (called periodically). */
+  async function preorderRelease(): Promise<number> {
+    if (!gateway || gateway.kind !== "hcg-payments") return 0;
+    let n = 0;
+    for (const o of preorderCandidates()) {
+      if (!o.payment_request_id) continue;
+      const view = await gateway.get(o.payment_request_id).catch(() => null);
+      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!)) n++;
+    }
+    return n;
+  }
+
+  function deliverDue(o: OrderRow): boolean {
       const done = fulfil(o.id);
       if (done.status === "fulfilled") {
-        n++;
         const nb = langOf(done) === "nb";
         notify(done, "licence-delivered", done.delivery_mode === "at-release"
           ? (nb ? `${findProduct(registry, done.product_id)?.name ?? done.product_id} er utgitt, og lisensen for forhåndsbestillingen ${done.reference} er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
@@ -1246,9 +1278,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           : nb
             ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
             : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
+        return true;
       }
-    }
-    return n;
+      return false;
   }
 
   /** Pre-orders not delivered by their long-stop are refunded in full automatically (called periodically). */
@@ -1571,7 +1603,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, commerceState,
+    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */

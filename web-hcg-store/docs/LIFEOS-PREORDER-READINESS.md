@@ -8,6 +8,26 @@ Date: 15 December 2026. Assessment only: nothing is activated, published, merged
 - LifeOS: its relayed messages and the Store's LifeOS evidence (legal/privacy/LIFEOS-DATA-FLOWS.md).
 - HCG Connect and central licensing: as documented here (docs/MAIN-SITE-INTEGRATION.md); not re-verified.
 
+## Update after the founder direction (15 December 2026)
+
+The founder authorised implementation, and it is built on this branch in test mode. See **docs/PREORDERS.md**.
+- The pre-order model (M1, M2) now exists:
+  - at-release delivery;
+  - cancellation before delivery;
+  - a long-stop refund by HCG Payments;
+  - the `fulfilment.released` event;
+  - server-decided product page states;
+  - free interest registration (double opt-in).
+- It is aligned with HCG Payments' final contract (docs/contracts/hcg-store-payments-v1.md, amendment P1).
+- The LifeOS product page has been redesigned with the official Basic and Founding PIP artwork, the corrected
+  promotional art, chapters, a roadmap and the Founding Player offer.
+- F-20 is founder-directed and drafted as EULA B13.5.
+
+**Paid pre-orders are still closed.** The shipped offers have `preorder.approved: false`, with no dates. They open
+only after the D-1/D-2 delivery commitment is set, joint qualification with HCG Payments is done (Stripe-signed
+webhooks, a hosted payment), the legal approvals are in place and the founder approves live payments. The sections
+below are the original assessment, which still stands for live readiness.
+
 ## Bottom line
 
 **Paid pre-orders cannot open today.** The purchase engine (guest checkout, Store ⇄ HCG Payments contract, signed

@@ -236,3 +236,34 @@ events, the ownership model and revocation stay as agreed at f35cc58.
 Also proposed, information only (no contract change): every order now records the exact legal document versions and
 SHA-256 hashes, plus the consent statements given. `terms.version` carries the Store's document-set identifier
 (`legalset-…`), not a free-text version, so HCG Payments' stored `terms.version` points at that evidence.
+
+## Amendment P1: paid pre-orders (LIFEOS-PREORDER-001; aligned in test mode, NOT activated)
+
+HCG Payments' final shape, as of `claude/wonderful-wright-gh10pc` @ 56fccbd (test mode, not merged). The Store follows
+it on `claude/store-legal-readiness`. Full model, guards and activation: docs/PREORDERS.md.
+
+- **Create:** `terms: { delivery_consent: false, delivery_mode: "at-release" }`. There is no `preorder` block in the
+  request. Payments' own catalogue decides whether the product is a pre-order (`product.preorder { released_at,
+  long_stop_at }`).
+  - 422 `delivery_model_mismatch` (with `expected`): the request does not match Payments' catalogue.
+  - 422 `delivery_mode_not_agreed`: `after-withdrawal-period` is used.
+  - 422 `preorder_closed`: long-stop ≤ `expires_at`.
+- **Read-back** adds `may_deliver` and `delivery { mode, consent_to_immediate_delivery, state: awaiting_release |
+  released | cancelled | long_stop_refunded | immediate, long_stop_at, released_at }`.
+- **Events:** `payment.confirmed` on a pre-order means paid, not deliverable. The new signed event `fulfilment.released`
+  is what allows delivery. The Store delivers only when the read-back has `may_deliver === true` and the Store holds an
+  approved release.
+- **Long-stop refund:** Payments makes it by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<payment
+  request id>`). The Store never initiates it.
+- **Customer cancellation:** `POST /v1/store-orders/payment-requests/:id/cancellation`, with `Idempotency-Key:
+  preorder-cancel:<store_order_id>` and an empty body.
+  - 202, then 200 on repeat.
+  - 409 `preorder_released` | `already_refunded` | `dispute_open` | `not_paid` | `payment_being_verified` |
+    `refund_in_progress`.
+  - 422 `not_a_preorder`.
+  - 403 `preorder_cancellation_not_enabled`. This is the default; enabling it is a founder decision.
+- **Duplicates:** a reused order resends the same `store_order_id` with a byte-identical body. After `expires_at` the
+  Store creates a new order and never extends the old one. The guest one-paid-order rule belongs to the Store.
+- **Consistency requirement:** the long-stop date in the Store offer (`preorder.longStop`) and in Payments' catalogue
+  must be the same instant.
+- **Store switch:** `HCG_STORE_PAYMENTS_PREORDERS=agreed`, set only after joint qualification and founder approval.

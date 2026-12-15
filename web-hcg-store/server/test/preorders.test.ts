@@ -177,7 +177,8 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     expect(consents).toEqual(["preorder-acknowledgement", "terms-acceptance"]);
     const sent = JSON.parse((h.db.prepare("SELECT request FROM simulated_payment_requests").get() as Json).request);
     expect(sent.terms).toMatchObject({ delivery_consent: false, delivery_mode: "at-release" });
-    expect(sent.preorder).toEqual({ expected_delivery: new Date(PREORDER.expectedDelivery).toISOString(), long_stop_at: new Date(PREORDER.longStop).toISOString() });
+    // HCG Payments' contract: the flag is terms only; its own catalogue holds the dates (no `preorder` block).
+    expect(sent.preorder).toBeUndefined();
     expect(sent.late_payment_policy).toBe("refund");
 
     const view = await body(await c.get(`/api/v1/orders/${o.orderId}`));
@@ -241,7 +242,7 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     expect(r.status).toBe(202);
     expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed", preorder_cancel_reason: "customer", refunded_amount: 69900 });
     const refund = JSON.parse((h.db.prepare("SELECT refunds FROM simulated_payment_requests").get() as Json).refunds);
-    expect(refund).toEqual([expect.objectContaining({ key: `preorder-cancel:${row(h, o.orderId).payment_request_id}`, status: "succeeded", reason: "preorder_cancelled", amount: 69900 })]);
+    expect(refund).toEqual([expect.objectContaining({ key: `preorder-cancel:${o.orderId}`, status: "succeeded", reason: "preorder_cancelled", amount: 69900 })]);
     expect(capturedMail(h.cfg, h.db, "player@example.test").map((m) => m.template)).toEqual(expect.arrayContaining(["preorder-cancelled", "refund-confirmed"]));
     release(h);
     expect(h.app.guest.releaseDue()).toBe(0);
@@ -340,5 +341,30 @@ describe("interest registration (free, test mode only)", () => {
     const r = await h.anonymous().post("/api/v1/interest", { productId: "hcg-lifeos", email: "fan@example.test", consent: true, consentVersion: "2026-12-15.1" });
     expect(r.status).toBe(403);
     expect((await commerce(h.anonymous())).interestRegistration).toBe(false);
+  });
+});
+
+describe("HCG Payments store-orders client: pre-order calls (contract of 15 Dec 2026, STORE-ORDERS.md \"Pre-orders\")", () => {
+  it("cancels through /cancellation with Idempotency-Key preorder-cancel:<store order id> and an empty, signed body; reads may_deliver", async () => {
+    const { HcgPaymentsStoreOrders, PaymentEventSchema } = await import("../src/payments-contract");
+    const calls: { method: string; url: string; headers: Headers; body: unknown }[] = [];
+    const view = {
+      contract: "hcg.store-payments/1", id: "pr_1", store_order_id: "ord_x", status: "succeeded", amount: 69900, currency: "NOK", tax_amount: 0, checkout_url: null,
+      expires_at: "2026-12-15T12:30:00Z", mode: "test", refunded_amount: 0, dispute_status: "none",
+      may_deliver: false, delivery: { mode: "at-release", consent_to_immediate_delivery: false, state: "awaiting_release", long_stop_at: "2027-06-29T22:00:00Z", released_at: null },
+    };
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push({ method: init?.method ?? "GET", url: String(input), headers: new Headers(init?.headers), body: init?.body ?? null });
+      return Response.json(view, { status: init?.method === "POST" ? 202 : 200 });
+    };
+    const client = new HcgPaymentsStoreOrders({ url: "http://127.0.0.1:8790", clientId: "hcg-store", secret: "store-payments-client-secret-0123456789" } as never, () => Date.now(), fetchImpl);
+    const v = await client.cancelPreorder("pr_1", "ord_x");
+    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:8790/v1/store-orders/payment-requests/pr_1/cancellation", body: null });
+    expect(calls[0]!.headers.get("idempotency-key")).toBe("preorder-cancel:ord_x");
+    expect(calls[0]!.headers.get("content-type")).toBeNull();
+    expect(v.may_deliver).toBe(false);
+    expect(v.delivery?.state).toBe("awaiting_release");
+    expect(PaymentEventSchema.shape.type.options).toContain("fulfilment.released");
+    expect(client).not.toHaveProperty("refund"); // the Store has no general refund call
   });
 });

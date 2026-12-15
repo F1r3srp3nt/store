@@ -5,7 +5,7 @@ import { collectErrors, horizontalOverflow, REAL } from "./helpers";
 
 /**
  * LifeOS showcase (announced product, no release) on the production build of the real catalogue, at the widths the
- * mission lists. Static host: prices come from the bundled HCG Store offer registry; purchasing is disabled.
+ * mission lists. Static host: prices come from the bundled HCG Store offer registry; the pre-order button is disabled.
  */
 const WIDTHS = [320, 375, 390, 430, 768, 1024, 1440];
 const SHOTS = process.env.HCG_SHOWCASE_SHOTS ? resolve(process.env.HCG_SHOWCASE_SHOTS) : null;
@@ -18,10 +18,12 @@ for (const width of WIDTHS) {
     await page.goto(`${REAL}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { level: 1, name: /HCG LifeOS\s+Your life\. Your quests\. Your progress\./ })).toBeVisible();
 
-    // The founding offer, from HCG Store's offer registry, with the purchase button disabled.
-    const offer = page.locator(".showcase-offer");
+    // The founding offer, from HCG Store's offer registry. The static host has no server, so the state is
+    // "coming soon" and the pre-order button is disabled (docs/PREORDERS.md).
+    const offer = page.locator(".showcase-offer").first();
+    await expect(offer).toHaveAttribute("data-commerce-state", "coming-soon");
     await expect(offer).toContainText("699 NOK");
-    await expect(offer.getByRole("button", { name: /Purchasing opens after approval/ })).toBeDisabled();
+    await expect(offer.getByRole("button", { name: /Pre-order LifeOS — 699 NOK · coming soon/ })).toBeDisabled();
 
     // Nothing wider than the viewport, at any width.
     expect(await horizontalOverflow(page)).toBe(0);
@@ -42,7 +44,7 @@ for (const width of WIDTHS) {
     expect(box.natural).toBeGreaterThan(0);
     expect(Math.abs(box.w / box.h - 1672 / 941)).toBeLessThan(0.02);
     expect(box.fit).not.toBe("cover");
-    if (width <= 430) expect(box.src).not.toMatch(/showcase-1672/);
+    if (width <= 430) expect(box.src).not.toMatch(/promo-1672/);
 
     // Readable text: body copy at least 15 px, small labels at least 11 px.
     const fonts = await page.evaluate(() => ({

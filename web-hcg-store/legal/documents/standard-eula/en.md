@@ -219,6 +219,8 @@ B13.3 Other HCG applications that support them may show the Founding Player stat
 
 B13.4 A Founding Player licence is issued for an order placed while the offer is on sale and paid within its 30-minute reservation. If your payment is confirmed after the reservation has ended, no licence of any kind is issued: we tell you, and the full amount is refunded automatically to the same payment method. [[FOUNDER: confirm decision B6 / F-15 as relayed by LifeOS on 14 December 2026]]
 
+B13.5 The PIP Founding Player cosmetic entitlement covers the Founding PIP and every current and future PIP skin that HCG designates as eligible, in HCG applications that support PIP cosmetics. A skin that is not yet available is delivered when it is released; no date is promised. The entitlement includes no other HCG application, paid service, subscription or feature, and it is not Founder Class or Founder Beta. [[COUNSEL: a lasting commitment to future skins (F-20; founder direction LIFEOS-PREORDER-001, 15 December 2026)]]
+
 ### B14. Trial
 
 B14.1 You can try LifeOS for **14 days** with every standalone feature, without an account and without giving payment details. The trial ends by itself; nothing renews and nothing is charged.

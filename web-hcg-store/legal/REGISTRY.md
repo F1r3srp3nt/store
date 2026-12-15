@@ -19,8 +19,8 @@ Seller: HAKMI CAPITAL GROUP (sole proprietorship (enkeltpersonforetak)), org. no
 | `privacy-policy` Personvernerklæring for HCG Store og HCG LifeOS | nb | 0.2.0 | draft | notification | 2626 | 24 | `02af1674ef29bf7a…` |
 | `refund-withdrawal-policy` Refund, Withdrawal and Cancellation Policy | en | 0.1.0 | draft | checkout | 1306 | 11 | `8c168b3f83641920…` |
 | `refund-withdrawal-policy` Retningslinjer for angrerett, refusjon og oppsigelse | nb | 0.1.0 | draft | checkout | 1168 | 11 | `5c0218e49b98cd5a…` |
-| `standard-eula` Standard End User License Agreement | en | 0.2.0 | draft | checkout | 2264 | 15 | `d68f6979427bb217…` |
-| `standard-eula` Standard sluttbrukerlisensavtale | nb | 0.2.0 | draft | checkout | 2091 | 15 | `9f73b19ad5cd9e88…` |
+| `standard-eula` Standard End User License Agreement | en | 0.2.0 | draft | checkout | 2346 | 16 | `088b3b0a0eaeda64…` |
+| `standard-eula` Standard sluttbrukerlisensavtale | nb | 0.2.0 | draft | checkout | 2161 | 16 | `eec5597a6d17ec63…` |
 | `store-terms` HCG Store Terms of Service | en | 0.1.0 | draft | checkout | 1971 | 16 | `d4f52a8d385c115a…` |
 | `store-terms` Vilkår for bruk av HCG Store | nb | 0.1.0 | draft | checkout | 1853 | 16 | `ce4f75f31a3bc50f…` |
 | `vulnerability-disclosure` HCG Vulnerability Disclosure Policy | en | 0.1.0 | draft | notification | 891 | 12 | `63290dffd3c6e2ed…` |

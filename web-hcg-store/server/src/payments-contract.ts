@@ -53,28 +53,16 @@ export interface PaymentRequestInput {
    * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
    */
   terms: { version: string; delivery_consent: boolean; delivery_mode?: "immediate" | "after-withdrawal-period" | "at-release" };
-  /**
-   * PROPOSED additive field (LIFEOS-PREORDER-001, docs/PREORDERS.md): this order is a paid pre-order of software that is
-   * not yet released (`terms.delivery_consent: false`, `terms.delivery_mode: "at-release"`). The customer may cancel for a
-   * full refund before delivery, and the Store asks for a full system refund at `long_stop_at` if it has not delivered.
-   * Sent only for offers with an approved pre-order policy, and to HCG Payments only once the amendment is agreed.
-   */
-  preorder?: { long_stop_at: string; expected_delivery: string };
 }
-
-/**
- * PROPOSED (LIFEOS-PREORDER-001): a full system refund the Store asks for when a pre-order is cancelled before delivery
- * (`preorder_cancelled`) or reaches its long-stop undelivered (`preorder_long_stop`). One refund per `key` (HCG Payments'
- * idempotency key); the outcome is read back from `refunds[]`, never taken from the answer alone.
+/*
+ * Pre-orders (HCG Payments docs/STORE-ORDERS.md "Pre-orders", additive within /1, built and tested in test mode,
+ * 15 Dec 2026): a pre-order is flagged ONLY by terms { delivery_consent: false, delivery_mode: "at-release" }. HCG
+ * Payments' own catalogue decides which products are pre-orders (product.preorder {released_at, long_stop_at}) and
+ * answers 422 delivery_model_mismatch (with `expected`) when the Store's flag disagrees. The long-stop date is locked on
+ * each order by HCG Payments, which refunds in full, by rule, at long-stop (reason preorder_long_stop); the Store never
+ * initiates that refund. The only Store-initiated money movement is the customer's cancellation before delivery
+ * (PaymentGateway.cancelPreorder), off by default at HCG Payments (403 preorder_cancellation_not_enabled).
  */
-export interface RefundRequestInput {
-  contract: typeof STORE_PAYMENTS_CONTRACT;
-  store_order_id: string;
-  reason: "preorder_cancelled" | "preorder_long_stop";
-  amount: number;
-  currency: string;
-  key: string;
-}
 
 export const PaymentRequestViewSchema = z.object({
   contract: z.literal(STORE_PAYMENTS_CONTRACT),
@@ -107,6 +95,12 @@ export const PaymentRequestViewSchema = z.object({
   })).optional(),
   refunded_amount: z.number().int().min(0),
   dispute_status: z.enum(["none", "open", "won", "lost"]),
+  /** Additive within /1 (pre-orders): HCG Payments' delivery decision for this order. Deliver only while true. */
+  may_deliver: z.boolean().optional(),
+  delivery: z.object({
+    mode: z.string().max(40).optional(), consent_to_immediate_delivery: z.boolean().optional(),
+    state: z.string().max(40).optional(), long_stop_at: z.string().nullable().optional(), released_at: z.string().nullable().optional(),
+  }).nullable().optional(),
 });
 export type PaymentRequestView = z.infer<typeof PaymentRequestViewSchema>;
 
@@ -117,6 +111,8 @@ export const PaymentEventSchema = z.object({
   type: z.enum([
     "payment.processing", "payment.confirmed", "payment.failed", "payment_request.expired", "payment_request.cancelled",
     "refund.succeeded", "refund.failed", "dispute.opened", "dispute.won", "dispute.lost",
+    // Pre-orders (additive within /1): HCG Payments released the product for an "at-release" order. Read back before delivering.
+    "fulfilment.released",
   ]),
   occurred_at: z.string(),
   mode: z.enum(["test", "live"]),
@@ -144,8 +140,12 @@ export interface PaymentGateway {
   readonly kind: "simulated" | "hcg-payments";
   create(input: PaymentRequestInput, idempotencyKey: string): Promise<PaymentRequestView>;
   get(id: string): Promise<PaymentRequestView>;
-  /** PROPOSED (pre-orders): asks for a full system refund of a succeeded payment request. */
-  refund(id: string, input: RefundRequestInput): Promise<PaymentRequestView>;
+  /**
+   * The customer's cancellation of a paid, unreleased pre-order: HCG Payments refunds the full remainder, once
+   * (Idempotency-Key preorder-cancel:<store order id>, empty body). The outcome arrives as a signed refund event and is
+   * read back from refunds[] (reason preorder_cancelled).
+   */
+  cancelPreorder(id: string, storeOrderId: string): Promise<PaymentRequestView>;
 }
 
 // ------------------------------------------------------------------ signatures
@@ -223,9 +223,9 @@ export class HcgPaymentsStoreOrders implements PaymentGateway {
     return this.call("GET", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}`);
   }
 
-  /** PROPOSED endpoint (docs/contracts/hcg-store-payments-v1.md, pre-order amendment); used only once agreed. */
-  refund(id: string, input: RefundRequestInput) {
-    return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/refunds`, input, { "idempotency-key": input.key });
+  /** HCG Payments docs/STORE-ORDERS.md "Pre-orders" §5: 202 first, 200 on repeat; 409/422/403 as GatewayError. */
+  cancelPreorder(id: string, storeOrderId: string) {
+    return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/cancellation`, undefined, { "idempotency-key": `preorder-cancel:${storeOrderId}` });
   }
 }
 
@@ -347,18 +347,28 @@ export class SimulatedPayments implements PaymentGateway {
   }
 
   /**
-   * TEST: HCG Payments' proposed system refund for pre-orders. Once per key; refused unless the payment succeeded. The
-   * outcome is reported as a signed refund event, like an ERP refund. `simulateRefund` lets tests make the next one fail.
+   * TEST: HCG Payments' pre-order refunds: the customer's cancellation (`cancelPreorder`) and its own long-stop rule
+   * (`longStopRefund`). Once per key; refused unless the payment succeeded and the request was made "at-release". The
+   * outcome is reported as a signed refund event. `simulateRefund` lets tests make the next one fail.
    */
   simulateRefund: "succeed" | "fail" = "succeed";
-  async refund(id: string, input: RefundRequestInput) {
+  cancelPreorder(id: string, storeOrderId: string) {
+    return this.preorderRefund(id, { key: `preorder-cancel:${storeOrderId}`, reason: "preorder_cancelled", storeOrderId });
+  }
+  /** TEST: what HCG Payments does by itself at an order's locked long-stop date. */
+  longStopRefund(id: string) {
+    return this.preorderRefund(id, { key: `preorder-long-stop:${id}`, reason: "preorder_long_stop", storeOrderId: null });
+  }
+  private async preorderRefund(id: string, input: { key: string; reason: "preorder_cancelled" | "preorder_long_stop"; storeOrderId: string | null }) {
     const r = this.row(id);
     if (!r) throw new GatewayError(404, "not_found", "No such payment request.");
     const req = JSON.parse(r.request) as PaymentRequestInput;
-    if (input.store_order_id !== req.store_order_id || input.amount !== req.amount || input.currency !== req.currency) throw new GatewayError(422, "refund_mismatch", "The refund does not match this payment.");
+    if (input.storeOrderId !== null && input.storeOrderId !== req.store_order_id) throw new GatewayError(404, "not_found", "No such payment request.");
+    if (req.terms.delivery_mode !== "at-release") throw new GatewayError(422, "not_a_preorder", "This payment is not a pre-order.");
     const list = JSON.parse(r.refunds) as NonNullable<PaymentRequestView["refunds"]>;
     if (list.some((x) => x.key === input.key)) return this.view(r);
-    if (r.status !== "succeeded" || r.refunded_amount >= req.amount) throw new GatewayError(409, "not_refundable", "This payment cannot be refunded.");
+    if (r.status !== "succeeded") throw new GatewayError(409, "not_paid", "This pre-order is not paid.");
+    if (r.refunded_amount >= req.amount) throw new GatewayError(409, "already_refunded", "This payment is already refunded.");
     const ok = this.simulateRefund === "succeed";
     const at = new Date(this.now()).toISOString();
     if (ok) this.db.prepare("UPDATE simulated_payment_requests SET refunded_amount = ?, updated_at = ? WHERE id = ?").run(req.amount, this.now(), id);

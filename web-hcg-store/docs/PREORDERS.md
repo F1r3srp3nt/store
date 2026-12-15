@@ -1,0 +1,162 @@
+# Pre-orders (LIFEOS-PREORDER-001)
+
+Status: **built and qualified in test mode only.** Paid pre-orders are closed in every shipped configuration: both
+LifeOS offers in `server/data/offers.json` are `announced`, with `preorder.approved: false` and no delivery dates.
+Nothing here is live. A founder decision is needed to open them, and the activation procedure is at the end.
+
+## Model
+
+A paid pre-order is **payment now, licence at release**:
+- It uses the existing guest checkout and HCG Payments. There is no separate payment system.
+- The order is made with `terms.delivery_consent: false` and `delivery_mode: "at-release"`, so the buyer keeps the
+  14-day right of withdrawal, which starts at delivery.
+- The licence key (including the Founding Player recognition keys) is signed and delivered only when the product has an
+  approved current release **and** HCG Payments says the order may be delivered.
+- Founding Player status is decided at payment time. Payment must be confirmed within the 30-minute reservation, and
+  before 2027-01-01 00:00 Europe/Oslo. Those rules are unchanged (docs/LIFEOS-COMMERCE.md).
+- **Cancellation before delivery** always gives a full refund. If HCG Payments has not enabled self-service
+  cancellation, the Store records the request and support completes it.
+- **Long-stop:** if the order is not delivered by the offer's `longStop`, HCG Payments refunds it in full by rule. The
+  Store records the refund and never delivers after that.
+- An approved policy (`preorder.approved: true`, `expectedDelivery`, `longStop`, `platforms`, `includedAtDelivery`)
+  is required before an offer can be approved for sale ahead of a release (`server/src/registry.ts`). Every field is
+  shown to the buyer before payment. `includedAtDelivery` is filled in from LifeOS's qualified feature list, never
+  inferred.
+- The expected delivery date and long-stop are copied onto each order and cannot change afterwards. A database trigger
+  enforces this (`orders_preorder_commitment_fixed`).
+
+## Product page states (decided by the server)
+
+`GET /api/store/offers?product=hcg-lifeos` returns `commerce.state`:
+
+| State | When | Main button |
+| --- | --- | --- |
+| `coming-soon` | No offer on sale, or the static host (no server) | Disabled "Pre-order LifeOS — 699 NOK · coming soon", plus the reason |
+| `preorder-open` | Pre-order offer on sale, policy approved, checkout ready, Payments accepts pre-orders and is healthy | "Pre-order LifeOS — 699 NOK", with delivery, long-stop, cancellation and platforms shown beside it |
+| `preorder-unavailable` | On sale but Payments is unreachable or degraded, checkout is not ready, or Payments has not agreed pre-orders | Disabled "Pre-orders temporarily unavailable"; free interest registration if enabled |
+| `founding-expired` | The Founding offer has ended | "Founding Player offer expired", and the next offer if one is on sale |
+| `available` | A released product with an offer on sale | "Buy LifeOS — price" |
+
+- The price on the button comes from the server offer, never from the catalogue.
+- The catalogue test forbids prices in showcase JSON.
+- The client never decides availability: the button links to `/buy/…`, and the server re-checks everything there.
+- **Interest registration** is free and double opt-in: a confirmation email, a confirm link and a remove link. It is
+  never a purchase or a reservation, and it never promises a price or the Founding offer.
+
+## Checkout journey
+
+1. **Select the offer.** Use the product page button or `/buy/hcg-lifeos?offer=…`.
+2. **Review.** The pre-order summary shows: not available yet, expected delivery, long-stop, platforms, what is
+   included at delivery, cancellation, price and "no MVA".
+3. **Accept.** Accept the purchase terms, EULA and privacy notice, and tick the pre-order acknowledgement (consent
+   `preorder-acknowledgement`). The delivery-choice radios are not shown for pre-orders.
+4. **Pay as a guest.** No HCG Connect account is required. Claiming the purchase to HCG Connect afterwards is optional.
+5. **HCG Payments takes the payment.** The Store records the payment only after a verified signed event **and**
+   reading the order back from Payments.
+6. **Confirmation page and receipt.** The page says "Pre-order confirmed". It gives the order reference, the
+   reservation result, the expected delivery and the cancellation option.
+7. **Founding recognition.** The Founding keys (`lifeos.founding-player`, `lifeos.founding-generation.2026`,
+   `pip.founding-player.2026`) are reserved on the order. They are issued in the licence at delivery.
+8. **Software availability.** The order page states plainly that the software is not available yet, and when it is
+   expected.
+9. **Delivery.** At release, the licence is delivered, a "licence delivered" email is sent, and the 14-day withdrawal
+   period starts.
+10. **Optional HCG Connect claim.** The buyer can claim the purchase to their HCG Connect account at any time.
+
+## Guards (all server-side; qualified by unit tests and e2e)
+
+- **Payments unavailable.** If HCG Payments is unavailable when the order is created, the Store answers 503 and nothing
+  is charged. The page switches to `preorder-unavailable`. No order is ever shown as successful without a verified
+  confirmation.
+- **Declined or cancelled payment.** The order stays unpaid and the page shows the failure. Retrying reuses the same
+  order and the same `store_order_id`, with a byte-identical body. After `expires_at` the Store creates a new order and
+  never extends the old one.
+- **Duplicates.**
+  - A second order while a payment is being processed is refused with 409 `payment_in_progress` ("you will not
+    be charged twice").
+  - If this browser already bought with the same email, the buyer gets 409 `already_purchased` and must explicitly
+    confirm to buy another licence.
+  - Payments deduplicates by `store_order_id`.
+- **Delayed confirmation.** The completion page polls. Founding status depends on when the payment was confirmed. A
+  confirmation after the reservation means no licence, and a full automatic refund (the existing F-15 rule).
+- **Refunds and disputes.** These revoke the licence and the recognition keys, using the existing refund and
+  revocation architecture.
+
+## HCG Payments contract (aligned with Payments @ 56fccbd, test mode, not merged)
+
+| Concern | HCG Payments | Store |
+| --- | --- | --- |
+| Pre-order flag | `terms {delivery_consent: false, delivery_mode: "at-release"}`; no extra block. Payments' own catalogue holds `product.preorder {released_at, long_stop_at}` | Sends only the terms. A mismatch gives 422 `delivery_model_mismatch`. Once long-stop ≤ `expires_at`, 422 `preorder_closed` |
+| Read-back | `may_deliver`, `delivery {mode, consent_to_immediate_delivery, state, long_stop_at, released_at}` | Parsed (`PaymentRequestViewSchema`) |
+| Paid ≠ deliverable | `payment.confirmed` on a pre-order means paid only | Records the payment; does not deliver |
+| Release | Signed event `fulfilment.released` | Delivers only if the read-back has `may_deliver === true` and the Store has an approved release. The 15-minute `preorderRelease()` poll covers a missed event |
+| Long-stop | Payments refunds by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<pr>`) | Never initiates it. Records it from `refund.succeeded` |
+| Customer cancellation | `POST /v1/store-orders/payment-requests/:id/cancellation`, `Idempotency-Key: preorder-cancel:<store_order_id>`, empty body. 202 then 200. 409 `preorder_released` / `already_refunded` / `dispute_open` / `not_paid` / `payment_being_verified` / `refund_in_progress`. 422 `not_a_preorder`. 403 `preorder_cancellation_not_enabled` (default) | `gateway.cancelPreorder`. On refusal the request stays "requested" and goes to support (`node server-dist/founding-late-refunds.mjs` lists it) |
+
+The simulated gateway implements the same rules (`SimulatedPayments.cancelPreorder` / `longStopRefund`).
+
+**Not qualified yet** (HCG Payments): Stripe-signed webhooks, a completed hosted Stripe Checkout payment, and
+`fulfilment.released` against the Store's real server. Payments has offered to add a pre-order fixture and run both
+suites against this branch.
+
+## Qualification evidence (test mode, simulated payments)
+
+- `server/test/preorders.test.ts`: 18 tests covering the model, guards, cancellation, long-stop, release, the HCG
+  Payments client shape and the commerce states.
+- `src/app.test.tsx`: the LifeOS page and its 5 button states.
+- `e2e/lifeos-preorder.spec.ts`: 7 tests on desktop at 1440 px and on a phone. They run against
+  `server/test/lifeos-e2e-server.ts`, which has TEST offers, a controllable clock and a switch to take Payments down.
+  - Static coming-soon state.
+  - Pre-order open, with accessibility basics.
+  - Guest journey on a phone, including a blocked duplicate and a cancel-and-refund.
+  - Declined, cancelled and abandoned-then-resumed payments.
+  - Payments down, interest double opt-in, then recovery.
+  - Founding expiry at 2027-01-01 00:00 Oslo, with the price moving to 999.
+  - Release: licence delivered, the delivery email, email recovery of an expired session, the licence showing the
+    Founding PIP, and the page switching to "Buy".
+- Screenshots: `docs/qualification/lifeos-preorder/`. To regenerate them, run
+  `HCG_CAPTURE_SCREENSHOTS=1 npx playwright test e2e/lifeos-preorder.spec.ts`.
+
+## Open decisions (founder)
+
+1. **D-1/D-2: the delivery commitment.**
+   - Set the expected delivery date and long-stop date for `lifeos-founding-player` and `lifeos-standalone`.
+   - Set the platforms.
+   - Set the features included at delivery, from LifeOS's qualified inventory.
+   - The long-stop must be **identical** in the Store offer and in HCG Payments' catalogue. Otherwise every order is
+     refused with `delivery_model_mismatch`.
+2. **Self-service cancellation at HCG Payments.** Enable it, or keep it off. If it stays off, support completes
+   cancellations by hand, within a stated time.
+3. **Interest registration.** Whether to open it now, while paid pre-orders stay closed.
+4. **The Founding window.** It ends 2027-01-01 00:00 Oslo. It must not be extended quietly.
+5. The open legal items in legal/READINESS.md: drafts, counsel review, the support contact, VAT/OSS and F-20 (the
+   catalogue-wide PIP entitlement, now drafted as EULA B13.5).
+
+## Production activation procedure (proposed; each step needs founder approval)
+
+1. Merge the commerce branches (Store and HCG Payments) after review. Deploy the Store server per
+   docs/PRODUCTION-DEPLOY.md, with payments still in test mode.
+2. HCG Payments in test mode against the deployed Store:
+   - Stripe-signed webhooks.
+   - A completed hosted Checkout payment.
+   - Both e2e suites, including `fulfilment.released`, cancellation and long-stop.
+3. Founder sets the D-1/D-2 values:
+   - Update `server/data/offers.json`: `preorder.approved: true`, the dates, platforms and `includedAtDelivery`.
+   - Make the same release and long-stop dates in Payments' catalogue.
+   - Check that `npm run check` passes (it validates the offers).
+4. Legal documents are approved and published (status `approved`), and the support contact is set. Live checkout
+   refuses to open without them.
+5. Founder approves live payments:
+   - HCG Payments switches to live Stripe.
+   - The Store sets `HCG_STORE_PAYMENTS_PREORDERS=agreed` and the guest gateway to `hcg-payments`.
+6. Smoke test on production:
+   - One real pre-order by the founder, then a cancellation and refund.
+   - Check the order in HCG ERP and in Payments' records.
+7. Only then approve the offers for sale (status `on-sale`). The product page switches to `preorder-open` by itself.
+8. At release:
+   - Approve the release in Ship to Store.
+   - HCG Payments emits `fulfilment.released`, and the Store delivers the licences.
+   - Monitor `node server-dist/founding-late-refunds.mjs` for refunds still open.
+
+Rollback at any point: set the offers back to `announced`, or unset `HCG_STORE_PAYMENTS_PREORDERS`. The page then
+shows `coming-soon` or `preorder-unavailable`. Paid orders are kept and remain cancellable.
