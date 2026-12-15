@@ -16,8 +16,13 @@ A paid pre-order is **payment now, licence at release**:
   before 2027-01-01 00:00 Europe/Oslo. Those rules are unchanged (docs/LIFEOS-COMMERCE.md).
 - **Cancellation before delivery** always gives a full refund. If HCG Payments has not enabled self-service
   cancellation, the Store records the request and support completes it.
-- **Long-stop:** if the order is not delivered by the offer's `longStop`, HCG Payments refunds it in full by rule. The
-  Store records the refund and never delivers after that.
+- **Long-stop:** if HCG Payments has not released the order by the offer's `longStop`, it refunds the order in full by
+  rule. The Store records the refund and never delivers after that.
+  - If HCG Payments released the order on or before the long-stop, the Store delivers it, even if its own delivery
+    runs later (poll lag or an outage). The test is read-back `delivery.released_at` ≤ the order's long-stop, whatever
+    the current time; HCG Payments never refunds such an order.
+  - Before recording a long-stop, the Store reads the order back from HCG Payments, so a released order is never left
+    neither delivered nor refunded. On the simulated gateway the Store's clock decides.
 - An approved policy (`preorder.approved: true`, `expectedDelivery`, `longStop`, `platforms`, `includedAtDelivery`)
   is required before an offer can be approved for sale ahead of a release (`server/src/registry.ts`). Every field is
   shown to the buyer before payment. `includedAtDelivery` is filled in from LifeOS's qualified feature list, never
@@ -89,7 +94,7 @@ A paid pre-order is **payment now, licence at release**:
 | Pre-order flag | `terms {delivery_consent: false, delivery_mode: "at-release"}`; no extra block. Payments' own catalogue holds `product.preorder {released_at, long_stop_at}` | Sends only the terms. A mismatch gives 422 `delivery_model_mismatch`. Once long-stop ≤ `expires_at`, 422 `preorder_closed` |
 | Read-back | `may_deliver`, `delivery {mode, consent_to_immediate_delivery, state, long_stop_at, released_at}` | Parsed (`PaymentRequestViewSchema`) |
 | Paid ≠ deliverable | `payment.confirmed` on a pre-order means paid only | Records the payment; does not deliver |
-| Release | Signed event `fulfilment.released` | Delivers only if the read-back has `may_deliver === true` and the Store has an approved release. The 15-minute `preorderRelease()` poll covers a missed event |
+| Release | Signed event `fulfilment.released` | Records the event, then delivers after commit, only if the read-back has `may_deliver === true`, `released_at` ≤ the long-stop and the Store has an approved release. The 15-minute `preorderRelease()` poll covers a missed event |
 | Long-stop | Payments refunds by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<pr>`) | Never initiates it. Records it from `refund.succeeded` |
 | Customer cancellation | `POST /v1/store-orders/payment-requests/:id/cancellation`, `Idempotency-Key: preorder-cancel:<store_order_id>`, empty body. 202 then 200. 409 `preorder_released` / `already_refunded` / `dispute_open` / `not_paid` / `payment_being_verified` / `refund_in_progress`. 422 `not_a_preorder`. 403 `preorder_cancellation_not_enabled` (default) | `gateway.cancelPreorder`. On refusal the request stays "requested" and goes to support (`node server-dist/founding-late-refunds.mjs` lists it) |
 

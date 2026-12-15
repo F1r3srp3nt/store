@@ -353,7 +353,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    * licence are unique per order, and nothing here can charge the customer. A failure leaves the order in
    * fulfillment_pending (payment success is kept apart from fulfilment success) for a later retry.
    */
-  function fulfil(orderId: string): OrderRow {
+  function fulfil(orderId: string, releasedAt?: number): OrderRow {
     let o = getOrder(orderId)!;
     // A founding payment confirmed after its reservation is refunded, never fulfilled (B6); one whose payment time is
     // not established is held for reconciliation.
@@ -361,7 +361,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
     if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
     // Pre-orders: nothing is delivered before the release, or once a cancellation (customer or long-stop) began.
-    if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o)) return o;
+    if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o, releasedAt)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
     if (o.status !== "fulfillment_pending") return o;
     db.prepare("UPDATE orders SET fulfilment_attempts = fulfilment_attempts + 1, updated_at = ? WHERE id = ?").run(now(), o.id);
@@ -437,13 +437,31 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     });
   }
 
-  /** A paid pre-order may be delivered once its product edition is released and no cancellation has begun. */
-  function preorderDeliverable(o: OrderRow): boolean {
+  /** A paid pre-order whose product edition is released (by the Store) and on which no cancellation has begun. */
+  function preorderReleasable(o: OrderRow): boolean {
     if (o.preorder_cancel !== null || o.withdrawal_requested_at !== null) return false;
-    // At or after its long-stop an undelivered pre-order is refunded, never delivered.
-    if (o.preorder_long_stop !== null && now() >= o.preorder_long_stop) return false;
     const product = findProduct(registry, o.product_id);
     return !!product && productReleased(registry, product, o.edition_id);
+  }
+
+  /**
+   * A paid pre-order may be delivered once it is releasable and was released by its long-stop. `releasedAt` is HCG
+   * Payments' release time (read-back `delivery.released_at` with `may_deliver`): HCG Payments never refunds an order
+   * it released on or before the long-stop, so such an order is delivered even if the delivery itself runs later
+   * (poll lag, an outage). Without it (simulator) the release is now, and at or after the long-stop an undelivered
+   * pre-order is refunded, never delivered.
+   */
+  function preorderDeliverable(o: OrderRow, releasedAt?: number): boolean {
+    if (!preorderReleasable(o)) return false;
+    if (o.preorder_long_stop === null) return true;
+    return releasedAt !== undefined ? releasedAt <= o.preorder_long_stop : now() < o.preorder_long_stop;
+  }
+
+  /** HCG Payments' release time for a deliverable pre-order (`may_deliver` true), or undefined. */
+  function paymentsReleasedAt(view: PaymentRequestView | null | undefined): number | undefined {
+    if (view?.may_deliver !== true || !view.delivery?.released_at) return undefined;
+    const t = Date.parse(view.delivery.released_at);
+    return Number.isFinite(t) ? t : undefined;
   }
 
   /** Retries fulfilment of a paid, unfulfilled order (operator, completion page, or event redelivery). Never charges. */
@@ -1017,9 +1035,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         case "fulfilment.released": {
           // HCG Payments released the product for this pre-order. Delivered only if its read-back says may_deliver and
           // the Store's own conditions hold (approved release, not cancelled, before long-stop).
+          // Delivery itself runs after this transaction commits (fulfilment opens its own transactions).
           if (o.delivery_mode !== "at-release" || o.status !== "payment_confirmed") return outcome("ignored");
-          if (view.may_deliver !== true || !preorderDeliverable(o)) return outcome("release_noted");
-          return outcome(deliverDue(o) ? "delivered" : "delivery_pending");
+          if (view.may_deliver !== true || !preorderDeliverable(o, paymentsReleasedAt(view))) return outcome("release_noted");
+          return outcome("release_due");
         }
         case "dispute.opened":
           if (view.dispute_status !== "open" || !TRANSITIONS[o.status].includes("disputed")) return outcome("ignored");
@@ -1041,6 +1060,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           return outcome("applied");
       }
     });
+    if (confirmedNow === "release_due") {
+      // fulfilment.released: delivered after the event is recorded, in its own step (as the release poll does).
+      const r = deliverDue(getOrder(o0.id)!, paymentsReleasedAt(view)) ? "delivered" : "delivery_pending";
+      db.prepare("UPDATE payment_event_receipts SET outcome = ? WHERE event_id = ?").run(r, e.event_id);
+      return r;
+    }
     // Fulfilment runs after the payment is recorded, in its own step: its failure never undoes the payment.
     afterDecision(o0.id, confirmedNow);
     return confirmedNow;
@@ -1252,24 +1277,25 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return n;
   }
 
-  const preorderCandidates = () =>
-    (db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[])
-      .filter((o) => preorderDeliverable(o));
+  const preorderRows = () =>
+    db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[];
+  const preorderCandidates = () => preorderRows().filter((o) => preorderDeliverable(o));
 
   /** HCG Payments only: delivers released pre-orders whose read-back says may_deliver (called periodically). */
   async function preorderRelease(): Promise<number> {
     if (!gateway || gateway.kind !== "hcg-payments") return 0;
     let n = 0;
-    for (const o of preorderCandidates()) {
+    // Past the long-stop too: HCG Payments' release time decides (preorderDeliverable).
+    for (const o of preorderRows().filter((r) => preorderReleasable(r))) {
       if (!o.payment_request_id) continue;
       const view = await gateway.get(o.payment_request_id).catch(() => null);
-      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!)) n++;
+      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!, paymentsReleasedAt(view))) n++;
     }
     return n;
   }
 
-  function deliverDue(o: OrderRow): boolean {
-      const done = fulfil(o.id);
+  function deliverDue(o: OrderRow, releasedAt?: number): boolean {
+      const done = fulfil(o.id, releasedAt);
       if (done.status === "fulfilled") {
         const nb = langOf(done) === "nb";
         notify(done, "licence-delivered", done.delivery_mode === "at-release"
@@ -1287,7 +1313,22 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   async function preorderLongStop(): Promise<number> {
     const due = db.prepare("SELECT id FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL AND preorder_long_stop IS NOT NULL AND preorder_long_stop <= ?").all(now()) as { id: string }[];
     let n = 0;
-    for (const { id } of due) if ((await requestPreorderRefund(id, "long_stop")) === "requested") n++;
+    for (const { id } of due) {
+      if (gateway?.kind === "hcg-payments") {
+        // HCG Payments decides the long-stop: an order it released on or before the long-stop is delivered, never
+        // refunded; one it has not released is refunded by its rule. Unknown (no read-back) → try again next time.
+        const o = getOrder(id)!;
+        const view = o.payment_request_id ? await gateway.get(o.payment_request_id).catch(() => null) : null;
+        if (!view) continue;
+        const releasedAt = paymentsReleasedAt(view);
+        if (releasedAt !== undefined && o.preorder_long_stop !== null && releasedAt <= o.preorder_long_stop) {
+          deliverDue(o, releasedAt);
+          continue;
+        }
+        if (view.delivery?.state === "released") continue;
+      }
+      if ((await requestPreorderRefund(id, "long_stop")) === "requested") n++;
+    }
     return n;
   }
 

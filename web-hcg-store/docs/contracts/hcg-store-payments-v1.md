@@ -251,8 +251,8 @@ it on `claude/store-legal-readiness`. Full model, guards and activation: docs/PR
 - **Read-back** adds `may_deliver` and `delivery { mode, consent_to_immediate_delivery, state: awaiting_release |
   released | cancelled | long_stop_refunded | immediate, long_stop_at, released_at }`.
 - **Events:** `payment.confirmed` on a pre-order means paid, not deliverable. The new signed event `fulfilment.released`
-  is what allows delivery. The Store delivers only when the read-back has `may_deliver === true` and the Store holds an
-  approved release.
+  is what allows delivery. The Store delivers only when the read-back has `may_deliver === true`, `delivery.released_at`
+  ≤ the order's long-stop (whatever the current time) and the Store holds an approved release.
 - **Long-stop refund:** Payments makes it by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<payment
   request id>`). The Store never initiates it.
 - **Customer cancellation:** `POST /v1/store-orders/payment-requests/:id/cancellation`, with `Idempotency-Key:

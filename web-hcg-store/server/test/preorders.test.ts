@@ -13,6 +13,7 @@ import { preorderRefunds } from "../src/founding-late-refunds";
 import { storedLicensePayload } from "../src/licensing";
 import { validateCatalogue } from "../../src/domain/catalogue";
 import { ROOT, startHarness, type Client, type Harness } from "./harness";
+import { signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
 import { readFileSync } from "node:fs";
 
 type Json = Record<string, any>;
@@ -366,5 +367,117 @@ describe("HCG Payments store-orders client: pre-order calls (contract of 15 Dec 
     expect(v.delivery?.state).toBe("awaiting_release");
     expect(PaymentEventSchema.shape.type.options).toContain("fulfilment.released");
     expect(client).not.toHaveProperty("refund"); // the Store has no general refund call
+  });
+});
+
+describe("pre-order release through HCG Payments (stubbed store-orders API; joint qualification findings of 15 Dec 2026)", () => {
+  const PR = "pr_preorder_test1";
+  /** A minimal HCG Payments store-orders stub: create + read-back, with the read-back state set by the test. */
+  function storeOrders() {
+    const s: { view: Json | null; calls: { method: string; path: string }[] } = { view: null, calls: [] };
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const u = new URL(String(input));
+      const method = init?.method ?? "GET";
+      s.calls.push({ method, path: u.pathname });
+      if (method === "POST" && u.pathname === "/v1/store-orders/payment-requests") {
+        const b = JSON.parse(String(init!.body)) as Json;
+        s.view = {
+          contract: b.contract, id: PR, store_order_id: b.store_order_id, status: "requires_payment", amount: b.amount, currency: b.currency, tax_amount: 0,
+          checkout_url: "https://checkout.stripe.com/c/pay/cs_test_preorder", expires_at: b.expires_at, mode: "test", refunds: [], refunded_amount: 0, dispute_status: "none",
+          may_deliver: false, delivery: { mode: "at-release", consent_to_immediate_delivery: false, state: "awaiting_release", long_stop_at: PREORDER.longStop, released_at: null },
+        };
+        return Response.json(s.view, { status: 201 });
+      }
+      if (method === "GET" && u.pathname === `/v1/store-orders/payment-requests/${PR}` && s.view) return Response.json(s.view);
+      return Response.json({ error: { code: "not_found", message: "not found" } }, { status: 404 });
+    };
+    return { s, fetchImpl };
+  }
+  const PAYMENTS_ENV = {
+    HCG_STORE_PAYMENT_PROVIDER: "hcg-payments", HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "hcg-payments", HCG_STORE_PAYMENTS_PREORDERS: "agreed",
+    HCG_STORE_PAYMENTS_URL: "http://127.0.0.1:8790", HCG_STORE_PAYMENTS_CLIENT_ID: "hcg-store", HCG_STORE_PAYMENTS_CLIENT_SECRET: "store-payments-client-secret-0123456789",
+  };
+  /** HCG ecosystem stub (central licensing, required with HCG Payments): no organisations, owns nothing. */
+  const noOrgs: typeof fetch = async (input) =>
+    String(input).endsWith("/me") ? Response.json({ api_version: "v1", user: { id: "nobody" }, organisations: [] }) : Response.json({ api_version: "v1", items: [] });
+  async function paidPreorder(stub: ReturnType<typeof storeOrders>) {
+    h = await startHarness({ shippedCatalogue: true, extraOffers: [FOUNDING, STANDARD].map((o) => ({ ...o, payments: { productId: `pay-${o.id}`, priceId: `price_${o.id.replace(/-/g, "_")}` } })), env: PAYMENTS_ENV, legal: legal(), paymentsFetch: stub.fetchImpl, authority: "hcg-ecosystem", ecosystemFetch: noOrgs });
+    at(h, "2026-12-15T12:00:00Z");
+    const r = await order(h.anonymous());
+    expect(r.status).toBe(201);
+    const o = (await body(r)) as { orderId: string };
+    stub.s.view = { ...stub.s.view!, status: "succeeded", succeeded_at: "2026-12-15T12:01:00Z", succeeded_at_source: "charge" };
+    at(h, "2026-12-15T12:01:30Z");
+    expect((await send(h, "payment.confirmed", o.orderId, "evt_confirm_0001")).status).toBe(200);
+    expect(row(h, o.orderId)).toMatchObject({ status: "payment_confirmed", delivery_mode: "at-release" });
+    return o.orderId;
+  }
+  async function send(hh: Harness, type: string, orderId: string, eventId: string) {
+    const raw = JSON.stringify({ contract: STORE_PAYMENTS_CONTRACT, event_id: eventId, type, occurred_at: new Date(hh.clock.now()).toISOString(), mode: "test", store_order_id: orderId, payment_request_id: PR });
+    const headers = { "content-type": "application/json", ...signServiceRequest(hh.cfg.guestCommerce.eventsSecret!, "hcg-payments", "POST", "/api/s2s/v1/payments/events", raw, hh.clock.now()) };
+    return fetch(hh.origin + "/api/s2s/v1/payments/events", { method: "POST", headers, body: raw });
+  }
+  const released = (stub: ReturnType<typeof storeOrders>, at: string) =>
+    (stub.s.view = { ...stub.s.view!, may_deliver: true, delivery: { ...stub.s.view!.delivery, state: "released", released_at: at } });
+  const licences = (orderId: string) => (h!.db.prepare("SELECT COUNT(*) AS n FROM licences WHERE order_id = ?").get(orderId) as { n: number }).n;
+
+  it("delivers on a signed fulfilment.released event (no nested transaction: HTTP 200, not 500), once", async () => {
+    const stub = storeOrders();
+    const id = await paidPreorder(stub);
+    // Paid is not deliverable: payment.confirmed issued nothing.
+    expect(licences(id)).toBe(0);
+    release(h!);
+    // Released by the Store but not by HCG Payments: noted, nothing delivered.
+    expect(await body(await send(h!, "fulfilment.released", id, "evt_release_early1"))).toMatchObject({ outcome: "release_noted" });
+    expect(licences(id)).toBe(0);
+    released(stub, "2027-03-01T08:00:00Z");
+    at(h!, "2027-03-01T08:00:05Z");
+    const r = await send(h!, "fulfilment.released", id, "evt_release_0001");
+    expect(r.status).toBe(200);
+    expect(await body(r)).toMatchObject({ outcome: "delivered" });
+    expect(row(h!, id).status).toBe("fulfilled");
+    expect(licences(id)).toBe(1);
+    expect((h!.db.prepare("SELECT outcome FROM payment_event_receipts WHERE event_id = 'evt_release_0001'").get() as Json).outcome).toBe("delivered");
+    // A redelivery changes nothing.
+    expect((await send(h!, "fulfilment.released", id, "evt_release_0001")).status).toBe(200);
+    expect(licences(id)).toBe(1);
+  });
+
+  it("released by HCG Payments on or before the long-stop: delivered even when the Store delivers after it, never left undelivered and unrefunded", async () => {
+    const stub = storeOrders();
+    const id = await paidPreorder(stub);
+    release(h!);
+    released(stub, "2027-06-29T20:00:00Z"); // before the long-stop (2027-06-29T22:00Z)
+    at(h!, "2027-06-30T06:00:00Z"); // the Store was down over the long-stop
+    expect(await h!.app.guest.preorderLongStop()).toBe(0); // not marked for refund
+    expect(row(h!, id)).toMatchObject({ status: "fulfilled", preorder_cancel: null });
+    expect(licences(id)).toBe(1);
+    // The Store never asked HCG Payments for a refund or a cancellation.
+    expect(stub.s.calls.filter((c) => c.method === "POST" && c.path !== "/v1/store-orders/payment-requests")).toEqual([]);
+  });
+
+  it("the release poll also delivers after the long-stop when HCG Payments released in time; not when it released late", async () => {
+    const stub = storeOrders();
+    const id = await paidPreorder(stub);
+    release(h!);
+    released(stub, "2027-06-29T23:00:00Z"); // after the long-stop: HCG Payments would not release; the Store must not deliver
+    at(h!, "2027-06-30T06:00:00Z");
+    expect(await h!.app.guest.preorderRelease()).toBe(0);
+    expect(licences(id)).toBe(0);
+    released(stub, "2027-06-29T21:59:59Z");
+    expect(await h!.app.guest.preorderRelease()).toBe(1);
+    expect(licences(id)).toBe(1);
+  });
+
+  it("not released by HCG Payments at the long-stop: the Store records the long-stop (no request of its own) and never delivers", async () => {
+    const stub = storeOrders();
+    const id = await paidPreorder(stub);
+    release(h!);
+    at(h!, "2027-06-30T06:00:00Z");
+    expect(await h!.app.guest.preorderLongStop()).toBe(1);
+    expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", preorder_cancel: "requested", preorder_cancel_reason: "long_stop" });
+    expect(await h!.app.guest.preorderRelease()).toBe(0);
+    expect(licences(id)).toBe(0);
+    expect(stub.s.calls.filter((c) => c.method === "POST" && c.path !== "/v1/store-orders/payment-requests")).toEqual([]);
   });
 });
