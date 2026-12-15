@@ -153,6 +153,13 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
         if (f.media && f.media.kind !== "screenshot") errors.push(`Product "${product.id}" showcase feature "${f.id}": only genuine screenshots are shown with a feature.`);
       }
       dupes(sc.features.map((f) => f.id), `showcase feature id in "${product.id}"`);
+      dupes(sc.chapters.map((c) => c.id), `showcase chapter id in "${product.id}"`);
+      for (const f of sc.features)
+        if (f.chapter && !sc.chapters.some((c) => c.id === f.chapter)) errors.push(`Product "${product.id}" showcase feature "${f.id}" is in unknown chapter "${f.chapter}".`);
+      if (sc.founding && !sc.licensing.offerIds.includes(sc.founding.offerId))
+        errors.push(`Product "${product.id}" showcase founding offer "${sc.founding.offerId}" is not one of its licensing offers.`);
+      if (sc.roadmap) dupes(sc.roadmap.items.map((i) => i.id), `showcase roadmap id in "${product.id}"`);
+      for (const c of sc.characters) if (c.image.kind !== "official") errors.push(`Product "${product.id}" showcase character "${c.id}" must use official artwork.`);
       if (sc.mascot && !sc.features.some((f) => f.id === sc.mascot!.featureId))
         errors.push(`Product "${product.id}" showcase mascot points to unknown feature "${sc.mascot.featureId}".`);
       if (sc.social.shortPath && RESERVED_SHORT_PATHS.includes(sc.social.shortPath))

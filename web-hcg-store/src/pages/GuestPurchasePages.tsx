@@ -37,6 +37,29 @@ const CT = {
     withdrawSent: (at: string) => `Notice of withdrawal received ${at}. A confirmation was sent by email. Refunds are made to the same payment method.`,
     deferredStatus: (at: string) => `Your payment is confirmed. As you chose, the licence is delivered after the withdrawal period, on ${at}. We will email you when it is ready.`,
     withdrawalForm: "Withdrawal form",
+    preorder: "Pre-order", preorderTitle: (n: string) => `Pre-order ${n}`,
+    preorderIntro: (n: string) => `This is a paid pre-order. ${n} is not available yet: you pay now, and your licence is delivered when the release is available.`,
+    expected: "Expected delivery", longStop: "Delivery guarantee", longStopText: (d: string) => `If it is not delivered by the end of ${d}, you are refunded in full automatically.`,
+    cancelRule: "You can cancel for a full refund at any time before delivery, on your order page.",
+    platforms: "Platforms", includedAtDelivery: "Included at delivery", recognition: "Recorded in your licence",
+    deliveryAtRelease: (d: string | null) => `When the release is available${d ? ` (expected ${d})` : ""}. Your licence is delivered on your order page and by email.`,
+    preorderButton: (p: string) => `Pre-order with obligation to pay — ${p}`,
+    preorderPayFine: "You pay on the next page (HCG Payments, card payment by Stripe). HCG Store never sees your card details. The pre-order is binding once the payment is completed, and you can cancel it for a full refund until delivery.",
+    alreadyBought: "You already bought this in this browser with the same email address.", openOrder: "Open that purchase", buyAnother: "Buy another licence",
+    inProgress: "A payment for this order is already being processed. Wait for it to finish: you will not be charged twice.",
+    preorderConfirmed: "Pre-order confirmed",
+    preorderPaid: (n: string, d: string | null) => `Your pre-order is paid and confirmed. ${n} is not available yet.${d ? ` Expected delivery: ${d}.` : ""} Your licence is delivered here and by email when the release is available.`,
+    preorderReleased: "The release is available. Your licence is being delivered; this page updates by itself.",
+    cancelTitle: "Cancel the pre-order", cancelText: "You can cancel at any time before delivery and get a full refund to the same payment method.",
+    cancelButton: "Cancel pre-order", cancelConfirm: "Yes, cancel and refund in full", cancelKeep: "Keep my pre-order",
+    cancelRequested: "Cancellation received. The full refund is on its way; you will get an email when it is done.",
+    cancelCompleted: "This pre-order was cancelled and refunded in full.",
+    cancelFailed: "Your cancellation is recorded. The refund could not be completed automatically, so HCG is handling it by hand. You do not need to do anything.",
+    longStopRefund: "This pre-order was not delivered by the guaranteed date, so it is being refunded in full automatically.",
+    withdrawAtRelease: "Your licence was delivered at release. You can send a notice of withdrawal; it is reviewed under the terms you accepted. Your rights if the product is faulty always apply.",
+    claimLater: "You do not need an HCG account. You can add this pre-order to an HCG account later, from purchase recovery.",
+    entitlement: { "lifeos.founding-player": "Founding Player status", "lifeos.founding-generation.2026": "Founding generation 2026", "pip.founding-player.2026": "Founding PIP cosmetic entitlement (current and future eligible PIP skins in compatible HCG applications)" } as Record<string, string>,
+    reservedNote: "Reserved with this order and issued in your signed licence at delivery.",
   },
   nb: {
     seller: "Selger", product: "Produkt", requirements: "Systemkrav", compatibility: "Kompatibilitet", licence: "Lisens",
@@ -61,6 +84,29 @@ const CT = {
     withdrawSent: (at: string) => `Melding om angrerett mottatt ${at}. En bekreftelse er sendt på e-post. Pengene tilbakebetales til samme betalingsmåte.`,
     deferredStatus: (at: string) => `Betalingen er bekreftet. Som du valgte, leveres lisensen etter angrefristen, ${at}. Vi sender deg en e-post når den er klar.`,
     withdrawalForm: "Angreskjema",
+    preorder: "Forhåndsbestilling", preorderTitle: (n: string) => `Forhåndsbestill ${n}`,
+    preorderIntro: (n: string) => `Dette er en betalt forhåndsbestilling. ${n} er ikke tilgjengelig ennå: du betaler nå, og lisensen leveres når utgivelsen er tilgjengelig.`,
+    expected: "Forventet levering", longStop: "Leveringsgaranti", longStopText: (d: string) => `Leveres den ikke innen utgangen av ${d}, får du automatisk hele beløpet tilbake.`,
+    cancelRule: "Du kan avbestille og få hele beløpet tilbake når som helst før levering, på ordresiden din.",
+    platforms: "Plattformer", includedAtDelivery: "Inkludert ved levering", recognition: "Registreres i lisensen din",
+    deliveryAtRelease: (d: string | null) => `Når utgivelsen er tilgjengelig${d ? ` (forventet ${d})` : ""}. Lisensen leveres på ordresiden og på e-post.`,
+    preorderButton: (p: string) => `Forhåndsbestill med betalingsforpliktelse – ${p}`,
+    preorderPayFine: "Du betaler på neste side (HCG Payments, kortbetaling via Stripe). HCG Store ser aldri kortopplysningene dine. Forhåndsbestillingen er bindende når betalingen er gjennomført, og du kan avbestille med full refusjon frem til levering.",
+    alreadyBought: "Du har allerede kjøpt dette i denne nettleseren med samme e-postadresse.", openOrder: "Åpne det kjøpet", buyAnother: "Kjøp en lisens til",
+    inProgress: "En betaling for denne bestillingen behandles allerede. Vent til den er ferdig: du belastes ikke to ganger.",
+    preorderConfirmed: "Forhåndsbestilling bekreftet",
+    preorderPaid: (n: string, d: string | null) => `Forhåndsbestillingen er betalt og bekreftet. ${n} er ikke tilgjengelig ennå.${d ? ` Forventet levering: ${d}.` : ""} Lisensen leveres her og på e-post når utgivelsen er tilgjengelig.`,
+    preorderReleased: "Utgivelsen er tilgjengelig. Lisensen din leveres nå; siden oppdateres av seg selv.",
+    cancelTitle: "Avbestill forhåndsbestillingen", cancelText: "Du kan avbestille når som helst før levering og få hele beløpet tilbake til samme betalingsmåte.",
+    cancelButton: "Avbestill", cancelConfirm: "Ja, avbestill og refunder alt", cancelKeep: "Behold forhåndsbestillingen",
+    cancelRequested: "Avbestillingen er mottatt. Hele beløpet blir refundert; du får en e-post når det er gjort.",
+    cancelCompleted: "Denne forhåndsbestillingen er avbestilt og refundert i sin helhet.",
+    cancelFailed: "Avbestillingen er registrert. Refusjonen kunne ikke fullføres automatisk, så HCG behandler den manuelt. Du trenger ikke gjøre noe.",
+    longStopRefund: "Denne forhåndsbestillingen ble ikke levert innen den garanterte datoen, så hele beløpet refunderes automatisk.",
+    withdrawAtRelease: "Lisensen din ble levert ved utgivelsen. Du kan sende en melding om bruk av angrerett; den vurderes etter vilkårene du godtok. Rettighetene dine ved mangler gjelder alltid.",
+    claimLater: "Du trenger ingen HCG-konto. Du kan legge forhåndsbestillingen til en HCG-konto senere, via kjøpsgjenoppretting.",
+    entitlement: { "lifeos.founding-player": "Founding Player-status", "lifeos.founding-generation.2026": "Grunnleggergenerasjon 2026", "pip.founding-player.2026": "Founding PIP-kosmetikk (nåværende og fremtidige kvalifiserte PIP-drakter i kompatible HCG-programmer)" } as Record<string, string>,
+    reservedNote: "Reservert med denne bestillingen og utstedt i den signerte lisensen ved levering.",
   },
 } as const;
 const osloDate = (iso: string, lang: Lang, time = false) =>
@@ -100,8 +146,11 @@ export function GuestCheckoutPage() {
   const [acknowledge, setAcknowledge] = useState(false);
   // Never preselected: the customer chooses immediate or deferred delivery.
   const [deliveryMode, setDeliveryMode] = useState<"" | "immediate" | "after-withdrawal-period">("");
+  const [preAck, setPreAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The server found an earlier paid purchase (409 already_purchased) or a payment in progress for this browser and email. */
+  const [existing, setExisting] = useState<{ kind: "bought" | "in-progress"; orderId: string } | null>(null);
 
   useEffect(() => {
     guestApi.offers(productId, lang).then(
@@ -118,18 +167,23 @@ export function GuestCheckoutPage() {
   const offer: GuestOffer | undefined = purchasable.find((o) => o.id === offerId);
   const productName = doc?.offers[0]?.productName ?? "this product";
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  const pre = !!offer?.preorder;
+  const t = CT[lang];
+
+  async function submit(e: FormEvent | null, confirmAdditional = false) {
+    e?.preventDefault();
     if (!offer || !doc) return;
     setBusy(true);
     setError(null);
+    setExisting(null);
     try {
       const legal = doc.legal;
       const delivery: DeliveryChoice | undefined = legal
-        ? deliveryMode === "immediate" ? { mode: "immediate", consent: true, acknowledgement: true } : { mode: "after-withdrawal-period" }
+        ? pre ? { mode: "at-release", acknowledgement: true }
+        : deliveryMode === "immediate" ? { mode: "immediate", consent: true, acknowledgement: true } : { mode: "after-withdrawal-period" }
         : undefined;
       const o = await guestApi.createOrder(legal
-        ? { offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: legal.setId ?? doc.termsVersion, accepted: true }, language: lang, delivery }
+        ? { offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: legal.setId ?? doc.termsVersion, accepted: true }, language: lang, delivery, ...(confirmAdditional ? { confirmAdditional: true as const } : {}) }
         : { offerId: offer.id, email, quote: { amount: offer.amount, currency: offer.currency }, terms: { version: doc.termsVersion, accepted: true }, deliveryConsent: true });
       if (!safeCheckout(o.checkoutUrl, doc.testCheckoutOrigins)) throw new Error("The payment page could not be opened safely. Nothing was charged.");
       window.location.assign(o.checkoutUrl);
@@ -144,6 +198,11 @@ export function GuestCheckoutPage() {
         setTerms(false);
         guestApi.offers(productId, lang).then(setDoc, () => undefined);
       }
+      if (err instanceof GuestApiError && (err.code === "already_purchased" || err.code === "payment_in_progress") && typeof err.body.orderId === "string") {
+        setExisting({ kind: err.code === "already_purchased" ? "bought" : "in-progress", orderId: err.body.orderId });
+        setBusy(false);
+        return;
+      }
       setError(errorText(err));
       setBusy(false);
     }
@@ -151,12 +210,13 @@ export function GuestCheckoutPage() {
 
   return (
     <>
-      <PageMeta title={`Buy ${productName}`} noindex />
+      <PageMeta title={pre ? t.preorderTitle(productName) : `Buy ${productName}`} noindex />
       <div className="page-width page-pad purchase">
         <header className="page-head">
-          <p className="eyebrow eyebrow--accent">Checkout</p>
-          <h1>Buy {productName}</h1>
+          <p className="eyebrow eyebrow--accent">{pre ? t.preorder : "Checkout"}</p>
+          <h1>{pre ? t.preorderTitle(productName) : `Buy ${productName}`}</h1>
         </header>
+        {offer?.preorder && <PreorderSummary offer={offer} lang={lang} />}
         {loadError && <div className="panel" role="alert"><p>{loadError}</p></div>}
         {doc && !purchasable.length && (
           <div className="panel" role="status">
@@ -173,13 +233,22 @@ export function GuestCheckoutPage() {
             </section>
             <section className="panel">
               <h2>Sign in with HCG Connect</h2>
-              <p>Optional. Purchases made while signed in appear in your HCG Library. You can also add guest purchases to an HCG account later, if you choose.</p>
+              <p>Optional. Purchases made while signed in appear in your HCG Library. You can also add guest purchases{pre ? " and pre-orders" : ""} to an HCG account later, if you choose.</p>
               <a className="button" href={signInUrl(`/buy/${encodeURIComponent(productId)}`)}>Sign in with HCG Connect</a>
             </section>
           </div>
         )}
         {doc && offer && mode === "guest" && (
-          <form className="panel purchase__form" onSubmit={submit} noValidate={false}>
+          <form className="panel purchase__form" onSubmit={(e) => void submit(e)} noValidate={false}>
+            {existing && (
+              <div className="purchase__existing" role="alert">
+                <p>{existing.kind === "bought" ? t.alreadyBought : t.inProgress}</p>
+                <p>
+                  <Link className="button" to={`/purchase/complete?order=${encodeURIComponent(existing.orderId)}`}>{t.openOrder}</Link>{" "}
+                  {existing.kind === "bought" && <button type="button" className="button button--ghost" disabled={busy} onClick={() => void submit(null, true)}>{t.buyAnother}</button>}
+                </p>
+              </div>
+            )}
             {purchasable.length > 1 && (
               <fieldset className="field">
                 <legend>Edition</legend>
@@ -200,6 +269,7 @@ export function GuestCheckoutPage() {
                 doc={doc} offer={offer} lang={lang} busy={busy} error={error} email={email}
                 terms={terms} setTerms={setTerms} consent={consent} setConsent={setConsent} acknowledge={acknowledge} setAcknowledge={setAcknowledge}
                 deliveryMode={deliveryMode} setDeliveryMode={setDeliveryMode} onBack={() => setMode("choose")}
+                preAck={preAck} setPreAck={setPreAck}
               />
             ) : (
               <>
@@ -237,6 +307,7 @@ interface LegalCheckoutProps {
   doc: GuestOffersDoc; offer: GuestOffer; lang: Lang; busy: boolean; error: string | null; email: string;
   terms: boolean; setTerms: (v: boolean) => void; consent: boolean; setConsent: (v: boolean) => void; acknowledge: boolean; setAcknowledge: (v: boolean) => void;
   deliveryMode: "" | "immediate" | "after-withdrawal-period"; setDeliveryMode: (v: "immediate" | "after-withdrawal-period") => void; onBack: () => void;
+  preAck: boolean; setPreAck: (v: boolean) => void;
 }
 
 /**
@@ -252,7 +323,9 @@ function LegalCheckout(p: LegalCheckoutProps) {
   const informed = legal.documents.filter((d) => d.role === "informed");
   const deferredOk = legal.deferredDeliveryAvailable;
   const ready = !!legal.setId && legal.missing.length === 0;
-  const deliveryOk = p.deliveryMode === "immediate" ? p.consent && p.acknowledge : p.deliveryMode === "after-withdrawal-period" && deferredOk;
+  const pre = offer.preorder ?? null;
+  const preConsent = legal.consents["preorder-acknowledgement"];
+  const deliveryOk = pre ? p.preAck && !!preConsent && pre.available : p.deliveryMode === "immediate" ? p.consent && p.acknowledge : p.deliveryMode === "after-withdrawal-period" && deferredOk;
   const docLink = (d: { href: string; title: string; version: string; status: string }) => (
     <a href={d.href} target="_blank" rel="noreferrer">{d.title}</a>
   );
@@ -271,7 +344,11 @@ function LegalCheckout(p: LegalCheckoutProps) {
         {offer.compatibility && offer.compatibility.length > 0 && <div><dt>{t.compatibility}</dt><dd><ul>{offer.compatibility.map((r) => <li key={r}>{r}</li>)}</ul></dd></div>}
         <div><dt>{t.licence}</dt><dd>{licence?.type === "perpetual" ? t.licencePerpetual(licence.updates === "all" ? t.updatesAll : t.updatesMajor(licence.major)) : "—"}</dd></div>
         <div><dt>{t.total}</dt><dd><strong>{money(offer.amount, offer.currency)}</strong><br /><small>{legal.seller && !legal.seller.vatRegistered ? legal.seller.vat : offer.taxAmount !== null ? `${offer.taxLabel ?? "VAT"} ${money(offer.taxAmount, offer.currency)}` : ""}</small></dd></div>
-        <div><dt>{t.delivery}</dt><dd>{p.deliveryMode === "after-withdrawal-period" ? t.deliveryDeferred(legal.withdrawalPeriodDays) : t.deliveryImmediate}</dd></div>
+        <div><dt>{t.delivery}</dt><dd>{pre ? t.deliveryAtRelease(pre.expectedDelivery ? osloDate(pre.expectedDelivery, lang) : null) : p.deliveryMode === "after-withdrawal-period" ? t.deliveryDeferred(legal.withdrawalPeriodDays) : t.deliveryImmediate}</dd></div>
+        {pre?.longStop && <div><dt>{t.longStop}</dt><dd>{t.longStopText(osloDate(new Date(Date.parse(pre.longStop) - 1).toISOString(), lang))} {t.cancelRule}</dd></div>}
+        {offer.licenceEntitlements && offer.licenceEntitlements.length > 0 && (
+          <div><dt>{t.recognition}</dt><dd><ul>{offer.licenceEntitlements.map((k) => <li key={k}>{t.entitlement[k] ?? k}</li>)}</ul><small>{t.reservedNote}</small></dd></div>
+        )}
         {offer.availableUntil && <div><dt>{t.offerEnds}</dt><dd>{osloDate(offer.availableUntil, lang, true)} ({t.oslo})</dd></div>}
       </dl>
       {!ready && <p role="alert" className="purchase__error">{t.missing}</p>}
@@ -286,6 +363,14 @@ function LegalCheckout(p: LegalCheckoutProps) {
       <label className="purchase__check">
         <input type="checkbox" checked={p.terms} onChange={(e) => p.setTerms(e.target.checked)} required /> {legal.consents["terms-acceptance"].text}
       </label>
+      {pre ? (
+        <fieldset className="field purchase__delivery">
+          <legend>{t.preorder}</legend>
+          <label className="purchase__check">
+            <input type="checkbox" checked={p.preAck} onChange={(e) => p.setPreAck(e.target.checked)} required data-testid="preorder-ack" /> {preConsent?.text}
+          </label>
+        </fieldset>
+      ) : (
       <fieldset className="field purchase__delivery">
         <legend>{t.deliveryChoice}</legend>
         <label className="purchase__check">
@@ -306,15 +391,90 @@ function LegalCheckout(p: LegalCheckoutProps) {
         </label>
         {!deferredOk && <p className="purchase__fine">{t.deferredUnavailable}</p>}
       </fieldset>
+      )}
       {p.error && <p role="alert" className="purchase__error">{p.error}</p>}
       <p className="purchase__actions">
         <button type="submit" className="button button--primary" disabled={p.busy || !ready || !p.terms || !deliveryOk || !p.email}>
-          {p.busy ? t.starting : t.payButton(money(offer.amount, offer.currency))}
+          {p.busy ? t.starting : pre ? t.preorderButton(money(offer.amount, offer.currency)) : t.payButton(money(offer.amount, offer.currency))}
         </button>
         <button type="button" className="button" onClick={p.onBack}>{lang === "nb" ? "Tilbake" : "Back"}</button>
       </p>
-      <p className="purchase__fine">{t.payFine}</p>
+      <p className="purchase__fine">{pre ? t.preorderPayFine : t.payFine}</p>
     </>
+  );
+}
+
+/** Step 2 of the pre-order journey: what is being bought and when it is delivered, before any details are entered. */
+function PreorderSummary({ offer, lang }: { offer: GuestOffer; lang: Lang }) {
+  const t = CT[lang];
+  const pre = offer.preorder!;
+  return (
+    <section className="panel purchase__preorder" aria-label={t.preorder} data-testid="preorder-summary">
+      <p><strong>{t.preorderIntro(offer.productName)}</strong></p>
+      <dl className="purchase__summary">
+        {pre.expectedDelivery && <div><dt>{t.expected}</dt><dd>{osloDate(pre.expectedDelivery, lang)}</dd></div>}
+        {pre.longStop && <div><dt>{t.longStop}</dt><dd>{t.longStopText(osloDate(new Date(Date.parse(pre.longStop) - 1).toISOString(), lang))}</dd></div>}
+        <div><dt>{t.delivery}</dt><dd>{t.cancelRule}</dd></div>
+        {pre.platforms.length > 0 && <div><dt>{t.platforms}</dt><dd><ul>{pre.platforms.map((x) => <li key={x}>{x}</li>)}</ul></dd></div>}
+        {pre.includedAtDelivery.length > 0 && <div><dt>{t.includedAtDelivery}</dt><dd><ul>{pre.includedAtDelivery.map((x) => <li key={x}>{x}</li>)}</ul></dd></div>}
+      </dl>
+    </section>
+  );
+}
+
+/** Pre-order status and cancellation on the order page (owner only; the server decides and refunds). */
+function PreorderStatus({ order, onChange }: { order: OrderView; onChange: (o: OrderView) => void }) {
+  const lang: Lang = order.documents?.[0]?.language === "nb" ? "nb" : "en";
+  const t = CT[lang];
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const pre = order.preorder;
+  if (!pre) return null;
+  async function cancel() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await guestApi.cancelPreorder(order.orderId);
+      onChange(await guestApi.order(order.orderId));
+      setAsk(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const expected = pre.expectedDelivery ? osloDate(pre.expectedDelivery, lang) : null;
+  return (
+    <section aria-label={t.preorder} className="purchase__preorder-status" data-testid="preorder-status">
+      {order.status === "payment_confirmed" && !pre.cancellation && <p>{pre.released ? t.preorderReleased : t.preorderPaid(order.product.name, expected)}</p>}
+      {pre.longStop && order.status === "payment_confirmed" && !pre.cancellation && <p className="purchase__fine">{t.longStopText(osloDate(new Date(Date.parse(pre.longStop) - 1).toISOString(), lang))}</p>}
+      {pre.cancellation === "requested" && <p role="status">{pre.cancellationReason === "long_stop" ? t.longStopRefund : t.cancelRequested}</p>}
+      {pre.cancellation === "completed" && <p role="status">{t.cancelCompleted}</p>}
+      {pre.cancellation === "failed" && <p role="status">{t.cancelFailed}</p>}
+      {order.licenceEntitlements && order.licenceEntitlements.length > 0 && order.status !== "refunded" && !pre.cancellation && (
+        <>
+          <h2>{t.recognition}</h2>
+          <ul>{order.licenceEntitlements.map((k) => <li key={k}>{t.entitlement[k] ?? k}</li>)}</ul>
+          {order.status !== "fulfilled" && <p className="purchase__fine">{t.reservedNote}</p>}
+        </>
+      )}
+      {pre.cancellable && (
+        <>
+          <h2>{t.cancelTitle}</h2>
+          <p>{t.cancelText}</p>
+          {!ask ? (
+            <p><button type="button" className="button" onClick={() => setAsk(true)}>{t.cancelButton}</button></p>
+          ) : (
+            <p>
+              <button type="button" className="button button--primary" disabled={busy} onClick={() => void cancel()} data-testid="preorder-cancel-confirm">{t.cancelConfirm}</button>{" "}
+              <button type="button" className="button" onClick={() => setAsk(false)}>{t.cancelKeep}</button>
+            </p>
+          )}
+          {err && <p role="alert" className="purchase__error">{err}</p>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -352,14 +512,14 @@ function OrderLegal({ order, onChange }: { order: OrderView; onChange: (o: Order
           </ul>
         </section>
       )}
-      {order.confirmationAvailable && order.status !== "refunded" && (
+      {order.confirmationAvailable && order.status !== "refunded" && (d.mode !== "at-release" || order.status === "fulfilled") && (
         <section aria-label={t.withdrawTitle}>
           <h2>{t.withdrawTitle}</h2>
           {d.withdrawalRequested ? (
             <p role="status">{t.withdrawSent(osloDate(d.withdrawalRequested, lang, true))}</p>
           ) : (
             <>
-              <p>{d.mode === "immediate" ? t.withdrawImmediate : t.withdrawDeferred(d.withdrawalUntil ? osloDate(d.withdrawalUntil, lang) : "—")}</p>
+              <p>{d.mode === "at-release" ? t.withdrawAtRelease : d.mode === "immediate" ? t.withdrawImmediate : t.withdrawDeferred(d.withdrawalUntil ? osloDate(d.withdrawalUntil, lang) : "—")}</p>
               <p><button type="button" className="button" disabled={busy} onClick={() => void withdraw()}>{t.withdrawButton}</button> <a href={`/legal/withdrawal-form/${lang}`}>{t.withdrawalForm}</a></p>
               {err && <p role="alert" className="purchase__error">{err}</p>}
             </>
@@ -398,7 +558,7 @@ export function PurchaseCompletePage() {
         if (!live) return;
         setOrder(o);
         setState("ok");
-        const waitingForPeriod = o.status === "payment_confirmed" && o.delivery?.mode === "after-withdrawal-period";
+        const waitingForPeriod = o.status === "payment_confirmed" && (o.delivery?.mode === "after-withdrawal-period" || (o.delivery?.mode === "at-release" && !o.preorder?.released && !o.preorder?.cancellation));
         if (!TERMINAL.has(o.status) && !waitingForPeriod && ++polls.current < 60) timer = window.setTimeout(tick, 3000);
       } catch (e) {
         if (!live) return;
@@ -429,7 +589,7 @@ export function PurchaseCompletePage() {
       <div className="page-width page-pad purchase">
         <header className="page-head">
           <p className="eyebrow eyebrow--accent">Purchase</p>
-          <h1>{state === "ok" && order ? HEADINGS[order.status] : state === "not-found" ? "Purchase not available here" : "Checking your purchase"}</h1>
+          <h1>{state === "ok" && order ? (order.preorder && order.status === "payment_confirmed" && !order.preorder.cancellation ? "Pre-order confirmed" : order.preorder && order.status === "refunded" ? "Pre-order refunded" : HEADINGS[order.status]) : state === "not-found" ? "Purchase not available here" : "Checking your purchase"}</h1>
         </header>
         <div className="panel" role="status" aria-live="polite">
           {state === "loading" && <p>Asking HCG Store what HCG Payments has confirmed…</p>}
@@ -450,10 +610,10 @@ export function PurchaseCompletePage() {
               {(order.status === "awaiting_payment" || order.status === "created" || order.status === "payment_processing") && (
                 <p>HCG Store has not received confirmation from HCG Payments yet. Your purchase is delivered only after that confirmation. You can close this page; nothing is lost.</p>
               )}
-              {(order.status === "payment_confirmed" || order.status === "fulfillment_pending") && order.delivery?.mode !== "after-withdrawal-period" && <p>Your payment is confirmed. Your licence and downloads are being prepared; this page updates by itself. You will not be charged again.</p>}
+              {(order.status === "payment_confirmed" || order.status === "fulfillment_pending") && order.delivery?.mode !== "after-withdrawal-period" && order.delivery?.mode !== "at-release" && <p>Your payment is confirmed. Your licence and downloads are being prepared; this page updates by itself. You will not be charged again.</p>}
               {order.status === "payment_failed" && <p>HCG Payments reported that the payment did not go through. Nothing was delivered. You can start a new checkout.</p>}
               {(order.status === "expired" || order.status === "cancelled") && <p>The checkout ended before a payment was confirmed. Nothing was charged.</p>}
-              {order.status === "refunded" && <p>This payment was refunded, so the purchase no longer includes downloads.</p>}
+              {order.status === "refunded" && !order.preorder && <p>This payment was refunded, so the purchase no longer includes downloads.</p>}
               {order.status === "disputed" && <p>This payment is under dispute with the card issuer. Downloads are paused until it is resolved.</p>}
               {order.status === "fulfilled" && (
                 <>
@@ -485,6 +645,7 @@ export function PurchaseCompletePage() {
                   )}
                 </>
               )}
+              <PreorderStatus order={order} onChange={setOrder} />
               <OrderLegal order={order} onChange={setOrder} />
               <section aria-label="Recovery">
                 <h2>Keep access to your purchase</h2>
@@ -492,7 +653,8 @@ export function PurchaseCompletePage() {
                   This page works only in this browser. In another browser or later, use <Link to="/purchases/recover">purchase recovery</Link>: you verify the email address you bought with, and you can download again or show your licence.
                   {!order.recoveryAvailable && " (Email recovery is not switched on yet on this Store.)"}
                 </p>
-                {!order.claimed && (
+                {!order.claimed && order.preorder && <p>{CT.en.claimLater}</p>}
+                {!order.claimed && !order.preorder && (
                   <p>You do not need an HCG account. If you want this purchase in an HCG Library, you can add it from purchase recovery after signing in with HCG Connect.</p>
                 )}
               </section>

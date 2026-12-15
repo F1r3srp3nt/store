@@ -119,3 +119,9 @@
 .legal-doc__body { overflow-wrap: anywhere; line-height: 1.6; }
 .legal-doc__table { white-space: pre-wrap; font-size: 0.85em; overflow-x: auto; }
 .legal-doc code { overflow-wrap: anywhere; }
+
+/* Pre-orders (LIFEOS-PREORDER-001) */
+.purchase__preorder { margin-bottom: 1rem; border-color: color-mix(in srgb, var(--accent, #48dcff) 45%, transparent); }
+.purchase__preorder ul, .purchase__preorder-status ul { margin: 0; padding-left: 1.1rem; }
+.purchase__existing { margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.purchase__preorder-status h2 { margin-top: 1.25rem; }

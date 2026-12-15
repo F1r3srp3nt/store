@@ -110,27 +110,27 @@
       ],
       "showcase": {
         "headline": "Your life. Your quests. Your progress.",
-        "description": "Transform everyday responsibilities into quests, earn experience points and build your own progression journey. LifeOS brings the rewarding progression mechanics of video games into everyday life.",
+        "description": "Turn everyday responsibilities into quests, earn experience points and build your own progression journey, with PIP at your side. A premium, local-first Mac app that brings the rewarding progression of video games into everyday life.",
         "hero": {
-          "src": "media/products/hcg-lifeos/showcase-1672.webp",
+          "src": "media/products/hcg-lifeos/promo-1672.webp",
           "width": 1672,
           "height": 941,
-          "alt": "HCG LifeOS promotional artwork: the LifeOS wordmark with the line “Your Life. Your Quests. Your Progress.”, tiles for quests, organisation and progression, licence price tiles, and PIP the white fox holding a glowing golden die.",
-          "provenance": "Promotional artwork supplied by the founder on 13 December 2026 (mission STORE-LIFEOS-001). Original 1672×941 PNG kept losslessly at assets/products/hcg-lifeos/showcase.png (SHA-256 9f790fb6…); resized and re-encoded only by scripts/product-art.py. Never cropped, redrawn or overlaid.",
+          "alt": "HCG LifeOS promotional artwork: the LifeOS wordmark with the line “Your Life. Your Quests. Your Progress.”, tiles for quests, organisation and progression, the Founding Player and lifetime licence price tiles, a macOS platform tile, the introductory offer end date, and the Founding PIP, a white fox in a black HCG hoodie and cyan goggles, holding a glowing golden die.",
+          "provenance": "Corrected derivative of the promotional artwork supplied by the founder on 13 December 2026 (original 1672×941 PNG kept losslessly at assets/products/hcg-lifeos/showcase.png, SHA-256 9f790fb6…, never published). scripts/lifeos-promo-correction.py replaced the unapproved subscription price tile with the platform, dated the regular price and replaced the footer with the qualification notice (LIFEOS-PREORDER-001); the character artwork is untouched. Resized and re-encoded only by scripts/product-art.py.",
           "kind": "official",
           "variants": [
             {
-              "src": "media/products/hcg-lifeos/showcase-640.webp",
+              "src": "media/products/hcg-lifeos/promo-640.webp",
               "width": 640
             },
             {
-              "src": "media/products/hcg-lifeos/showcase-1080.webp",
+              "src": "media/products/hcg-lifeos/promo-1080.webp",
               "width": 1080
             }
           ],
           "avif": true
         },
-        "heroNote": "Prices on this page come from HCG Store. Subscription pricing shown in the artwork is not yet approved and is not offered.",
+        "heroNote": "Prices and dates on this page come from HCG Store, which enforces them at checkout.",
         "stage": {
           "label": "Final consumer qualification",
           "text": "LifeOS is approaching its first commercial release. The founder has installed and visually demonstrated the 0.3.0 macOS candidate; the release build is being qualified before anything is sold or downloaded."
@@ -161,97 +161,152 @@
           {
             "id": "command-deck",
             "title": "Command Deck",
-            "text": "Your overview: today’s missions, active quests and progress at a glance.",
-            "status": "in-qualification"
+            "text": "Your mission control: the active mission, what is important now and today’s progress at a glance.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
           },
           {
             "id": "daily-missions",
             "title": "Daily Missions",
-            "text": "A short list of what matters today, refreshed each day.",
-            "status": "in-qualification"
+            "text": "A short daily plan of what matters today, with pinned missions and a capacity that keeps the day realistic.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
           },
           {
             "id": "quest-board",
             "title": "Quest Board",
-            "text": "Every quest in one place, ready to pick up, organise and complete.",
-            "status": "in-qualification"
+            "text": "Every quest in one place, from backlog to completed, ready to pick up, organise and finish.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
+          },
+          {
+            "id": "realm-map",
+            "title": "Quests and Realms",
+            "text": "Your life organised into realms, such as work, health or home, each with its own quests, on a world map.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
+          },
+          {
+            "id": "projects-goals",
+            "title": "Projects and Goals",
+            "text": "Break a large goal into projects and smaller quests, with dependencies, so the path from the first step to the finish is visible.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
           },
           {
             "id": "priority-planning",
             "title": "Priority Planning",
             "text": "Decide what comes first, so the important quests do not get buried.",
-            "status": "in-qualification"
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
           },
           {
-            "id": "realm-map",
-            "title": "Realm Map",
-            "text": "Your life organised into realms, such as work, health or home, each with its own quests.",
-            "status": "in-qualification"
-          },
-          {
-            "id": "quest-hierarchies",
-            "title": "Quest hierarchies",
-            "text": "Turn a large goal into a structured journey of smaller quests.",
-            "status": "in-qualification"
+            "id": "later-vault",
+            "title": "Later Vault",
+            "text": "Park ideas and someday-quests without losing them or cluttering today.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "plan"
           },
           {
             "id": "xp-leveling",
-            "title": "XP and leveling",
-            "text": "Completed quests earn experience points, recorded in a ledger, that raise your level over time.",
-            "status": "in-qualification"
+            "title": "XP and personal progression",
+            "text": "Completed quests earn experience points, recorded once in a ledger, that raise your level over time.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "progress"
+          },
+          {
+            "id": "achievements",
+            "title": "Achievements and personal history",
+            "text": "Achievements mark your milestones, and your XP history records what you completed and when.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "progress"
           },
           {
             "id": "pip",
-            "title": "PIP",
-            "text": "PIP, the LifeOS fox, keeps you company and celebrates your progress with the golden die.",
-            "status": "in-qualification"
+            "title": "PIP companion",
+            "text": "PIP keeps you company in the app and celebrates completed quests and level-ups.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "pip"
           },
           {
             "id": "random-selection",
-            "title": "Twister and random quest selection",
-            "text": "Let chance decide what to tackle next: PIP’s golden die picks one of your quests. Twister is planned and not part of the build in qualification.",
-            "status": "in-qualification"
+            "title": "The golden die",
+            "text": "Cannot choose? PIP’s golden die picks one of your eligible quests at random.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "pip"
           },
           {
-            "id": "intelligent-organization",
-            "title": "Intelligent quest organisation",
-            "text": "Help with sorting and grouping quests automatically. Planned; not part of the build in qualification.",
-            "status": "planned"
+            "id": "pip-wardrobe",
+            "title": "PIP Wardrobe and cosmetics",
+            "text": "A wardrobe of PIP skins and cosmetics, including the Founding skin. Planned, and not part of the build in qualification. Cosmetics never change XP or progress.",
+            "status": "planned",
+            "media": null,
+            "chapter": "pip"
+          },
+          {
+            "id": "companion-iphone",
+            "title": "LifeOS Companion for iPhone",
+            "text": "PIP, your quests and your progress on iPhone, synced with your Mac through HCG Connect. A separate app, still in development, qualified and offered separately; not part of the Mac licence offered here.",
+            "status": "separate-product",
+            "media": null,
+            "chapter": "pip"
+          },
+          {
+            "id": "local-first",
+            "title": "Local-first operation",
+            "text": "Your quests and progress are stored on your Mac. No account is required to use LifeOS.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "yours"
+          },
+          {
+            "id": "offline",
+            "title": "Works offline",
+            "text": "LifeOS works without an internet connection.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "yours"
           },
           {
             "id": "import-export",
-            "title": "Import and export",
-            "text": "Take your data with you: export is built in, so your quests are never locked in.",
-            "status": "in-qualification"
+            "title": "Personal data ownership",
+            "text": "Export your data at any time and import it again. Your quests are never locked in.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "yours"
           },
           {
-            "id": "local-data",
-            "title": "Local data ownership",
-            "text": "Your quests and progress are stored on your Mac. No account is required and LifeOS works offline.",
-            "status": "in-qualification"
+            "id": "backups",
+            "title": "Backup and continuity",
+            "text": "LifeOS makes a verified backup before changes such as imports, and a data guard protects your progress from being overwritten by mistake.",
+            "status": "in-qualification",
+            "media": null,
+            "chapter": "yours"
+          },
+          {
+            "id": "hcg-integrations",
+            "title": "Optional HCG ecosystem integrations",
+            "text": "Optional HCG Connect sign-in and sync between your devices. Built into the app, but it works only once HCG Connect is activated for LifeOS, and it is never required.",
+            "status": "in-development",
+            "media": null,
+            "chapter": "yours"
           }
         ],
-        "mascot": {
-          "featureId": "pip",
-          "image": {
-            "src": "media/products/hcg-lifeos/pip-480.webp",
-            "width": 480,
-            "height": 480,
-            "alt": "PIP, the white LifeOS fox with blue-lined ears and a royal-blue scarf, holding a golden die",
-            "provenance": "Official PIP character frame “pip.die.hold” (matches the approved PIP character reference), from the HCG LifeOS product source at commit a04ee1f. Original 680×680 PNG kept at assets/products/hcg-lifeos/pip.png; resized and re-encoded only by scripts/product-art.py.",
-            "kind": "official",
-            "variants": [
-              {
-                "src": "media/products/hcg-lifeos/pip-240.webp",
-                "width": 240
-              }
-            ],
-            "avif": true
-          }
-        },
+        "mascot": null,
         "demo": {
           "title": "See how it works",
-          "note": "An illustration of the LifeOS workflow, not a screenshot or the app itself. Nothing you type leaves this page."
+          "note": "An illustration of the LifeOS loop, not a screenshot or the app itself. Nothing you type leaves this page."
         },
         "modes": [
           {
@@ -292,7 +347,7 @@
           "notes": [
             "Both licences are perpetual standalone licences for LifeOS on macOS. The introductory price ends at 00:00 Oslo time on the date shown, for everyone, and HCG Store enforces it.",
             "The later price is the planned regular price after the introductory period. It is not a previous selling price.",
-            "Purchasing opens after the founder approves commercial activation and checkout qualification is complete. Nothing can be bought or downloaded yet."
+            "Pre-orders open only after HCG approves the delivery commitment and commercial activation. Before you pay, checkout shows the expected delivery, the long-stop date, the platforms, what is included and the cancellation and refund terms."
           ]
         },
         "organizations": {
@@ -339,7 +394,161 @@
           "ogImage": "media/products/hcg-lifeos/og-1200x630.jpg",
           "shortPath": "lifeos"
         },
-        "disclaimer": "Prices and offer details may be updated before the final commercial release, as the full product plan is still being completed and qualified."
+        "disclaimer": "Prices and offer details may be updated before the final commercial release. Development and roadmap features are labelled; only what the checkout lists as included is part of a purchase.",
+        "chapters": [
+          {
+            "id": "plan",
+            "eyebrow": "Plan",
+            "title": "Command your day.",
+            "text": "The Command Deck, Daily Missions, quests organised into realms, and projects and goals that turn into journeys."
+          },
+          {
+            "id": "progress",
+            "eyebrow": "Progress",
+            "title": "Effort you can see.",
+            "text": "Completed quests earn experience points and levels. Achievements and your XP history keep a record of how far you have come."
+          },
+          {
+            "id": "pip",
+            "eyebrow": "PIP",
+            "title": "A companion on your journey.",
+            "text": "PIP, the LifeOS fox, celebrates your progress and rolls the golden die when you cannot decide what to do next."
+          },
+          {
+            "id": "yours",
+            "eyebrow": "Yours",
+            "title": "Your life stays yours.",
+            "text": "Local-first by design: LifeOS works offline on your Mac and needs no account. Your data is yours to export, back up and restore."
+          }
+        ],
+        "characters": [
+          {
+            "id": "basic-pip",
+            "name": "PIP",
+            "role": "Basic PIP · official character",
+            "text": "The snow-white LifeOS fox with blue-lined ears, a royal-blue scarf and the golden die. The Basic PIP is part of LifeOS for every player.",
+            "note": null,
+            "image": {
+              "src": "media/products/hcg-lifeos/pip-480.webp",
+              "width": 480,
+              "height": 480,
+              "alt": "PIP, the white LifeOS fox with blue-lined ears and a royal-blue scarf, holding a golden die",
+              "provenance": "Official PIP character frame “pip.die.hold” (matches the approved PIP character reference), from the HCG LifeOS product source at commit a04ee1f. Original 680×680 PNG kept at assets/products/hcg-lifeos/pip.png; resized and re-encoded only by scripts/product-art.py.",
+              "kind": "official",
+              "variants": [
+                {
+                  "src": "media/products/hcg-lifeos/pip-240.webp",
+                  "width": 240
+                }
+              ],
+              "avif": true
+            }
+          },
+          {
+            "id": "founding-pip",
+            "name": "Founding PIP",
+            "role": "Founding Player skin",
+            "text": "PIP in the black HCG hoodie, with cyan goggles and the golden die: the look reserved for Founding Players.",
+            "note": "Shown as in the founder’s promotional artwork. The in-app Founding skin is still being finished and is not promised for the first release; your licence records your entitlement from the start.",
+            "image": {
+              "src": "media/products/hcg-lifeos/founding-pip-720.webp",
+              "width": 720,
+              "height": 720,
+              "alt": "The Founding PIP: a white fox with cyan markings, wearing cyan goggles and a black HCG hoodie, smiling and holding a glowing golden die",
+              "provenance": "Square detail of the founder’s promotional artwork supplied on 13 December 2026 (original at assets/products/hcg-lifeos/showcase.png), cut by scripts/lifeos-promo-correction.py without redrawing; resized and re-encoded only by scripts/product-art.py. The official Founding PIP design (pip.founding-player.2026); the in-app skin artwork is in progress.",
+              "kind": "official",
+              "variants": [
+                {
+                  "src": "media/products/hcg-lifeos/founding-pip-360.webp",
+                  "width": 360
+                }
+              ],
+              "avif": true
+            }
+          }
+        ],
+        "founding": {
+          "offerId": "lifeos-founding-player",
+          "headline": "Become a Founding Player.",
+          "text": "One payment for a perpetual LifeOS licence for Mac at the introductory price, until the offer ends for everyone. Founding Players are recorded in their licence for good.",
+          "includes": [
+            {
+              "title": "Perpetual LifeOS licence",
+              "text": "A one-time purchase of a perpetual standalone licence for LifeOS on macOS, on the licence terms shown before you pay. No subscription."
+            },
+            {
+              "title": "Founding Player status",
+              "text": "Your licence records you as a Founding Player of the 2026 founding generation, permanently."
+            },
+            {
+              "title": "Founding PIP cosmetic entitlement",
+              "text": "The Founding PIP and current and future eligible PIP skins, in compatible HCG applications. Cosmetics unlock no software or features on their own."
+            },
+            {
+              "title": "Pre-order protection",
+              "text": "When pre-orders are open: cancel for a full refund at any time before delivery, and an automatic full refund if LifeOS is not delivered by the long-stop date shown at checkout."
+            }
+          ],
+          "excludes": [
+            "Founding Player is not Founder Class or Founder Beta, and includes neither.",
+            "It does not include other HCG applications, FR33D0M or other paid HCG services.",
+            "It does not include a subscription. Subscription prices have not been published.",
+            "Roadmap items are not included unless HCG confirms them for delivery."
+          ]
+        },
+        "roadmap": {
+          "headline": "Where LifeOS is going.",
+          "text": "Ideas in planning for the LifeOS ecosystem. None of them is available today, and none is promised for the first delivery or included in a licence unless HCG confirms it.",
+          "items": [
+            {
+              "id": "vitality",
+              "title": "LifeOS Vitality",
+              "text": "A planned LifeOS area for looking after yourself day to day, alongside your quests. Its scope is still being defined.",
+              "quote": null
+            },
+            {
+              "id": "pets-apple-watch",
+              "title": "LifeOS Pets for Apple Watch",
+              "text": "PIP on your wrist, as a companion you look after, with gentle reminders through the day.",
+              "quote": "You take care of PIP. PIP reminds you to take care of yourself."
+            },
+            {
+              "id": "care-mirror",
+              "title": "Care Mirror",
+              "text": "A planned LifeOS experience in early design. Details follow once its scope is confirmed.",
+              "quote": null
+            },
+            {
+              "id": "intelligence",
+              "title": "Future LifeOS intelligence",
+              "text": "Optional help with organising and planning quests. It arrives only when it meets HCG’s privacy and security standards, and LifeOS keeps working locally without it.",
+              "quote": null
+            },
+            {
+              "id": "characters-cosmetics",
+              "title": "More characters and cosmetics",
+              "text": "New PIP skins and new characters. Eligible PIP skins are covered by the Founding PIP cosmetic entitlement when they arrive.",
+              "quote": null
+            },
+            {
+              "id": "freedom",
+              "title": "FR33D0M integration",
+              "text": "A future premium integration with FR33D0M. It will need its own separate licence and is subject to security and operational qualification.",
+              "quote": null
+            },
+            {
+              "id": "cross-device",
+              "title": "Cross-device companion experiences",
+              "text": "LifeOS and PIP across your Mac, iPhone and other devices, building on HCG Connect sync.",
+              "quote": null
+            }
+          ],
+          "notes": [
+            "LifeOS is not a medical device. Roadmap features are meant to support everyday routines and make no medical, health or psychological claims.",
+            "Roadmap items can change, move or be dropped."
+          ]
+        },
+        "screenshotsNote": "Screenshots of the release build will be added once it is qualified. Nothing on this page is a mock-up of the app."
       }
     },
     {

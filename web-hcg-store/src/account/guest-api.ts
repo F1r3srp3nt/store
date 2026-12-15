@@ -11,17 +11,22 @@ export interface GuestOffer {
   licence: { type: "perpetual"; updates: "all" | "same-major"; major: number | null } | null;
   availableUntil: string | null; window: "upcoming" | "open" | "ended"; purchasable: boolean;
   summary?: string | null; systemRequirements?: string[]; compatibility?: string[];
+  /** A paid pre-order (LIFEOS-PREORDER-001): the approved delivery commitment, shown before payment. */
+  preorder?: PreorderTerms & { available: boolean } | null;
+  /** Recognition keys the signed licence will carry (e.g. the Founding Player keys). */
+  licenceEntitlements?: string[];
 }
+export interface PreorderTerms { expectedDelivery: string | null; longStop: string | null; platforms: string[]; includedAtDelivery: string[] }
 export interface LegalSetDocument { id: string; language: "en" | "nb"; title: string; version: string; sha256: string; status: "draft" | "approved" | "active" | "archived"; role: "accepted" | "informed"; href: string }
-export type ConsentId = "terms-acceptance" | "immediate-delivery" | "withdrawal-acknowledgement" | "deferred-delivery";
+export type ConsentId = "terms-acceptance" | "immediate-delivery" | "withdrawal-acknowledgement" | "deferred-delivery" | "preorder-acknowledgement";
 export interface GuestLegal {
   language: "en" | "nb"; mode: "test" | "live"; setId: string | null; documents: LegalSetDocument[]; missing: string[];
   consents: Record<ConsentId, { id: ConsentId; version: string; text: string; sha256: string }>;
-  deferredDeliveryAvailable: boolean; withdrawalPeriodDays: number;
+  deferredDeliveryAvailable: boolean; withdrawalPeriodDays: number; preordersAvailable?: boolean;
   seller: { lines: string[]; vat: string; vatRegistered: boolean } | null;
 }
 export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; legal?: GuestLegal | null; testCheckoutOrigins?: string[] }
-export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" };
+export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" } | { mode: "at-release"; acknowledgement: true };
 
 export type OrderStatus =
   | "created" | "awaiting_payment" | "payment_processing" | "payment_confirmed" | "fulfillment_pending" | "fulfilled"
@@ -36,10 +41,16 @@ export interface OrderView {
   licence: { id: string; format: string; keyId: string; token: string; issuedAt: string } | null;
   downloads: { artifactId: string; fileName: string; sha256: string }[];
   downloadsAvailable: boolean; access: "purchase" | "recovery" | "claimed"; claimed: boolean; recoveryAvailable: boolean;
-  delivery?: { mode: "immediate" | "after-withdrawal-period"; deliverAfter: string | null; withdrawalUntil: string | null; withdrawalRequested: string | null };
+  delivery?: { mode: "immediate" | "after-withdrawal-period" | "at-release"; deliverAfter: string | null; withdrawalUntil: string | null; withdrawalRequested: string | null };
   seller?: { lines: string[] } | null;
   documents?: { id: string; language: string; version: string; sha256: string; status: string; role: string; href: string }[];
   confirmationAvailable?: boolean;
+  reservedUntil?: string; foundingLateRefund?: string | null; paymentTimingHeld?: boolean;
+  preorder?: {
+    expectedDelivery: string | null; longStop: string | null; released: boolean; cancellable: boolean;
+    cancellation: "requested" | "completed" | "failed" | null; cancellationReason: "customer" | "long_stop" | null; cancellationRequestedAt: string | null;
+  } | null;
+  licenceEntitlements?: string[];
 }
 
 export class GuestApiError extends StoreApiError {
@@ -72,8 +83,12 @@ export const CLAIM_CONSENT_VERSION = "claim-consent-2026-12-13";
 
 export const guestApi = {
   offers: (productId: string, lang: "en" | "nb" = "en") => call<GuestOffersDoc>(`/api/v1/guest-checkout/offers?product=${encodeURIComponent(productId)}&lang=${lang}`),
-  createOrder: (b: { offerId: string; email: string; quote: { amount: number; currency: string }; terms: { version: string; accepted: true }; deliveryConsent?: true; language?: "en" | "nb"; delivery?: DeliveryChoice }) =>
-    post<{ orderId: string; reference: string; status: OrderStatus; checkoutUrl: string }>("/api/v1/orders", b),
+  createOrder: (b: { offerId: string; email: string; quote: { amount: number; currency: string }; terms: { version: string; accepted: true }; deliveryConsent?: true; language?: "en" | "nb"; delivery?: DeliveryChoice; confirmAdditional?: true }) =>
+    post<{ orderId: string; reference: string; status: OrderStatus; checkoutUrl: string; reused?: boolean }>("/api/v1/orders", b),
+  cancelPreorder: (orderId: string) => post<{ orderId: string; cancellation: string; status: OrderStatus }>(`/api/v1/orders/${encodeURIComponent(orderId)}/cancel-preorder`, { confirm: true }),
+  /** Free interest registration (double opt-in). The answer is the same whether or not the address was known. */
+  registerInterest: (b: { productId: string; email: string; consent: true; consentVersion: string; language: "en" | "nb" }) => post<{ status: string; message?: string }>("/api/v1/interest", b),
+  interestToken: (action: "confirm" | "remove", token: string) => post<{ status: "confirmed" | "removed"; product: string }>(`/api/v1/interest/${action}`, { token }),
   withdraw: (orderId: string) => post<{ orderId: string; withdrawalRequested: string; rightStatus: string; deliveryHeld: boolean }>(`/api/v1/orders/${encodeURIComponent(orderId)}/withdrawal`, { confirm: true }),
   confirmationUrl: (orderId: string) => `${base()}/api/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
   legalDocument: (id: string, lang: string, version?: string) =>

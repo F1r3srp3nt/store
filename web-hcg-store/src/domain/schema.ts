@@ -186,7 +186,12 @@ export const LandingSchema = z.strictObject({
   principle: text.max(80).nullable().default(null),
 });
 
-export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "planned"] as const;
+/**
+ * available: in the approved current release (only once there is one). in-qualification: in the release candidate being
+ * qualified. in-development: built, but not part of the release being qualified (or waiting for another system).
+ * planned: not built. separate-product: a separate app, qualified and sold separately.
+ */
+export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "in-development", "planned", "separate-product"] as const;
 
 /**
  * Pre-release product showcase (catalogue v4): the commercial presentation of a product that HCG has announced but not
@@ -199,7 +204,7 @@ export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "planne
 export const ShowcaseSchema = z.strictObject({
   headline: text.max(80),
   description: text.max(400),
-  /** Founder-supplied promotional artwork, shown whole (never cropped, redrawn or overlaid). */
+  /** Founder-supplied promotional artwork, shown whole (never cropped or redrawn; corrections of unconfirmed claims only by a recorded script). */
   hero: ArtworkImageSchema,
   /** Shown beside the hero artwork when it carries its own price tiles. */
   heroNote: text.max(300).nullable().default(null),
@@ -216,10 +221,48 @@ export const ShowcaseSchema = z.strictObject({
         status: z.enum(SHOWCASE_FEATURE_STATUS),
         /** A genuine screenshot of the public build. null: no approved screenshot yet (nothing is drawn in its place). */
         media: MediaSchema.nullable().default(null),
+        /** The chapter (`chapters[].id`) the feature is shown in. null: the general feature grid. */
+        chapter: kebab.nullable().default(null),
       }),
     )
-    .max(16)
+    .max(32)
     .default([]),
+  /** Feature chapters (v5): the page's story, in order. Each shows its features with their status. */
+  chapters: z.array(z.strictObject({ id: kebab, eyebrow: text.max(40), title: text.max(90), text: text.max(400) })).max(8).default([]),
+  /**
+   * Official character artwork (v5), e.g. the Basic and Founding PIP. `note` says what the image is and is not
+   * (e.g. promotional design, not yet in the app). Never a generic or unofficial character.
+   */
+  characters: z
+    .array(z.strictObject({ id: kebab, name: text.max(40), role: text.max(60), text: text.max(300), note: text.max(240).nullable().default(null), image: ArtworkImageSchema }))
+    .max(4)
+    .default([]),
+  /**
+   * The founding offer's presentation (v5). The price and dates come from the offer (`offerId`, in
+   * licensing.offerIds), never from here. `excludes` says plainly what it does not include.
+   */
+  founding: z
+    .strictObject({
+      offerId: kebab,
+      headline: text.max(90),
+      text: text.max(400),
+      includes: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(6).default([]),
+      excludes: z.array(text.max(240)).max(6).default([]),
+    })
+    .nullable()
+    .default(null),
+  /** Roadmap (v5): never available, never promised for the first delivery. */
+  roadmap: z
+    .strictObject({
+      headline: text.max(90),
+      text: text.max(400),
+      items: z.array(z.strictObject({ id: kebab, title: text.max(60), text: text.max(320), quote: text.max(160).nullable().default(null) })).max(10).default([]),
+      notes: z.array(text.max(300)).max(4).default([]),
+    })
+    .nullable()
+    .default(null),
+  /** Shown where screenshots would be, while none of the qualified build exist. */
+  screenshotsNote: text.max(300).nullable().default(null),
   /** Official mascot artwork (with provenance), shown beside its feature. */
   mascot: z.strictObject({ featureId: kebab, image: ArtworkImageSchema }).nullable().default(null),
   /** The illustrative workflow demo: labelled as an illustration, never a screenshot. */

@@ -1274,17 +1274,20 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const cand = sellable[0] ?? null;
     const disclosure = (o: Offer) => (isPreorder(o) && o.preorder ? { expectedDelivery: o.preorder.expectedDelivery, longStop: o.preorder.longStop, platforms: o.preorder.platforms, includedAtDelivery: o.preorder.includedAtDelivery } : null);
     const interest = interestAvailable();
+    // The Founding offer ended for everyone (the page says so even when the standard licence has taken its place).
+    const foundingId = product.showcase?.founding?.offerId ?? null;
+    const foundingEnded = ranked.some((o) => (o.id === foundingId || (o.licence?.entitlements?.length ?? 0) > 0) && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, t) === "ended");
+    const extra = { foundingEnded, interestConsent: interest ? { version: INTEREST_CONSENT.version, text: INTEREST_CONSENT.en } : null };
     if (cand) {
       const pre = isPreorder(cand);
       const canStart = ready && (!pre || preordersAvailable);
-      if (canStart && !paymentsDegraded()) return { state: pre ? "preorder-open" : "available", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: null };
-      return { state: "preorder-unavailable", offerId: cand.id, preorder: disclosure(cand), interestRegistration: interest, reason: paymentsDegraded() ? "payments_unavailable" : !ready ? "checkout_not_available" : "preorders_not_supported_by_payments" };
+      if (canStart && !paymentsDegraded()) return { state: pre ? "preorder-open" : "available", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: null, ...extra, interestConsent: null };
+      return { state: "preorder-unavailable", offerId: cand.id, preorder: disclosure(cand), interestRegistration: interest, reason: paymentsDegraded() ? "payments_unavailable" : !ready ? "checkout_not_available" : "preorders_not_supported_by_payments", ...extra };
     }
-    const foundingEnded = ranked.some((o) => (o.licence?.entitlements?.length ?? 0) > 0 && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, t) === "ended");
     const preorderPending = ranked.some((o) => o.preorder && !o.preorder.approved);
     return {
       state: foundingEnded ? "founding-expired" : "coming-soon", offerId: null, preorder: null, interestRegistration: interest,
-      reason: preorderPending ? "delivery_commitment_not_approved" : "commercial_activation_pending",
+      reason: preorderPending ? "delivery_commitment_not_approved" : "commercial_activation_pending", ...extra,
     };
   }
 

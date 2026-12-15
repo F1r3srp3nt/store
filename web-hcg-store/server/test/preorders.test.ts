@@ -63,7 +63,7 @@ async function payVia(c: Client, checkoutUrl: string, outcome = "pay") {
   const r = await c.request(checkoutUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `outcome=${outcome}` });
   expect(r.status).toBe(302);
 }
-async function preorder(h: Harness, c: Client, email = "player@example.test") {
+async function preorder(_h: Harness, c: Client, email = "player@example.test") {
   const r = await order(c, { email });
   expect(r.status).toBe(201);
   const o = await body(r);

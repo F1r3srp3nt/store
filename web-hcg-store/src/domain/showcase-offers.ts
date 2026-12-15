@@ -21,12 +21,39 @@ export interface ShowcaseOffer {
   window: "upcoming" | "open";
   purchasable: boolean;
 }
+/**
+ * The server's decision for the product page's main button (LIFEOS-PREORDER-001). "preorder-open" and "available" only
+ * when a checkout can really start; the page never decides this itself.
+ */
+export type CommerceStateId = "coming-soon" | "preorder-open" | "preorder-unavailable" | "founding-expired" | "available";
+export interface CommerceState {
+  state: CommerceStateId;
+  offerId: string | null;
+  preorder: { expectedDelivery: string | null; longStop: string | null; platforms: string[]; includedAtDelivery: string[] } | null;
+  interestRegistration: boolean;
+  interestConsent?: { version: string; text: string } | null;
+  foundingEnded?: boolean;
+  reason: string | null;
+}
 export interface ShowcaseOffersDoc {
   format: "hcg.store.offers/1";
   product: { id: string; slug: string; name: string };
   serverTime: string;
   checkoutAvailable: boolean;
   offers: ShowcaseOffer[];
+  commerce?: CommerceState;
+}
+
+/**
+ * The commercial state on a static host (no server): never purchasable. "founding-expired" once the founding offer (or an offer
+ * carrying licence recognition) has ended by the visitor's clock, otherwise "coming-soon".
+ */
+export function snapshotCommerce(productId: string, now: number, foundingOfferId: string | null = null, source: { offers: RegistryOffer[] } = registry as { offers: RegistryOffer[] }): CommerceState {
+  const ended = source.offers.some(
+    (o) => o.productId === productId && !o.testOnly && (o.id === foundingOfferId || (o.licence?.entitlements?.length ?? 0) > 0) &&
+      offerWindowAt({ availableFrom: o.availableFrom ?? null, availableUntil: o.availableUntil ?? null }, now) === "ended",
+  );
+  return { state: ended ? "founding-expired" : "coming-soon", offerId: null, preorder: null, interestRegistration: false, interestConsent: null, foundingEnded: ended, reason: "no_server" };
 }
 
 
@@ -43,6 +70,7 @@ interface RegistryOffer {
   availableFrom?: string | null;
   availableUntil?: string | null;
   testOnly?: boolean;
+  licence?: { entitlements?: string[] } | null;
 }
 
 export function offerWindowAt(o: { availableFrom: string | null; availableUntil: string | null }, now: number): "upcoming" | "open" | "ended" {
