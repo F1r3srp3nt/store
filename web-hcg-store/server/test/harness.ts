@@ -113,7 +113,7 @@ export interface HarnessOptions {
   /** Run against the shipped catalogue (catalogue/), with no test offers or protected artifacts (the fixtures' products are not in it). */
   shippedCatalogue?: boolean;
   /** Guest-commerce fault injection (guest-commerce.ts). */
-  guestHooks?: { beforeFulfil?: (orderId: string) => void };
+  guestHooks?: { beforeFulfil?: (orderId: string) => void; beforeGatewayCreate?: () => void };
   /** Pinned legal documents for guest checkout (server/src/legal.ts). */
   legal?: import("../src/legal").LegalLibrary | null;
 }

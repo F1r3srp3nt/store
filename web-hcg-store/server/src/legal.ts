@@ -69,6 +69,12 @@ export const CONSENT_TEXTS = {
     en: "Keep my 14-day right of withdrawal. Deliver the licence after the withdrawal period has ended.",
     nb: "Behold angreretten min på 14 dager. Lever lisensen etter at angrefristen er ute.",
   },
+  // LIFEOS-PREORDER-001: a paid pre-order of software that is not yet available (docs/PREORDERS.md).
+  "preorder-acknowledgement": {
+    version: "2026-12-15.1",
+    en: "I understand that this is a paid pre-order of software that is not available yet. I pay now; the licence is delivered when the release is available. I can cancel for a full refund at any time before delivery, and I am refunded in full automatically if it is not delivered by the long-stop date shown.",
+    nb: "Jeg forstår at dette er en betalt forhåndsbestilling av programvare som ikke er tilgjengelig ennå. Jeg betaler nå, og lisensen leveres når utgivelsen er tilgjengelig. Jeg kan avbestille og få hele beløpet tilbake når som helst før levering, og jeg får hele beløpet tilbake automatisk hvis den ikke er levert innen siste leveringsfrist som er vist.",
+  },
 } as const;
 export type ConsentId = keyof typeof CONSENT_TEXTS;
 export const consentHash = (id: ConsentId, lang: LegalLanguage) => createHash("sha256").update(CONSENT_TEXTS[id][lang], "utf8").digest("hex");

@@ -10,7 +10,10 @@ Source: the full-resolution originals in the repository's `assets/products/<prod
     icon-128 / icon-256                        (square icons; .avif + .webp)
     showcase-640 / -1080 / -1672               (founder-supplied promotional artwork; .avif + .webp)
     pip-240 / pip-480                          (official mascot frame, transparent; .avif + .webp)
-    og-1200x630.jpg                            (social card: the showcase artwork fitted whole, see below)
+    promo-640 / -1080 / -1672                  (the corrected promotional artwork, scripts/lifeos-promo-correction.py)
+    founding-pip-360 / -720                    (Founding PIP, a crop of the same artwork, from that script)
+    og-1200x630.jpg                            (social card: the corrected promo artwork if present, else the showcase
+                                                artwork, fitted whole, see below)
 
 Images are only resized (Lanczos) and re-encoded. They are never cropped or edited. The one exception is the social
 card: platforms require 1200×630, so the whole showcase artwork is scaled to 630 px high and centred on its own
@@ -30,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT.parent / "assets" / "products"
 OUT = ROOT / "public" / "media" / "products"
 
-WIDTHS = {"banner": (640, 1200, 2000), "icon": (128, 256), "showcase": (640, 1080, 1672), "pip": (240, 480)}
+WIDTHS = {"banner": (640, 1200, 2000), "icon": (128, 256), "showcase": (640, 1080, 1672), "pip": (240, 480), "promo": (640, 1080, 1672), "founding-pip": (360, 720)}
 WEBP_QUALITY = 82
 AVIF_QUALITY = 60
 
@@ -40,11 +43,15 @@ def build(product_dir: Path) -> None:
         src = next((p for p in (product_dir / f"{kind}.webp", product_dir / f"{kind}.png") if p.exists()), None)
         if src is None:
             continue
+        if kind == "showcase" and (product_dir / "promo.png").exists():
+            # The uncorrected artwork shows an unapproved price; only its corrected derivative is published.
+            continue
         image = Image.open(src)
         image = image.convert("RGBA" if kind == "pip" else "RGB")
         out_dir = OUT / product_dir.name
         out_dir.mkdir(parents=True, exist_ok=True)
-        if kind == "showcase":
+        # The social card shows the corrected artwork when there is one (no unapproved price is ever shared).
+        if kind == "promo" or (kind == "showcase" and not (product_dir / "promo.png").exists()):
             social_card(image, out_dir / "og-1200x630.jpg")
         for width in widths:
             height = round(width * image.height / image.width)

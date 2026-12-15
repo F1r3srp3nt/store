@@ -52,7 +52,28 @@ export interface PaymentRequestInput {
    * delivery_consent=false (deferred delivery after the withdrawal period) is a PROPOSED amendment
    * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
    */
-  terms: { version: string; delivery_consent: boolean; delivery_mode?: "immediate" | "after-withdrawal-period" };
+  terms: { version: string; delivery_consent: boolean; delivery_mode?: "immediate" | "after-withdrawal-period" | "at-release" };
+  /**
+   * PROPOSED additive field (LIFEOS-PREORDER-001, docs/PREORDERS.md): this order is a paid pre-order of software that is
+   * not yet released (`terms.delivery_consent: false`, `terms.delivery_mode: "at-release"`). The customer may cancel for a
+   * full refund before delivery, and the Store asks for a full system refund at `long_stop_at` if it has not delivered.
+   * Sent only for offers with an approved pre-order policy, and to HCG Payments only once the amendment is agreed.
+   */
+  preorder?: { long_stop_at: string; expected_delivery: string };
+}
+
+/**
+ * PROPOSED (LIFEOS-PREORDER-001): a full system refund the Store asks for when a pre-order is cancelled before delivery
+ * (`preorder_cancelled`) or reaches its long-stop undelivered (`preorder_long_stop`). One refund per `key` (HCG Payments'
+ * idempotency key); the outcome is read back from `refunds[]`, never taken from the answer alone.
+ */
+export interface RefundRequestInput {
+  contract: typeof STORE_PAYMENTS_CONTRACT;
+  store_order_id: string;
+  reason: "preorder_cancelled" | "preorder_long_stop";
+  amount: number;
+  currency: string;
+  key: string;
 }
 
 export const PaymentRequestViewSchema = z.object({
@@ -123,6 +144,8 @@ export interface PaymentGateway {
   readonly kind: "simulated" | "hcg-payments";
   create(input: PaymentRequestInput, idempotencyKey: string): Promise<PaymentRequestView>;
   get(id: string): Promise<PaymentRequestView>;
+  /** PROPOSED (pre-orders): asks for a full system refund of a succeeded payment request. */
+  refund(id: string, input: RefundRequestInput): Promise<PaymentRequestView>;
 }
 
 // ------------------------------------------------------------------ signatures
@@ -198,6 +221,11 @@ export class HcgPaymentsStoreOrders implements PaymentGateway {
 
   get(id: string) {
     return this.call("GET", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}`);
+  }
+
+  /** PROPOSED endpoint (docs/contracts/hcg-store-payments-v1.md, pre-order amendment); used only once agreed. */
+  refund(id: string, input: RefundRequestInput) {
+    return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/refunds`, input, { "idempotency-key": input.key });
   }
 }
 
@@ -316,6 +344,35 @@ export class SimulatedPayments implements PaymentGateway {
       }
     }
     return event;
+  }
+
+  /**
+   * TEST: HCG Payments' proposed system refund for pre-orders. Once per key; refused unless the payment succeeded. The
+   * outcome is reported as a signed refund event, like an ERP refund. `simulateRefund` lets tests make the next one fail.
+   */
+  simulateRefund: "succeed" | "fail" = "succeed";
+  async refund(id: string, input: RefundRequestInput) {
+    const r = this.row(id);
+    if (!r) throw new GatewayError(404, "not_found", "No such payment request.");
+    const req = JSON.parse(r.request) as PaymentRequestInput;
+    if (input.store_order_id !== req.store_order_id || input.amount !== req.amount || input.currency !== req.currency) throw new GatewayError(422, "refund_mismatch", "The refund does not match this payment.");
+    const list = JSON.parse(r.refunds) as NonNullable<PaymentRequestView["refunds"]>;
+    if (list.some((x) => x.key === input.key)) return this.view(r);
+    if (r.status !== "succeeded" || r.refunded_amount >= req.amount) throw new GatewayError(409, "not_refundable", "This payment cannot be refunded.");
+    const ok = this.simulateRefund === "succeed";
+    const at = new Date(this.now()).toISOString();
+    if (ok) this.db.prepare("UPDATE simulated_payment_requests SET refunded_amount = ?, updated_at = ? WHERE id = ?").run(req.amount, this.now(), id);
+    const refundId = `sre_${randomToken(8)}`;
+    this.addRefund(id, { id: refundId, key: input.key, status: ok ? "succeeded" : "failed", amount: req.amount, currency: req.currency, reason: input.reason, requested_at: at, ...(ok ? { succeeded_at: at } : { failed_at: at, failure_code: "simulated_failure" }) });
+    const view = this.view(this.row(id)!);
+    const event: PaymentEvent = {
+      contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type: ok ? "refund.succeeded" : "refund.failed", occurred_at: at, mode: "test",
+      store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, ...(ok ? { refunded_amount: req.amount } : {}), refund_id: refundId,
+      amount: req.amount, currency: req.currency, payment_request_status: r.status,
+    };
+    // The Store records its request before calling, so the outcome event may arrive before this answer.
+    await this.send(event).catch(() => undefined);
+    return view;
   }
 
   private addRefund(id: string, refund: NonNullable<PaymentRequestView["refunds"]>[number]) {

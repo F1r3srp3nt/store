@@ -856,7 +856,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
     if ((p.startsWith("/api/v1/privacy/") || p.startsWith("/api/public/v1/privacy/declarations") || p === "/api/public/v1/privacy/requests/config" || /^\/api\/v1\/publishing\/releases\/rel-[a-f0-9]{16}\/privacy(?:-manifest)?$/.test(p)) && (await privacy.route(req, res, url))) return;
 
-    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/") || p === "/api/public/v1/legal/documents" || p.startsWith("/api/public/v1/legal/documents/")) && (await guest.route(req, res, url))) return;
+    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p === "/api/v1/interest" || p.startsWith("/api/v1/interest/") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/") || p === "/api/public/v1/legal/documents" || p.startsWith("/api/public/v1/legal/documents/")) && (await guest.route(req, res, url))) return;
 
     if (p === "/api/v1/health" && m === "GET") {
       return json(res, 200, {
@@ -1029,7 +1029,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       return json(res, 200, {
         format: "hcg.store.offers/1", product: { id: product.id, slug: product.slug, name: product.name }, serverTime: new Date(now()).toISOString(),
         checkoutAvailable: paymentsReady, offers: publicOffers(registry, product, now(), paymentsReady),
-      }, { ...cors, "cache-control": "public, max-age=60" });
+        // LIFEOS-PREORDER-001: the server's decision for the main purchase button (state, offer, pre-order disclosure).
+        commerce: guest.commerceState(product, product.showcase?.licensing.offerIds ?? []),
+      }, { ...cors, "cache-control": "no-store" });
     }
     if ((match = /^\/api\/public\/v1\/privacy(?:\/([a-z0-9-]+))?$/.exec(p)) && (m === "GET" || m === "OPTIONS")) {
       // Public, read-only: the stable privacy-policy URL of HCG Store and of each listed product, and whether it is

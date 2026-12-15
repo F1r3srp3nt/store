@@ -1,0 +1,344 @@
+// @vitest-environment node
+/**
+ * LIFEOS-PREORDER-001 qualification (docs/PREORDERS.md): paid pre-orders of HCG LifeOS on SIMULATED payments only,
+ * against the shipped catalogue (LifeOS has no release) and the real draft legal workspace (test mode shows drafts).
+ * The offers here are TEST copies with an approved pre-order policy and test dates; the shipped offers stay announced.
+ */
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildRegistry } from "../src/registry";
+import { loadLegalLibrary } from "../src/legal";
+import { capturedMail } from "../src/mailer";
+import { preorderRefunds } from "../src/founding-late-refunds";
+import { storedLicensePayload } from "../src/licensing";
+import { validateCatalogue } from "../../src/domain/catalogue";
+import { ROOT, startHarness, type Client, type Harness } from "./harness";
+import { readFileSync } from "node:fs";
+
+type Json = Record<string, any>;
+const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
+const FOUNDING_KEYS = ["lifeos.founding-player", "lifeos.founding-generation.2026", "pip.founding-player.2026"];
+const PREORDER = {
+  approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-06-30T00:00:00+02:00",
+  platforms: ["macOS 14 Sonoma or later (TEST)"], includedAtDelivery: ["Command Deck (TEST)", "Daily Missions (TEST)"],
+};
+const BASE = {
+  productId: "hcg-lifeos", centralProductId: "hcg.lifeos", editionId: null, kind: "one-time", interval: null, currency: "NOK", grants: [{ edition: "default" }],
+  status: "approved-for-sale", customerTypes: ["guest"], tax: { jurisdiction: "NO", rateBasisPoints: 0, inclusive: true, label: "No VAT" },
+  systemRequirements: ["macOS 14 Sonoma or later (TEST)"], legalDocuments: ["early-access-terms"], preorder: PREORDER, testOnly: true,
+};
+const FOUNDING = {
+  ...BASE, id: "lifeos-founding-player", title: "Founding Player Edition", unitAmount: 69900, availableFrom: null, availableUntil: "2027-01-01T00:00:00+01:00",
+  licence: { type: "perpetual", updates: "all", major: null, entitlements: FOUNDING_KEYS },
+};
+const STANDARD = {
+  ...BASE, id: "lifeos-standalone", title: "Lifetime License", unitAmount: 99900, availableFrom: "2027-01-01T00:00:00+01:00", availableUntil: null,
+  licence: { type: "perpetual", updates: "all", major: null },
+};
+const AT_RELEASE = { mode: "at-release", acknowledgement: true };
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.stop();
+  h = undefined;
+});
+const legal = () => loadLegalLibrary(join(ROOT, "legal"));
+const start = (offers: object[] = [FOUNDING, STANDARD], extra: Parameters<typeof startHarness>[0] = {}) =>
+  startHarness({ shippedCatalogue: true, extraOffers: offers, env: GUEST_ENV, legal: legal(), ...extra });
+const body = async (r: Response) => (await r.json()) as Json;
+const at = (h: Harness, iso: string) => (h.clock.t = Date.parse(iso));
+
+async function checkoutDoc(c: Client, lang = "en") {
+  return body(await c.get(`/api/v1/guest-checkout/offers?product=hcg-lifeos&lang=${lang}`));
+}
+async function order(c: Client, opts: { email?: string; delivery?: Json; offer?: { id: string; unitAmount: number }; extra?: Json } = {}) {
+  const d = await checkoutDoc(c);
+  const offer = opts.offer ?? FOUNDING;
+  return c.post("/api/v1/orders", {
+    offerId: offer.id, email: opts.email ?? "player@example.test", quote: { amount: offer.unitAmount, currency: "NOK" },
+    terms: { version: d.legal.setId, accepted: true }, language: "en", delivery: opts.delivery ?? AT_RELEASE, ...opts.extra,
+  });
+}
+async function payVia(c: Client, checkoutUrl: string, outcome = "pay") {
+  const r = await c.request(checkoutUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `outcome=${outcome}` });
+  expect(r.status).toBe(302);
+}
+async function preorder(h: Harness, c: Client, email = "player@example.test") {
+  const r = await order(c, { email });
+  expect(r.status).toBe(201);
+  const o = await body(r);
+  await payVia(c, o.checkoutUrl);
+  return o as { orderId: string; reference: string; checkoutUrl: string };
+}
+const row = (h: Harness, id: string) => h.db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as Json;
+const commerce = async (c: Client) => (await body(await c.get("/api/public/v1/offers/hcg-lifeos"))).commerce as Json;
+/** Simulates the release: an approved current release of LifeOS (TEST), as Ship to Store approval would provide. */
+function release(h: Harness) {
+  const reg = h.app.deps.registry;
+  const p = reg.catalogue.products.find((x) => x.id === "hcg-lifeos")!;
+  reg.catalogue.releases.push({ id: "hcg-lifeos-test-release", productId: "hcg-lifeos", status: "approved", artifacts: [] } as never);
+  (p as { currentReleaseId: string | null }).currentReleaseId = "hcg-lifeos-test-release";
+}
+
+describe("pre-order policy in the offer registry", () => {
+  const catalogue = () => {
+    const r = validateCatalogue(JSON.parse(readFileSync(join(ROOT, "catalogue/products.json"), "utf8")), JSON.parse(readFileSync(join(ROOT, "catalogue/releases.json"), "utf8")));
+    if (!r.ok) throw new Error(r.errors.join("\n"));
+    return r.catalogue;
+  };
+  const build = (o: object) => () => buildRegistry(catalogue(), [o as never], [], true);
+  it("refuses to sell an unreleased product without an approved pre-order policy, dates, platforms and pre-order terms", () => {
+    expect(build({ ...FOUNDING, preorder: null })).toThrow(/no approved current release for that edition and no approved pre-order policy/);
+    expect(build({ ...FOUNDING, preorder: { ...PREORDER, approved: false } })).toThrow(/no approved pre-order policy/);
+    expect(build({ ...FOUNDING, preorder: { ...PREORDER, longStop: null } })).toThrow(/expected delivery and long-stop/);
+    expect(build({ ...FOUNDING, preorder: { ...PREORDER, longStop: "2027-02-01T00:00:00+01:00" } })).toThrow(/long-stop must be after/);
+    expect(build({ ...FOUNDING, preorder: { ...PREORDER, platforms: [] } })).toThrow(/platforms/);
+    expect(build({ ...FOUNDING, legalDocuments: [] })).toThrow(/early-access-terms/);
+    expect(build(FOUNDING)).not.toThrow();
+  });
+  it("keeps the shipped LifeOS offers announced, with the pre-order commitment unapproved and no dates invented", () => {
+    const shipped = JSON.parse(readFileSync(join(ROOT, "server/data/offers.json"), "utf8")).offers as Json[];
+    for (const o of shipped.filter((x) => x.productId === "hcg-lifeos")) {
+      expect(o.status).toBe("announced");
+      expect(o.preorder?.approved ?? false).toBe(false);
+      expect(o.preorder?.expectedDelivery ?? null).toBeNull();
+      expect(o.preorder?.longStop ?? null).toBeNull();
+    }
+  });
+});
+
+describe("commercial state of the product page", () => {
+  it("is coming-soon while the offers are only announced (delivery commitment not approved), with interest registration in test mode", async () => {
+    const announced = { ...FOUNDING, status: "announced", preorder: { ...PREORDER, approved: false, expectedDelivery: null, longStop: null } };
+    h = await start([announced, { ...STANDARD, status: "announced", preorder: null }]);
+    const s = await commerce(h.anonymous());
+    expect(s).toMatchObject({ state: "coming-soon", offerId: null, interestRegistration: true, reason: "delivery_commitment_not_approved" });
+  });
+  it("is preorder-open with the disclosure when an approved pre-order can be paid, and founding-expired after 1 January 2027 (Oslo)", async () => {
+    h = await start([FOUNDING, { ...STANDARD, status: "announced" }]);
+    const c = h.anonymous();
+    const s = await commerce(c);
+    expect(s).toMatchObject({ state: "preorder-open", offerId: "lifeos-founding-player", interestRegistration: false });
+    expect(s.preorder).toMatchObject({ expectedDelivery: PREORDER.expectedDelivery, longStop: PREORDER.longStop, platforms: PREORDER.platforms });
+    at(h, "2026-12-31T22:59:59Z");
+    expect((await commerce(c)).state).toBe("preorder-open");
+    at(h, "2026-12-31T23:00:00Z"); // 00:00 on 1 January 2027 in Oslo
+    expect(await commerce(c)).toMatchObject({ state: "founding-expired", offerId: null });
+  });
+  it("moves to the standard pre-order after the founding offer, if that is approved", async () => {
+    h = await start();
+    at(h, "2027-01-01T08:00:00Z");
+    expect(await commerce(h.anonymous())).toMatchObject({ state: "preorder-open", offerId: "lifeos-standalone" });
+  });
+  it("is available (not a pre-order) once the product is released", async () => {
+    h = await start();
+    release(h);
+    expect(await commerce(h.anonymous())).toMatchObject({ state: "available", offerId: "lifeos-founding-player", preorder: null });
+  });
+  it("never produces a successful-looking order when HCG Payments is unavailable, and shows pre-orders as temporarily unavailable", async () => {
+    let down = true;
+    h = await start(undefined, { guestHooks: { beforeGatewayCreate: () => { if (down) throw new Error("HCG Payments unreachable (TEST)"); } } });
+    const c = h.anonymous();
+    const r = await order(c);
+    expect(r.status).toBe(503);
+    expect((await body(r)).error.message).toMatch(/Nothing was charged/);
+    const o = h.db.prepare("SELECT status, payment_request_id FROM orders").get() as Json;
+    expect(o).toMatchObject({ status: "cancelled", payment_request_id: null });
+    expect(await commerce(c)).toMatchObject({ state: "preorder-unavailable", reason: "payments_unavailable" });
+    // It recovers on its own after the cool-down, and the next order starts normally.
+    down = false;
+    h.clock.advance(6 * 60);
+    expect((await commerce(c)).state).toBe("preorder-open");
+    expect((await order(c)).status).toBe(201);
+  });
+});
+
+describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
+  it("records the pre-order acknowledgement, charges now, issues nothing before release, and tells HCG Payments it is a pre-order", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const d = await checkoutDoc(c);
+    const offer = d.offers.find((o: Json) => o.id === "lifeos-founding-player");
+    expect(offer).toMatchObject({ purchasable: true, preorder: { expectedDelivery: PREORDER.expectedDelivery, longStop: PREORDER.longStop, available: true }, licenceEntitlements: FOUNDING_KEYS });
+    expect(d.legal.documents.map((x: Json) => x.id)).toContain("early-access-terms");
+    expect(d.legal.consents["preorder-acknowledgement"].text).toMatch(/paid pre-order/);
+    // Immediate delivery of software that does not exist yet is refused.
+    const wrong = await order(c, { delivery: { mode: "immediate", consent: true, acknowledgement: true } });
+    expect(wrong.status).toBe(400);
+    expect((await body(wrong)).error.code).toBe("preorder_acknowledgement_required");
+
+    const o = await preorder(h, c);
+    const r = row(h, o.orderId);
+    expect(r).toMatchObject({ status: "payment_confirmed", delivery_mode: "at-release", delivery_consent_at: 0, preorder_cancel: null });
+    expect(r.preorder_long_stop).toBe(Date.parse(PREORDER.longStop));
+    expect(JSON.parse(r.licence_entitlements)).toEqual(FOUNDING_KEYS);
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM licences WHERE order_id = ?").get(o.orderId)).toEqual({ n: 0 });
+    const consents = (h.db.prepare("SELECT consent_id FROM order_consents WHERE order_id = ? ORDER BY consent_id").all(o.orderId) as Json[]).map((x) => x.consent_id);
+    expect(consents).toEqual(["preorder-acknowledgement", "terms-acceptance"]);
+    const sent = JSON.parse((h.db.prepare("SELECT request FROM simulated_payment_requests").get() as Json).request);
+    expect(sent.terms).toMatchObject({ delivery_consent: false, delivery_mode: "at-release" });
+    expect(sent.preorder).toEqual({ expected_delivery: new Date(PREORDER.expectedDelivery).toISOString(), long_stop_at: new Date(PREORDER.longStop).toISOString() });
+    expect(sent.late_payment_policy).toBe("refund");
+
+    const view = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(view).toMatchObject({ status: "payment_confirmed", licence: null, downloadsAvailable: false, preorder: { released: false, cancellable: true, cancellation: null } });
+    const receipt = capturedMail(h.cfg, h.db, "player@example.test").find((m) => m.template === "receipt")!;
+    expect(receipt.body).toContain("PRE-ORDER: the software is not available yet.");
+    expect(receipt.body).toContain("lifeos.founding-player");
+    // Release: the licence is delivered, carrying the Founding entitlements decided at payment.
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(1);
+    const done = await body(await c.get(`/api/v1/orders/${o.orderId}`));
+    expect(done.status).toBe("fulfilled");
+    expect(storedLicensePayload(done.licence.token).ent).toEqual(FOUNDING_KEYS);
+    expect(capturedMail(h.cfg, h.db, "player@example.test").map((m) => m.template)).toContain("licence-delivered");
+    expect(h.app.guest.releaseDue()).toBe(0);
+  });
+
+  it("handles a declined and a cancelled payment: nothing charged, nothing reserved beyond the order", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const a = await body(await order(c, { email: "declined@example.test" }));
+    await payVia(c, a.checkoutUrl, "fail");
+    expect(row(h, a.orderId).status).toBe("payment_failed");
+    const b = await body(await order(h.anonymous(), { email: "cancel@example.test" }));
+    await payVia(c, b.checkoutUrl, "cancel");
+    expect(row(h, b.orderId).status).toBe("cancelled");
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM licences").get()).toEqual({ n: 0 });
+  });
+
+  it("prevents duplicates in the same browser: reuses the unpaid checkout, never starts a second payment while one is processing, and asks before a second licence", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const first = await body(await order(c));
+    const again = await order(c);
+    expect(again.status).toBe(200);
+    expect(await body(again)).toMatchObject({ orderId: first.orderId, checkoutUrl: first.checkoutUrl, reused: true });
+    // Delayed confirmation: HCG Payments reports processing; a new attempt is refused, not charged twice.
+    const pr = row(h, first.orderId).payment_request_id;
+    await h.app.guest.simulated!.act(pr, "processing");
+    const busy = await order(c);
+    expect(busy.status).toBe(409);
+    expect((await body(busy)).error.code).toBe("payment_in_progress");
+    await h.app.guest.simulated!.act(pr, "pay");
+    expect(row(h, first.orderId).status).toBe("payment_confirmed");
+    const twice = await order(c);
+    expect(twice.status).toBe(409);
+    expect(await body(twice)).toMatchObject({ error: { code: "already_purchased" }, orderId: first.orderId });
+    expect((await order(c, { extra: { confirmAdditional: true } })).status).toBe(201);
+    // Another browser (or another email) is a separate purchase and learns nothing about this one.
+    expect((await order(h.anonymous())).status).toBe(201);
+    expect((h.db.prepare("SELECT COUNT(*) AS n FROM simulated_payment_requests").get() as Json).n).toBe(3);
+  });
+
+  it("lets the customer cancel before delivery for a full refund; the licence is never delivered, even after release", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const o = await preorder(h, c);
+    expect((await c.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: false })).status).toBe(400);
+    expect((await h.anonymous().post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true })).status).toBe(404); // not the owner
+    const r = await c.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true });
+    expect(r.status).toBe(202);
+    expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed", preorder_cancel_reason: "customer", refunded_amount: 69900 });
+    const refund = JSON.parse((h.db.prepare("SELECT refunds FROM simulated_payment_requests").get() as Json).refunds);
+    expect(refund).toEqual([expect.objectContaining({ key: `preorder-cancel:${row(h, o.orderId).payment_request_id}`, status: "succeeded", reason: "preorder_cancelled", amount: 69900 })]);
+    expect(capturedMail(h.cfg, h.db, "player@example.test").map((m) => m.template)).toEqual(expect.arrayContaining(["preorder-cancelled", "refund-confirmed"]));
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(0);
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM licences").get()).toEqual({ n: 0 });
+    // Asking again changes nothing (one refund per order).
+    expect(await body(await c.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true }))).toMatchObject({ cancellation: "completed", status: "refunded" });
+    expect(JSON.parse((h.db.prepare("SELECT refunds FROM simulated_payment_requests").get() as Json).refunds)).toHaveLength(1);
+  });
+
+  it("keeps a failed cancellation refund open for HCG staff and still never delivers", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const o = await preorder(h, c);
+    h.app.guest.simulated!.simulateRefund = "fail";
+    await c.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true });
+    expect(row(h, o.orderId)).toMatchObject({ status: "payment_confirmed", preorder_cancel: "failed" });
+    expect(preorderRefunds(h.db)).toEqual([expect.objectContaining({ orderId: o.orderId, refund: "failed", reason: "customer" })]);
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(0);
+    // Completed later in HCG ERP: the verified refund event completes it.
+    await h.app.guest.simulated!.act(row(h, o.orderId).payment_request_id, "refund");
+    expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed" });
+    expect(preorderRefunds(h.db)).toEqual([]);
+  });
+
+  it("refunds automatically at the long-stop if the release has not been delivered", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const o = await preorder(h, c);
+    at(h, "2027-06-29T21:59:59Z");
+    expect(await h.app.guest.preorderLongStop()).toBe(0);
+    at(h, "2027-06-29T22:00:00Z"); // 00:00 on 30 June 2027 in Oslo
+    expect(await h.app.guest.preorderLongStop()).toBe(1);
+    expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed", preorder_cancel_reason: "long_stop" });
+    // A release that arrives after the long-stop delivers nothing to a refunded order.
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(0);
+  });
+
+  it("applies the founding reservation: an order started before 00:00 Oslo and paid in time keeps the Founding entitlements; a new one is refused", async () => {
+    h = await start([FOUNDING, { ...STANDARD, status: "announced" }]);
+    const c = h.anonymous();
+    at(h, "2026-12-31T22:50:00Z");
+    const o = await body(await order(c));
+    at(h, "2026-12-31T23:05:00Z");
+    await payVia(c, o.checkoutUrl);
+    expect(JSON.parse(row(h, o.orderId).licence_entitlements)).toEqual(FOUNDING_KEYS);
+    const late = await order(h.anonymous(), { email: "late@example.test" });
+    expect(late.status).toBe(410);
+    expect((await body(late)).error.code).toBe("offer_ended");
+  });
+
+  it("lets a guest claim the pre-order into an HCG Connect account; the account receives it when the licence is delivered", async () => {
+    h = await start();
+    const o = await preorder(h, h.anonymous(), "claire@example.test");
+    const claire = await h.signIn({ sub: "user-claire", email: "claire@example.test" });
+    const k = await body(await claire.post("/api/v1/recovery/start", { email: "claire@example.test" }));
+    const code = /\n {4}(\d{8})\n/.exec(capturedMail(h.cfg, h.db, "claire@example.test").find((m) => m.template === "recovery-code")!.body)![1]!;
+    expect((await claire.post("/api/v1/recovery/verify", { challengeId: k.challengeId, code })).status).toBe(200);
+    const claimed = await claire.post("/api/v1/claims", { consent: true, consentVersion: "claim-consent-2026-12-13" });
+    expect(await body(claimed)).toMatchObject({ status: "claimed", references: [o.reference] });
+    expect((await body(await claire.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "hcg-lifeos")).toBe(false);
+    release(h);
+    h.app.guest.releaseDue();
+    expect((await body(await claire.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "hcg-lifeos")).toBe(true);
+  });
+});
+
+describe("interest registration (free, test mode only)", () => {
+  const interest = (c: Client, email = "fan@example.test", consent: unknown = true) =>
+    c.post("/api/v1/interest", { productId: "hcg-lifeos", email, consent, consentVersion: h!.app.guest.interestConsent.version, language: "en" });
+  it("needs consent, confirms by email (double opt-in), answers the same for known addresses, and removes on request", async () => {
+    h = await start([{ ...FOUNDING, status: "announced", preorder: { ...PREORDER, approved: false, expectedDelivery: null, longStop: null } }]);
+    const c = h.anonymous();
+    expect((await interest(c, "fan@example.test", false)).status).toBe(400);
+    const r = await interest(c);
+    expect(r.status).toBe(202);
+    const mail = capturedMail(h.cfg, h.db, "fan@example.test");
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.body).toContain("This is not a purchase or a reservation.");
+    const confirm = /interest\/confirm\?token=([A-Za-z0-9_-]{43})/.exec(mail[0]!.body)![1]!;
+    const remove = /interest\/remove\?token=([A-Za-z0-9_-]{43})/.exec(mail[0]!.body)![1]!;
+    expect((await c.post("/api/v1/interest/confirm", { token: confirm })).status).toBe(200);
+    const stored = h.db.prepare("SELECT * FROM interest_registrations").get() as Json;
+    expect(stored.confirmed_at).not.toBeNull();
+    expect(JSON.stringify(stored)).not.toContain("fan@example.test"); // sealed at rest
+    // Registering again answers the same and sends nothing more.
+    expect(await body(await interest(c))).toEqual(await body(await interest(h.anonymous(), "other@example.test")));
+    expect(capturedMail(h.cfg, h.db, "fan@example.test")).toHaveLength(1);
+    expect((await c.post("/api/v1/interest/remove", { token: remove })).status).toBe(200);
+    expect(h.db.prepare("SELECT COUNT(*) AS n FROM interest_registrations WHERE confirmed_at IS NOT NULL").get()).toEqual({ n: 0 });
+    expect((await c.post("/api/v1/interest/remove", { token: remove })).status).toBe(404);
+  });
+  it("is off when guest commerce is off (production today: no mail service)", async () => {
+    h = await startHarness({ shippedCatalogue: true, extraOffers: [], legal: legal() });
+    const r = await h.anonymous().post("/api/v1/interest", { productId: "hcg-lifeos", email: "fan@example.test", consent: true, consentVersion: "2026-12-15.1" });
+    expect(r.status).toBe(403);
+    expect((await commerce(h.anonymous())).interestRegistration).toBe(false);
+  });
+});

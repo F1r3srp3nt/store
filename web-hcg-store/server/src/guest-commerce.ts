@@ -38,7 +38,8 @@ import {
   GatewayError, HcgPaymentsStoreOrders, PaymentEventSchema, RETURN_DESTINATIONS, SimulatedPayments, STORE_PAYMENTS_CONTRACT, verifyServiceRequest,
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
 } from "./payments-contract";
-import { findArtifact, findEdition, findProduct, includedTax, offerOnSale, offerWindow, type Offer, type Registry } from "./registry";
+import { findArtifact, findEdition, findProduct, includedTax, offerOnSale, offerWindow, productReleased, type Offer, type Registry } from "./registry";
+import type { Product } from "../../src/domain/schema";
 import type { Session } from "./sessions";
 
 export const ORDER_STATUSES = [
@@ -100,12 +101,15 @@ interface OrderRow {
   payment_mode: string | null; verified_payment_event_id: string | null; refunded_amount: number; refund_status: string; dispute_status: string;
   late_payment: number; fulfilment_attempts: number; fulfilment_error: string | null; correlation_id: string; purchase_session_hash: string;
   created_at: number; expires_at: number; updated_at: number;
-  delivery_mode: "immediate" | "after-withdrawal-period"; deliver_after: number | null; language: string | null; legal_set: string | null;
+  delivery_mode: "immediate" | "after-withdrawal-period" | "at-release"; deliver_after: number | null; language: string | null; legal_set: string | null;
   confirmed_at: number | null; withdrawal_requested_at: number | null;
   paid_at: number | null; paid_at_source: string | null; licence_entitlements: string | null;
   founding_late_refund: "requested" | "completed" | "failed" | null; founding_late_refund_requested_at: number | null;
   founding_late_refund_updated_at: number | null; founding_late_refund_ref: string | null;
   payment_timing_hold: "held" | "resolved" | null;
+  preorder_expected_delivery: number | null; preorder_long_stop: number | null;
+  preorder_cancel: "requested" | "completed" | "failed" | null; preorder_cancel_reason: "customer" | "long_stop" | null;
+  preorder_cancel_requested_at: number | null; preorder_cancel_updated_at: number | null; preorder_cancel_ref: string | null;
 }
 /**
  * The licence entitlements an order receives (claim `ent`). Since migration 22 they are decided once, when the payment
@@ -159,8 +163,11 @@ export interface GuestCommerceDeps {
   freshSession: (req: IncomingMessage) => Promise<{ session: Session | null; unavailable: boolean; ended: boolean }>;
   streamArtifact: (res: ServerResponse, storageKey: string, fileName: string, contentType: string, opts?: { range?: string }) => void;
   paymentsFetch?: typeof fetch;
-  /** TEST ONLY: called inside fulfilment, so tests can make it fail. */
-  hooks?: { beforeFulfil?: (orderId: string) => void };
+  /**
+   * TEST ONLY: `beforeFulfil` is called inside fulfilment, so tests can make it fail; `beforeGatewayCreate` before a
+   * payment request is created, so tests can make HCG Payments unavailable.
+   */
+  hooks?: { beforeFulfil?: (orderId: string) => void; beforeGatewayCreate?: () => void };
   /** Pinned legal documents (legal/registry.json). Null: the legacy single terms version (tests without legal texts). */
   legal?: LegalLibrary | null;
 }
@@ -188,8 +195,22 @@ const OrderRequestSchema = z.strictObject({
   delivery: z.discriminatedUnion("mode", [
     z.strictObject({ mode: z.literal("immediate"), consent: z.literal(true), acknowledgement: z.literal(true) }),
     z.strictObject({ mode: z.literal("after-withdrawal-period") }),
+    // A paid pre-order (LIFEOS-PREORDER-001): the customer acknowledges it is not yet available and how cancellation works.
+    z.strictObject({ mode: z.literal("at-release"), acknowledgement: z.literal(true) }),
   ]).optional(),
+  /** The customer confirmed they want another licence although this browser already bought this offer. */
+  confirmAdditional: z.literal(true).optional(),
 });
+
+/** Interest registration (LIFEOS-PREORDER-001): a free notice when pre-orders open. Never a purchase or a reservation. */
+export const INTEREST_CONSENT = {
+  version: "2026-12-15.1",
+  en: "Email me once when pre-orders for this product open, and about changes to its launch. I can remove my registration at any time.",
+  nb: "Send meg én e-post når forhåndsbestilling av dette produktet åpner, og om endringer i lanseringen. Jeg kan fjerne registreringen når som helst.",
+} as const;
+
+/** How long the Store treats HCG Payments as unavailable after it could not start a payment. */
+const PAYMENTS_DEGRADED_MS = 5 * 60 * 1000;
 
 /**
  * Where the Store may send the browser to pay: Stripe Checkout over https, or (test mode only) a local simulated Stripe
@@ -239,6 +260,18 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const legalReady = !legal || (legal.problems.length === 0 && (legalMode === "test" || !!seller?.supportContact));
   const ready = !!(g.enabled && gateway && signer && g.eventsSecret) && legalReady;
   const deferredAvailable = !!legal && g.paymentsAcceptDeferredDelivery;
+  /** Paid pre-orders need the legal documents, HCG Payments' agreed pre-order support and the system refund call. */
+  const preordersAvailable = !!legal && g.paymentsAcceptPreorders;
+  /** Until when HCG Payments is treated as unavailable (it could not start a payment); 0 = not degraded. */
+  let paymentsDegradedUntil = 0;
+  const paymentsDegraded = () => now() < paymentsDegradedUntil;
+  /** Interest registration: test mode only until a production mail service and the notice text are approved. */
+  const interestAvailable = () => g.enabled && cfg.mode === "test" && !!legal && mailer.transport !== "none";
+  /** True when the offer is sold as a pre-order now: an approved pre-order policy and its product not released yet. */
+  const isPreorder = (o: Offer) => {
+    const product = findProduct(registry, o.productId);
+    return !!o.preorder?.approved && !!product && !productReleased(registry, product, o.editionId);
+  };
   const legalSetFor = (o: Offer, lang: LegalLanguage) => (legal ? legal.checkoutSet(o.centralProductId, o.legalDocuments, lang, legalMode) : null);
   /** A seller that is not VAT registered may not charge or show VAT: such an offer must carry a 0 % tax block. */
   const taxConsistent = (o: Offer) => !seller || !o.tax || (seller.vatRegistered ? o.tax.rateBasisPoints >= 0 : o.tax.rateBasisPoints === 0);
@@ -327,13 +360,15 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (o.founding_late_refund !== null || o.payment_timing_hold === "held") return o;
     // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
     if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
+    // Pre-orders: nothing is delivered before the release, or once a cancellation (customer or long-stop) began.
+    if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
     if (o.status !== "fulfillment_pending") return o;
     db.prepare("UPDATE orders SET fulfilment_attempts = fulfilment_attempts + 1, updated_at = ? WHERE id = ?").run(now(), o.id);
     try {
       return transaction(db, () => {
         const cur = getOrder(orderId)!;
-        if (cur.status !== "fulfillment_pending" || cur.founding_late_refund !== null || cur.payment_timing_hold === "held") return cur;
+        if (cur.status !== "fulfillment_pending" || cur.founding_late_refund !== null || cur.payment_timing_hold === "held" || cur.preorder_cancel !== null) return cur;
         deps.hooks?.beforeFulfil?.(cur.id);
         const offer = offerOf(cur);
         if (!offer || !offer.licence) throw new Error("offer_unavailable_for_fulfilment");
@@ -402,12 +437,22 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     });
   }
 
+  /** A paid pre-order may be delivered once its product edition is released and no cancellation has begun. */
+  function preorderDeliverable(o: OrderRow): boolean {
+    if (o.preorder_cancel !== null || o.withdrawal_requested_at !== null) return false;
+    // At or after its long-stop an undelivered pre-order is refunded, never delivered.
+    if (o.preorder_long_stop !== null && now() >= o.preorder_long_stop) return false;
+    const product = findProduct(registry, o.product_id);
+    return !!product && productReleased(registry, product, o.edition_id);
+  }
+
   /** Retries fulfilment of a paid, unfulfilled order (operator, completion page, or event redelivery). Never charges. */
   function retryFulfilment(orderId: string): OrderRow | null {
     const o = getOrder(orderId);
     if (!o) return null;
     if (o.status !== "fulfillment_pending" && o.status !== "payment_confirmed") return o;
-    if (o.founding_late_refund !== null || o.payment_timing_hold === "held") return o;
+    if (o.founding_late_refund !== null || o.payment_timing_hold === "held" || o.preorder_cancel !== null) return o;
+    if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o)) return o;
     if (o.fulfilment_attempts >= MAX_FULFILMENT_ATTEMPTS) return o;
     return fulfil(orderId);
   }
@@ -461,7 +506,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       currency: o.currency, amount: o.unitAmount, taxAmount: o.tax ? includedTax(o.unitAmount, o.tax.rateBasisPoints) : null, taxRateBasisPoints: o.tax?.rateBasisPoints ?? null,
       taxLabel: o.tax?.label ?? null, taxJurisdiction: o.tax?.jurisdiction ?? null, licence: o.licence, availableUntil: o.availableUntil, window: offerWindow(o, now()),
       summary: product?.summary ?? null, systemRequirements: o.systemRequirements, compatibility: o.compatibility,
-      purchasable: ready && guestEligible(o) && offerOnSale(o, now()),
+      preorder: isPreorder(o) && o.preorder ? {
+        expectedDelivery: o.preorder.expectedDelivery, longStop: o.preorder.longStop, platforms: o.preorder.platforms, includedAtDelivery: o.preorder.includedAtDelivery,
+        available: preordersAvailable,
+      } : null,
+      licenceEntitlements: o.licence?.entitlements ?? [],
+      purchasable: ready && guestEligible(o) && offerOnSale(o, now()) && (!isPreorder(o) || preordersAvailable),
     };
   }
   const guestEligible = (o: Offer) => o.customerTypes.includes("guest") && o.kind === "one-time" && !!o.tax && !!o.licence && taxConsistent(o) && (!legal || o.systemRequirements.length > 0 || legalMode === "test");
@@ -485,6 +535,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
     }
+    const pre = isPreorder(offer);
+    if (pre && !preordersAvailable) return errorJson(res, 409, "preorder_unavailable", "Pre-orders cannot be paid for yet. Nothing was charged.");
     const lang: LegalLanguage = body.language ?? "en";
     let legalDocs: SetDocument[] = [];
     let termsVersion = g.termsVersion;
@@ -492,6 +544,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const set = legalSetFor(offer, lang)!;
       if (!set.ok) return errorJson(res, 503, "legal_documents_unavailable", "The purchase terms for this product are not available. Nothing was charged.");
       if (!body.delivery) return errorJson(res, 400, "delivery_choice_required", "Choose when the licence should be delivered.");
+      if (pre && body.delivery.mode !== "at-release") return errorJson(res, 400, "preorder_acknowledgement_required", "Confirm that you understand this is a paid pre-order of software that is not available yet. Nothing was charged.");
+      if (!pre && body.delivery.mode === "at-release") return errorJson(res, 409, "not_a_preorder", "This product is not sold as a pre-order. Choose when the licence should be delivered. Nothing was charged.");
       if (body.delivery.mode === "after-withdrawal-period" && !deferredAvailable) {
         return errorJson(res, 409, "deferred_delivery_unavailable", "Delivery after the withdrawal period is not available for this purchase yet. Nothing was charged.");
       }
@@ -502,10 +556,40 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     }
     if (body.terms.version !== termsVersion) return json(res, 409, { error: { code: "terms_changed", message: "The terms have changed. Read and accept the current terms." }, termsVersion });
     const deferred = body.delivery?.mode === "after-withdrawal-period";
+    const atRelease = body.delivery?.mode === "at-release";
     const tax = offer.tax!;
     const hash = emailHash(body.email);
 
     const existing = purchaseSessionOf(req, "purchase");
+    // Duplicate prevention, scoped to THIS browser's purchase session and the same email address (so it reveals nothing
+    // about any other customer): an unpaid checkout for the same offer is reused instead of starting a second payment, a
+    // payment in progress is never started twice, and a second licence needs the customer's explicit confirmation.
+    const known = db.prepare("SELECT id FROM guest_customers WHERE email_hash = ?").get(hash) as { id: string } | undefined;
+    if (existing && known && existing.customerId === known.id) {
+      expireStale();
+      const open = db.prepare("SELECT * FROM orders WHERE purchase_session_hash = ? AND guest_customer_id = ? AND offer_id = ? AND status IN ('awaiting_payment', 'payment_processing') AND expires_at > ? ORDER BY created_at DESC LIMIT 1")
+        .get(existing.hash, known.id, offer.id, t) as OrderRow | undefined;
+      if (open?.payment_request_id) {
+        const inProgress = () => json(res, 409, { error: { code: "payment_in_progress", message: "A payment for this order is already being processed. Wait for it to finish; you will not be charged twice." }, orderId: open.id, reference: open.reference });
+        if (open.status === "payment_processing") return inProgress();
+        let v: PaymentRequestView;
+        try {
+          v = await gateway.get(open.payment_request_id);
+        } catch {
+          paymentsDegradedUntil = now() + PAYMENTS_DEGRADED_MS;
+          return errorJson(res, 503, "payments_unreachable", "HCG Payments could not be reached. Nothing was charged.");
+        }
+        if (v.status === "processing" || v.status === "succeeded") return inProgress();
+        if (v.status === "requires_payment" && v.store_order_id === open.id && v.checkout_url && (gateway.kind === "simulated" ? v.checkout_url.startsWith("/api/v1/test-payments/") : safeCheckoutUrl(v.checkout_url))) {
+          return json(res, 200, { orderId: open.id, reference: open.reference, status: "awaiting_payment", checkoutUrl: v.checkout_url, reused: true });
+        }
+      }
+      if (!body.confirmAdditional) {
+        const bought = db.prepare("SELECT id, reference FROM orders WHERE purchase_session_hash = ? AND guest_customer_id = ? AND offer_id = ? AND status IN ('payment_confirmed', 'fulfillment_pending', 'fulfilled', 'disputed') ORDER BY created_at DESC LIMIT 1")
+          .get(existing.hash, known.id, offer.id) as { id: string; reference: string } | undefined;
+        if (bought) return json(res, 409, { error: { code: "already_purchased", message: "You already bought this in this browser with the same email address. Open that purchase, or confirm that you want another licence." }, orderId: bought.id, reference: bought.reference });
+      }
+    }
     const created = transaction(db, () => {
       let customer = db.prepare("SELECT * FROM guest_customers WHERE email_hash = ?").get(hash) as CustomerRow | undefined;
       if (!customer) {
@@ -526,17 +610,19 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const reference = `HCG-${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "X").slice(0, 4)}-${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "Y").slice(0, 4)}`;
       db.prepare(
         `INSERT INTO orders (id, reference, customer_type, guest_customer_id, offer_id, product_id, edition_id, currency, amount, tax_amount, tax_rate_bp, tax_jurisdiction,
-           terms_version, delivery_consent_at, status, correlation_id, purchase_session_hash, created_at, expires_at, updated_at, delivery_mode, language, legal_set)
-         VALUES (?, ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           terms_version, delivery_consent_at, status, correlation_id, purchase_session_hash, created_at, expires_at, updated_at, delivery_mode, language, legal_set,
+           preorder_expected_delivery, preorder_long_stop)
+         VALUES (?, ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(id, reference, customer.id, offer.id, offer.productId, offer.editionId, offer.currency, offer.unitAmount, includedTax(offer.unitAmount, tax.rateBasisPoints), tax.rateBasisPoints, tax.jurisdiction,
-        termsVersion, deferred ? 0 : t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t, deferred ? "after-withdrawal-period" : "immediate", legal ? lang : null, legal ? termsVersion : null);
+        termsVersion, deferred || atRelease ? 0 : t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t, atRelease ? "at-release" : deferred ? "after-withdrawal-period" : "immediate", legal ? lang : null, legal ? termsVersion : null,
+        atRelease ? Date.parse(offer.preorder!.expectedDelivery!) : null, atRelease ? Date.parse(offer.preorder!.longStop!) : null);
       db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause) VALUES (?, ?, NULL, 'created', 'guest_checkout')").run(id, t);
       // Evidence: the exact texts this purchase was made under (append-only; never rewritten by later versions).
       for (const d of legalDocs) {
         db.prepare("INSERT INTO order_agreements (order_id, document_id, language, version, sha256, document_status, role, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, d.id, d.language, d.version, d.sha256, d.status, d.role, t);
       }
       if (legal) {
-        const given: (keyof typeof CONSENT_TEXTS)[] = deferred ? ["terms-acceptance", "deferred-delivery"] : ["terms-acceptance", "immediate-delivery", "withdrawal-acknowledgement"];
+        const given: (keyof typeof CONSENT_TEXTS)[] = atRelease ? ["terms-acceptance", "preorder-acknowledgement"] : deferred ? ["terms-acceptance", "deferred-delivery"] : ["terms-acceptance", "immediate-delivery", "withdrawal-acknowledgement"];
         for (const cid of given) db.prepare("INSERT INTO order_consents (order_id, consent_id, text_version, language, text_sha256, at) VALUES (?, ?, ?, ?, ?, ?)").run(id, cid, CONSENT_TEXTS[cid].version, lang, consentHash(cid, lang), t);
       }
       return { order: getOrder(id)!, customer, token };
@@ -551,13 +637,20 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       // Founding offers only: HCG Payments refunds, in full and once, a payment that succeeds after the reservation (B6).
       ...(offer.licence?.entitlements?.length ? { late_payment_policy: "refund" as const } : {}),
       // delivery_mode is sent only for deferred orders, which HCG Payments receives only once the amendment is agreed.
-      terms: deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
+      terms: atRelease ? { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" }
+        : deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
+      // Pre-orders only (proposed amendment, sent once agreed): the fixed delivery commitment of this order.
+      ...(atRelease ? { preorder: { expected_delivery: new Date(o.preorder_expected_delivery!).toISOString(), long_stop_at: new Date(o.preorder_long_stop!).toISOString() } } : {}),
     };
     const setCookie: Record<string, string> = created.token ? { "set-cookie": cookie(purchaseCookie, created.token, PURCHASE_SESSION_MS) } : {};
     let view: PaymentRequestView;
     try {
+      deps.hooks?.beforeGatewayCreate?.();
       view = await gateway.create(input, `store-order:${o.id}`);
     } catch (e) {
+      // HCG Payments could not start the payment: nothing was charged, and the page shows pre-orders as unavailable for
+      // a while instead of letting customers try again and again. Never a successful-looking order.
+      if (!(e instanceof GatewayError) || e.status >= 500) paymentsDegradedUntil = now() + PAYMENTS_DEGRADED_MS;
       transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code: e instanceof GatewayError ? e.code : "error" }));
       const status = e instanceof GatewayError && e.status < 500 ? 409 : 503;
       return errorJson(res, status, e instanceof GatewayError ? e.code : "payments_error", "The payment could not be started. Nothing was charged.", setCookie);
@@ -567,6 +660,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       transaction(db, () => transition(o, "cancelled", "payment_request_mismatch"));
       return errorJson(res, 502, "payments_contract_mismatch", "The payment could not be started safely. Nothing was charged.", setCookie);
     }
+    paymentsDegradedUntil = 0;
     transaction(db, () => transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode }));
     return json(res, 201, { orderId: o.id, reference: o.reference, status: "awaiting_payment", checkoutUrl: view.checkout_url }, setCookie);
   }
@@ -602,6 +696,15 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         withdrawalUntil: o.confirmed_at ? new Date(withdrawalDeadline(o)).toISOString() : null,
         withdrawalRequested: o.withdrawal_requested_at ? new Date(o.withdrawal_requested_at).toISOString() : null,
       },
+      preorder: o.delivery_mode === "at-release" ? {
+        expectedDelivery: o.preorder_expected_delivery ? new Date(o.preorder_expected_delivery).toISOString() : null,
+        longStop: o.preorder_long_stop ? new Date(o.preorder_long_stop).toISOString() : null,
+        released: (() => { const pr = findProduct(registry, o.product_id); return !!pr && productReleased(registry, pr, o.edition_id); })(),
+        cancellable: o.status === "payment_confirmed" && o.preorder_cancel === null && o.founding_late_refund === null && o.payment_timing_hold !== "held",
+        cancellation: o.preorder_cancel, cancellationReason: o.preorder_cancel_reason,
+        cancellationRequestedAt: o.preorder_cancel_requested_at ? new Date(o.preorder_cancel_requested_at).toISOString() : null,
+      } : null,
+      licenceEntitlements: o.licence_entitlements ? (JSON.parse(o.licence_entitlements) as string[]) : [],
       seller: seller ? { lines: sellerLines(seller, langOf(o)) } : null,
       documents: agreementsOf(o.id).map((a) => ({ id: a.document_id, language: a.language, version: a.version, sha256: a.sha256, status: a.document_status, role: a.role, href: `/legal/${a.document_id}/${a.language}/${a.version}` })),
       confirmationAvailable: PAID.includes(o.status),
@@ -655,6 +758,58 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       ].join("\n"));
     }
     return json(res, 202, { orderId: cur.id, withdrawalRequested: new Date(cur.withdrawal_requested_at!).toISOString(), rightStatus, deliveryHeld: cur.delivery_mode === "after-withdrawal-period" && cur.status === "payment_confirmed" });
+  }
+
+  /**
+   * Asks for a full refund of a pre-order that has not been delivered (the customer's cancellation, or its long-stop).
+   * The request is recorded first (forward-only), so the licence is never delivered afterwards; the refund itself is
+   * made by HCG Payments (keyed per order and reason, so it is never sent twice) and its signed read-back completes it.
+   * Where HCG Payments cannot take the request, it stays "requested" for HCG staff (founding-late-refunds CLI).
+   */
+  async function requestPreorderRefund(orderId: string, reason: "customer" | "long_stop"): Promise<"requested" | "already" | "not_cancellable"> {
+    const first = transaction(db, () => {
+      const o = getOrder(orderId);
+      if (!o || o.delivery_mode !== "at-release") return "not_cancellable" as const;
+      if (o.preorder_cancel !== null) return "already" as const;
+      if (o.status !== "payment_confirmed" || o.founding_late_refund !== null || o.payment_timing_hold === "held") return "not_cancellable" as const;
+      const t = now();
+      db.prepare("UPDATE orders SET preorder_cancel = 'requested', preorder_cancel_reason = ?, preorder_cancel_requested_at = ?, preorder_cancel_updated_at = ?, updated_at = ? WHERE id = ?").run(reason, t, t, t, o.id);
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, ?, ?)").run(o.id, t, o.status, o.status, reason === "customer" ? "preorder_cancel_requested" : "preorder_long_stop_reached", JSON.stringify({ reason }));
+      return "requested" as const;
+    });
+    if (first !== "requested") return first;
+    const o = getOrder(orderId)!;
+    const nb = langOf(o) === "nb";
+    notify(o, "preorder-cancelled", reason === "customer"
+      ? (nb ? `Vi har mottatt avbestillingen av forhåndsbestillingen ${o.reference} ${oslo(o.preorder_cancel_requested_at!, "nb")}. Ingen lisens blir levert, og hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales til samme betalingsmåte, senest innen 14 dager.`
+        : `We received the cancellation of pre-order ${o.reference} on ${oslo(o.preorder_cancel_requested_at!, "en")}. No licence will be delivered, and the full amount (${money(o.amount, o.currency, "en")}) is refunded to the same payment method within 14 days at the latest.`)
+      : (nb ? `Forhåndsbestillingen ${o.reference} ble ikke levert innen siste leveringsfrist (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "nb") : "—"}). Hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales automatisk til samme betalingsmåte. Du trenger ikke gjøre noe.`
+        : `Pre-order ${o.reference} was not delivered by its long-stop date (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "en") : "—"}). The full amount (${money(o.amount, o.currency, "en")}) is refunded automatically to the same payment method. You do not need to do anything.`));
+    if (gateway && o.payment_request_id && preordersAvailable) {
+      try {
+        await gateway.refund(o.payment_request_id, {
+          contract: STORE_PAYMENTS_CONTRACT, store_order_id: o.id, reason: reason === "customer" ? "preorder_cancelled" : "preorder_long_stop", amount: o.amount, currency: o.currency,
+          key: `preorder-${reason === "customer" ? "cancel" : "long-stop"}:${o.payment_request_id}`,
+        });
+      } catch (e) {
+        // Stays requested: HCG staff see it in the refund list and complete it in HCG ERP. The licence is never delivered.
+        db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'preorder_refund_request_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ code: e instanceof GatewayError ? e.code : "error" }));
+      }
+    }
+    return "requested";
+  }
+
+  async function cancelPreorder(req: IncomingMessage, res: ServerResponse, id: string) {
+    assertSameOrigin(req, cfg.publicOrigin);
+    const o = getOrder(id);
+    const owner = o ? await ownerOf(req, o) : null;
+    if (!o || !owner) return errorJson(res, 404, "order_not_found", "This purchase is not available in this browser.");
+    const body = await readJson<{ confirm?: unknown }>(req);
+    if (body.confirm !== true) return errorJson(res, 400, "confirmation_required", "Confirm that you want to cancel this pre-order.");
+    const r = await requestPreorderRefund(o.id, "customer");
+    if (r === "not_cancellable") return errorJson(res, 409, "not_cancellable", "This order cannot be cancelled here. If it has been delivered, use the withdrawal form or contact customer support.");
+    const cur = getOrder(o.id)!;
+    return json(res, 202, { orderId: cur.id, cancellation: cur.preorder_cancel, status: cur.status });
   }
 
   async function viewOrder(req: IncomingMessage, res: ServerResponse, id: string) {
@@ -823,6 +978,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
               ...(o.founding_late_refund === "requested" || o.founding_late_refund === "failed"
                 ? { founding_late_refund: "completed", founding_late_refund_updated_at: now(), founding_late_refund_ref: (view.refunds?.find((x) => x.status === "succeeded" && x.key === `founding-late:${view.id}`) ?? view.refunds?.findLast((x) => x.status === "succeeded"))?.id ?? e.refund_id ?? o.founding_late_refund_ref }
                 : {}),
+              ...(o.preorder_cancel === "requested" || o.preorder_cancel === "failed"
+                ? { preorder_cancel: "completed", preorder_cancel_updated_at: now(), preorder_cancel_ref: (view.refunds?.find((x) => x.status === "succeeded" && x.key?.startsWith("preorder-")) ?? view.refunds?.findLast((x) => x.status === "succeeded"))?.id ?? e.refund_id ?? o.preorder_cancel_ref }
+                : {}),
             });
             revokeEntitlement(o, "refund");
           } else {
@@ -833,6 +991,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           return outcome("applied");
         }
         case "refund.failed":
+          if (o.preorder_cancel === "requested") {
+            // As for late-payment refunds: the failure is taken only from the signed read-back.
+            const failedPre = view.refunds?.find((x) => x.status === "failed" && x.key?.startsWith("preorder-"));
+            if (failedPre && !view.refunds?.some((x) => x.status === "succeeded")) {
+              db.prepare("UPDATE orders SET preorder_cancel = 'failed', preorder_cancel_updated_at = ?, preorder_cancel_ref = ?, updated_at = ? WHERE id = ?").run(now(), failedPre.id, now(), o.id);
+            }
+          }
           // A failed late-payment refund stays open for HCG staff (founding-late-refunds CLI) until a refund succeeds.
           // The Store never asks for another refund: HCG Payments' refund is keyed to the payment request.
           if (o.founding_late_refund === "requested") {
@@ -934,7 +1099,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const money = (minor: number, currency: string, lang: LegalLanguage) => new Intl.NumberFormat(lang === "nb" ? "nb-NO" : "en-GB", { style: "currency", currency }).format(minor / 100);
 
   /** Sends a notice to the order's email address and records that it was sent (never the content). */
-  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed" | "founding-late-refund", body: string) {
+  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed" | "founding-late-refund" | "preorder-cancelled" | "interest-confirm", body: string) {
     const c = o.guest_customer_id ? getCustomer(o.guest_customer_id) : undefined;
     const email = c ? unseal(cfg.secretKey, c.email_sealed, `guest-email:${c.id}`) : null;
     const sent = email ? mailer.send(email, template, body) : false;
@@ -998,7 +1163,17 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     lines.push(`${nb ? "Totalpris" : "Total price"}: ${money(o.amount, o.currency, lang)}`);
     if (seller) lines.push(vatLine(seller, o.tax_amount, (n) => money(n, o.currency, lang), lang));
     lines.push("");
-    if (o.delivery_mode === "after-withdrawal-period") {
+    if (o.delivery_mode === "at-release") {
+      lines.push(
+        nb ? "FORHÅNDSBESTILLING: programvaren er ikke tilgjengelig ennå. Du har betalt for en lisens som leveres når utgivelsen er tilgjengelig." : "PRE-ORDER: the software is not available yet. You have paid for a licence that is delivered when the release is available.",
+        `${nb ? "Forventet levering" : "Expected delivery"}: ${o.preorder_expected_delivery ? oslo(o.preorder_expected_delivery, lang, false) : "—"}`,
+        `${nb ? "Siste leveringsfrist" : "Long-stop date"}: ${o.preorder_long_stop ? oslo(o.preorder_long_stop, lang, false) : "—"}. ${nb ? "Er lisensen ikke levert innen da, får du hele beløpet tilbake automatisk." : "If the licence has not been delivered by then, you are refunded in full automatically."}`,
+        nb ? "Du kan avbestille og få hele beløpet tilbake når som helst før levering, på ordresiden eller ved å kontakte kundeservice." : "You can cancel for a full refund at any time before delivery, on the order page or by contacting customer support.",
+        nb ? "Etter levering gjelder angreretten og rettighetene dine ved mangler som beskrevet i vilkårene." : "After delivery, your right of withdrawal and your rights if the product is faulty apply as described in the terms.",
+      );
+      const ent = o.licence_entitlements ? (JSON.parse(o.licence_entitlements) as string[]) : [];
+      if (ent.length) lines.push(`${nb ? "Lisensen vil inneholde" : "The licence will carry"}: ${ent.join(", ")}`);
+    } else if (o.delivery_mode === "after-withdrawal-period") {
       lines.push(
         nb ? "Levering: etter angrefristen. Du har beholdt angreretten." : "Delivery: after the withdrawal period. You have kept your right of withdrawal.",
         `${nb ? "Du kan gå fra avtalen til og med" : "You may withdraw until the end of"} ${oslo(withdrawalDeadline(o), lang, false)}.`,
@@ -1051,21 +1226,123 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     ].filter(Boolean).join("\n");
   }
 
-  /** Delivers deferred orders whose withdrawal period has ended (called periodically and before order reads). */
+  /**
+   * Delivers deferred orders whose withdrawal period has ended, and pre-orders whose product is now released (called
+   * periodically and before order reads).
+   */
   function releaseDue(): number {
     const due = db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
+    const pre = (db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[])
+      .filter((o) => preorderDeliverable(o));
     let n = 0;
-    for (const o of due) {
+    for (const o of [...due, ...pre]) {
       const done = fulfil(o.id);
       if (done.status === "fulfilled") {
         n++;
         const nb = langOf(done) === "nb";
-        notify(done, "licence-delivered", nb
-          ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
-          : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
+        notify(done, "licence-delivered", done.delivery_mode === "at-release"
+          ? (nb ? `${findProduct(registry, done.product_id)?.name ?? done.product_id} er utgitt, og lisensen for forhåndsbestillingen ${done.reference} er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
+            : `${findProduct(registry, done.product_id)?.name ?? done.product_id} is released and the licence for pre-order ${done.reference} has been delivered. Find it with “Recover purchases” and the email address you bought with.`)
+          : nb
+            ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
+            : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
       }
     }
     return n;
+  }
+
+  /** Pre-orders not delivered by their long-stop are refunded in full automatically (called periodically). */
+  async function preorderLongStop(): Promise<number> {
+    const due = db.prepare("SELECT id FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL AND preorder_long_stop IS NOT NULL AND preorder_long_stop <= ?").all(now()) as { id: string }[];
+    let n = 0;
+    for (const { id } of due) if ((await requestPreorderRefund(id, "long_stop")) === "requested") n++;
+    return n;
+  }
+
+  // ------------------------------------------------------------ commercial state and interest registration
+
+  /**
+   * The product page's commercial state (LIFEOS-PREORDER-001), decided by the server: which offer the main button buys
+   * and whether it can be bought now. "preorder-open" and "available" only when a checkout can really start; when HCG
+   * Payments recently could not start a payment, "preorder-unavailable" (never a successful-looking order).
+   */
+  function commerceState(product: Product, order: readonly string[]) {
+    const t = now();
+    const mine = registry.offers.filter((o) => o.productId === product.id && o.customerTypes.includes("guest"));
+    const ranked = [...order.map((id) => mine.find((o) => o.id === id)).filter((o): o is Offer => !!o), ...mine.filter((o) => !order.includes(o.id))];
+    const sellable = ranked.filter((o) => o.status === "approved-for-sale" && offerWindow(o, t) === "open" && guestEligible(o));
+    const cand = sellable[0] ?? null;
+    const disclosure = (o: Offer) => (isPreorder(o) && o.preorder ? { expectedDelivery: o.preorder.expectedDelivery, longStop: o.preorder.longStop, platforms: o.preorder.platforms, includedAtDelivery: o.preorder.includedAtDelivery } : null);
+    const interest = interestAvailable();
+    if (cand) {
+      const pre = isPreorder(cand);
+      const canStart = ready && (!pre || preordersAvailable);
+      if (canStart && !paymentsDegraded()) return { state: pre ? "preorder-open" : "available", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: null };
+      return { state: "preorder-unavailable", offerId: cand.id, preorder: disclosure(cand), interestRegistration: interest, reason: paymentsDegraded() ? "payments_unavailable" : !ready ? "checkout_not_available" : "preorders_not_supported_by_payments" };
+    }
+    const foundingEnded = ranked.some((o) => (o.licence?.entitlements?.length ?? 0) > 0 && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, t) === "ended");
+    const preorderPending = ranked.some((o) => o.preorder && !o.preorder.approved);
+    return {
+      state: foundingEnded ? "founding-expired" : "coming-soon", offerId: null, preorder: null, interestRegistration: interest,
+      reason: preorderPending ? "delivery_commitment_not_approved" : "commercial_activation_pending",
+    };
+  }
+
+  async function registerInterest(req: IncomingMessage, res: ServerResponse) {
+    assertSameOrigin(req, cfg.publicOrigin);
+    if (!interestAvailable()) return errorJson(res, 403, "interest_not_available", "Interest registration is not available yet.");
+    const body = await readJson<{ productId?: unknown; email?: unknown; consent?: unknown; consentVersion?: unknown; language?: unknown }>(req);
+    const product = typeof body.productId === "string" ? findProduct(registry, body.productId) : undefined;
+    const email = EmailSchema.safeParse(body.email);
+    if (!product || !product.showcase) return errorJson(res, 404, "unknown_product", "Unknown product.");
+    if (!email.success) return errorJson(res, 400, "invalid_email", "Enter a valid email address.");
+    if (body.consent !== true || body.consentVersion !== INTEREST_CONSENT.version) return errorJson(res, 400, "consent_required", "Tick the box to confirm you want the notice.");
+    const lang: LegalLanguage = body.language === "nb" ? "nb" : "en";
+    const hash = emailHash(email.data);
+    if (!allow(`interest-ip:${clientIp(req)}`, 10, 15 * 60_000) || !allow(`interest-email:${hash}`, 3, 3600_000)) {
+      return errorJson(res, 429, "rate_limited", "Too many registrations. Try again later.", { "retry-after": "900" });
+    }
+    const t = now();
+    const confirm = randomToken(32);
+    const remove = randomToken(32);
+    // The answer is the same whether or not the address was already registered (no enumeration). A new registration
+    // is confirmed by email (double opt-in); nothing is sent to an address that is already registered and confirmed.
+    const fresh = transaction(db, () => {
+      const cur = db.prepare("SELECT id, confirmed_at FROM interest_registrations WHERE product_id = ? AND email_hash = ?").get(product.id, hash) as { id: string; confirmed_at: number | null } | undefined;
+      if (cur?.confirmed_at) return false;
+      if (cur) db.prepare("UPDATE interest_registrations SET confirm_hash = ?, remove_hash = ?, language = ?, consent_version = ?, consent_sha256 = ?, created_at = ? WHERE id = ?")
+        .run(sha256Hex(confirm), sha256Hex(remove), lang, INTEREST_CONSENT.version, sha256Hex(INTEREST_CONSENT[lang]), t, cur.id);
+      else {
+        const id = `int_${randomToken(12)}`;
+        db.prepare("INSERT INTO interest_registrations (id, product_id, email_hash, email_sealed, language, consent_version, consent_sha256, created_at, confirm_hash, remove_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, product.id, hash, seal(cfg.secretKey, email.data, `interest-email:${id}`), lang, INTEREST_CONSENT.version, sha256Hex(INTEREST_CONSENT[lang]), t, sha256Hex(confirm), sha256Hex(remove));
+      }
+      return true;
+    });
+    if (fresh) {
+      const nb = lang === "nb";
+      mailer.send(email.data, "interest-confirm", [
+        nb ? `Bekreft at du vil ha beskjed når forhåndsbestilling av ${product.name} åpner:` : `Confirm that you want a notice when pre-orders for ${product.name} open:`,
+        `${cfg.publicOrigin}/interest/confirm?token=${confirm}`, "",
+        nb ? "Fjern registreringen når som helst:" : "Remove your registration at any time:",
+        `${cfg.publicOrigin}/interest/remove?token=${remove}`, "",
+        nb ? "Dette er ikke et kjøp eller en reservasjon. Har du ikke bedt om dette, kan du se bort fra e-posten." : "This is not a purchase or a reservation. If you did not ask for this, ignore this message.",
+      ].join("\n"));
+    }
+    return json(res, 202, { status: "check-email", message: "If this address is not registered yet, a confirmation email is on its way." });
+  }
+
+  async function interestToken(req: IncomingMessage, res: ServerResponse, action: "confirm" | "remove") {
+    assertSameOrigin(req, cfg.publicOrigin);
+    const body = await readJson<{ token?: unknown }>(req);
+    if (typeof body.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.token)) return errorJson(res, 400, "invalid_token", "This link is not valid.");
+    if (!allow(`interest-token:${clientIp(req)}`, 30, 15 * 60_000)) return errorJson(res, 429, "rate_limited", "Too many attempts. Try again later.", { "retry-after": "900" });
+    const h = sha256Hex(body.token);
+    const row = db.prepare(`SELECT id, product_id, confirmed_at FROM interest_registrations WHERE ${action === "confirm" ? "confirm_hash" : "remove_hash"} = ?`).get(h) as { id: string; product_id: string; confirmed_at: number | null } | undefined;
+    if (!row) return errorJson(res, 404, "invalid_token", "This link is not valid or the registration was already removed.");
+    if (action === "remove") db.prepare("DELETE FROM interest_registrations WHERE id = ?").run(row.id);
+    else if (!row.confirmed_at) db.prepare("UPDATE interest_registrations SET confirmed_at = ? WHERE id = ?").run(now(), row.id);
+    return json(res, 200, { status: action === "remove" ? "removed" : "confirmed", product: findProduct(registry, row.product_id)?.name ?? row.product_id });
   }
 
   // ------------------------------------------------------------ recovery
@@ -1235,7 +1512,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         testCheckoutOrigins: cfg.mode === "test" ? g.testCheckoutOrigins : [],
         legal: legal ? {
           language: lang, mode: legalMode, setId: set?.ok ? set.setId : null, documents: set?.ok ? set.documents : [], missing: set && !set.ok ? set.missing : [],
-          consents: consentTexts(lang), deferredDeliveryAvailable: deferredAvailable, withdrawalPeriodDays: WITHDRAWAL_PERIOD_DAYS,
+          consents: consentTexts(lang), deferredDeliveryAvailable: deferredAvailable, preordersAvailable, withdrawalPeriodDays: WITHDRAWAL_PERIOD_DAYS,
           seller: seller ? { lines: sellerLines(seller, lang), vat: vatLine(seller, 0, () => "", lang), vatRegistered: seller.vatRegistered } : null,
         } : null,
       });
@@ -1257,6 +1534,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/downloads$/.exec(p)) && m === "POST") return void (await createDownloadGrant(req, res, match[1]!)), true;
     if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/confirmation$/.exec(p)) && m === "GET") return void (await viewConfirmation(req, res, match[1]!)), true;
     if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/withdrawal$/.exec(p)) && m === "POST") return void (await requestWithdrawal(req, res, match[1]!)), true;
+    if ((match = /^\/api\/v1\/orders\/(ord_[A-Za-z0-9_-]{16,40})\/cancel-preorder$/.exec(p)) && m === "POST") return void (await cancelPreorder(req, res, match[1]!)), true;
     if (p.startsWith("/api/v1/orders/")) return errorJson(res, 404, "order_not_found", "Not found."), true;
     if ((match = /^\/api\/v1\/guest-downloads\/([^/]+)$/.exec(p)) && (m === "GET" || m === "HEAD")) return void (await redeemDownload(req, res, match[1]!)), true;
     if (p === "/api/s2s/v1/payments/events" && m === "POST") {
@@ -1265,6 +1543,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       json(res, r.status, r.body);
       return true;
     }
+    if (p === "/api/v1/interest" && m === "POST") return void (await registerInterest(req, res)), true;
+    if (p === "/api/v1/interest/confirm" && m === "POST") return void (await interestToken(req, res, "confirm")), true;
+    if (p === "/api/v1/interest/remove" && m === "POST") return void (await interestToken(req, res, "remove")), true;
     if (p === "/api/v1/recovery/start" && m === "POST") return void (await recoveryStart(req, res)), true;
     if (p === "/api/v1/recovery/verify" && m === "POST") return void (await recoveryVerify(req, res)), true;
     if (p === "/api/v1/recovery/purchases" && m === "GET") return recoveryPurchases(req, res), true;
@@ -1287,7 +1568,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
+    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, commerceState,
+    interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */
     emailOf: (customerId: string) => {

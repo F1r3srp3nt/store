@@ -156,6 +156,13 @@ export interface GuestCommerceSettings {
    */
   paymentsAcceptDeferredDelivery: boolean;
   /**
+   * Whether HCG Payments accepts paid pre-orders (LIFEOS-PREORDER-001): `terms.delivery_consent=false` with
+   * `delivery_mode: "at-release"` and the `preorder` block, plus the system refund call for cancellations and the
+   * long-stop. The simulated gateway does; HCG Payments only once that amendment is agreed and qualified
+   * (HCG_STORE_PAYMENTS_PREORDERS=agreed). Without it no paid pre-order can start (nothing is charged).
+   */
+  paymentsAcceptPreorders: boolean;
+  /**
    * HCG_STORE_TEST_CHECKOUT_ORIGINS (test mode only): exact origins of a LOCAL simulated Stripe Checkout page that HCG
    * Payments' test environment returns (e.g. http://127.0.0.1:8793). Exact origin match, no wildcards; refused outside
    * test mode. Production only ever redirects to https://checkout.stripe.com.
@@ -657,6 +664,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",
       legalDir: env.HCG_STORE_LEGAL_DIR?.trim() || null,
       paymentsAcceptDeferredDelivery: guestGateway === "simulated" || env.HCG_STORE_PAYMENTS_DEFERRED_DELIVERY === "agreed",
+      paymentsAcceptPreorders: guestGateway === "simulated" || env.HCG_STORE_PAYMENTS_PREORDERS === "agreed",
       testCheckoutOrigins,
     },
     protectedDownloads,

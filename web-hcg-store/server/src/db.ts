@@ -887,6 +887,43 @@ const MIGRATIONS: string[] = [
        OR (OLD.founding_late_refund = 'requested' AND NEW.founding_late_refund IN ('completed', 'failed'))
        OR (OLD.founding_late_refund = 'failed' AND NEW.founding_late_refund = 'completed'))
      BEGIN SELECT RAISE(ABORT, 'a late-payment refund only moves forward'); END;`,
+  // 23: pre-orders (LIFEOS-PREORDER-001, docs/PREORDERS.md). A pre-order (delivery_mode 'at-release') is paid now and
+  // delivered when the product is released. Its delivery commitment (expected delivery, long-stop) is copied from the
+  // offer when the order is created and never rewritten. A pre-order is cancelled with a full refund on the customer's
+  // request before delivery, or automatically at the long-stop; the refund's progress moves forward only
+  // (requested → completed | failed; failed → completed). Interest registrations (a free, optional notice when
+  // pre-orders open) keep the email sealed, the consent text version, and single-use confirm/remove tokens as hashes.
+  `ALTER TABLE orders ADD COLUMN preorder_expected_delivery INTEGER;
+   ALTER TABLE orders ADD COLUMN preorder_long_stop INTEGER;
+   ALTER TABLE orders ADD COLUMN preorder_cancel TEXT CHECK (preorder_cancel IN ('requested', 'completed', 'failed'));
+   ALTER TABLE orders ADD COLUMN preorder_cancel_reason TEXT CHECK (preorder_cancel_reason IN ('customer', 'long_stop'));
+   ALTER TABLE orders ADD COLUMN preorder_cancel_requested_at INTEGER;
+   ALTER TABLE orders ADD COLUMN preorder_cancel_updated_at INTEGER;
+   ALTER TABLE orders ADD COLUMN preorder_cancel_ref TEXT;
+   CREATE TRIGGER orders_preorder_commitment_fixed BEFORE UPDATE OF preorder_expected_delivery, preorder_long_stop ON orders
+     WHEN NEW.preorder_expected_delivery IS NOT OLD.preorder_expected_delivery OR NEW.preorder_long_stop IS NOT OLD.preorder_long_stop
+     BEGIN SELECT RAISE(ABORT, 'a pre-order delivery commitment is never rewritten'); END;
+   CREATE TRIGGER orders_preorder_cancel_forward BEFORE UPDATE OF preorder_cancel ON orders
+     WHEN NEW.preorder_cancel IS NOT OLD.preorder_cancel AND NOT (
+       (OLD.preorder_cancel IS NULL AND NEW.preorder_cancel = 'requested')
+       OR (OLD.preorder_cancel = 'requested' AND NEW.preorder_cancel IN ('completed', 'failed'))
+       OR (OLD.preorder_cancel = 'failed' AND NEW.preorder_cancel = 'completed'))
+     BEGIN SELECT RAISE(ABORT, 'a pre-order cancellation only moves forward'); END;
+   CREATE INDEX orders_preorder_due ON orders (delivery_mode, status);
+   CREATE TABLE interest_registrations (
+     id TEXT PRIMARY KEY,
+     product_id TEXT NOT NULL,
+     email_hash TEXT NOT NULL,
+     email_sealed TEXT NOT NULL,
+     language TEXT NOT NULL CHECK (language IN ('en', 'nb')),
+     consent_version TEXT NOT NULL,
+     consent_sha256 TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     confirmed_at INTEGER,
+     confirm_hash TEXT NOT NULL,
+     remove_hash TEXT NOT NULL,
+     UNIQUE (product_id, email_hash)
+   );`,
 ];
 
 /**

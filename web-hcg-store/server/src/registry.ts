@@ -93,6 +93,27 @@ export const OfferSchema = z.strictObject({
   systemRequirements: z.array(z.string().min(1).max(200)).max(12).default([]),
   compatibility: z.array(z.string().min(1).max(300)).max(12).default([]),
   legalDocuments: z.array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)).max(8).default([]),
+  /**
+   * Pre-order policy (LIFEOS-PREORDER-001, docs/PREORDERS.md). Only an offer with an APPROVED policy may be approved for
+   * sale before its product has an approved current release. A pre-order is paid now and delivered when the release
+   * is available; the customer may cancel for a full refund at any time before delivery, and an order not delivered
+   * by `longStop` is refunded automatically. Null: no pre-orders (the offer can be sold only for a released product).
+   */
+  preorder: z
+    .strictObject({
+      /** The founder approved this delivery commitment. Until then paid pre-orders stay closed (interest only). */
+      approved: z.boolean(),
+      /** Expected delivery, shown before payment (ISO 8601 with offset). Required once approved. */
+      expectedDelivery: z.string().datetime({ offset: true }).nullable(),
+      /** Last moment for delivery; not delivered by then → automatic full refund. Required once approved. */
+      longStop: z.string().datetime({ offset: true }).nullable(),
+      /** Platforms the delivery commitment covers, as declared by HCG (shown before payment). */
+      platforms: z.array(z.string().min(1).max(200)).max(8).default([]),
+      /** Features committed for delivery, as qualified by the product team (shown before payment). Never inferred. */
+      includedAtDelivery: z.array(z.string().min(1).max(200)).max(24).default([]),
+    })
+    .nullable()
+    .default(null),
   /** Test-mode offers are ignored outside test mode. */
   testOnly: z.boolean(),
 });
@@ -234,7 +255,7 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
 
   const seenOffers = new Set<string>();
   // Offers built in code (tests, tools) get the schema's defaults for fields added later.
-  const liveOffers = offers.map((o) => ({ ...o, customerTypes: o.customerTypes ?? ["connected"], tax: o.tax ?? null, licence: o.licence ?? null, systemRequirements: o.systemRequirements ?? [], compatibility: o.compatibility ?? [], legalDocuments: o.legalDocuments ?? [] })).filter((o) => usable(o, "Offer"));
+  const liveOffers = offers.map((o) => ({ ...o, customerTypes: o.customerTypes ?? ["connected"], tax: o.tax ?? null, licence: o.licence ?? null, systemRequirements: o.systemRequirements ?? [], compatibility: o.compatibility ?? [], legalDocuments: o.legalDocuments ?? [], preorder: o.preorder ? { ...o.preorder, platforms: o.preorder.platforms ?? [], includedAtDelivery: o.preorder.includedAtDelivery ?? [] } : null })).filter((o) => usable(o, "Offer"));
   for (const o of liveOffers) {
     if (seenOffers.has(o.id)) problems.push(`Duplicate offer id "${o.id}".`);
     seenOffers.add(o.id);
@@ -279,9 +300,17 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
       }
     }
     if ((o.kind === "subscription") !== (o.interval !== null)) problems.push(`Offer "${o.id}": subscriptions need an interval, one-time offers must not have one.`);
-    if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId)) {
-      // No preorder policy exists, so an unreleased product or edition is never charged for.
-      problems.push(`Offer "${o.id}" is approved for sale, but "${p.id}" has no approved current release for that edition. Preorders are not supported.`);
+    const pre = o.preorder;
+    if (pre) {
+      if (o.kind !== "one-time") problems.push(`Offer "${o.id}": pre-orders are for one-time perpetual licences only.`);
+      if (pre.approved && (!pre.expectedDelivery || !pre.longStop)) problems.push(`Offer "${o.id}": an approved pre-order needs its expected delivery and long-stop date.`);
+      if (pre.expectedDelivery && pre.longStop && Date.parse(pre.expectedDelivery) >= Date.parse(pre.longStop)) problems.push(`Offer "${o.id}": the pre-order long-stop must be after the expected delivery.`);
+      if (pre.approved && pre.platforms.length === 0) problems.push(`Offer "${o.id}": an approved pre-order needs the platforms it is delivered for.`);
+      if (pre.approved && !o.legalDocuments.includes("early-access-terms")) problems.push(`Offer "${o.id}": an approved pre-order needs the pre-order terms (legal document "early-access-terms").`);
+    }
+    if (o.status === "approved-for-sale" && !releasedEdition(catalogue, p, o.editionId) && !(pre?.approved)) {
+      // Only an approved pre-order policy lets an unreleased product or edition be charged for.
+      problems.push(`Offer "${o.id}" is approved for sale, but "${p.id}" has no approved current release for that edition and no approved pre-order policy.`);
     }
   }
 
@@ -322,6 +351,14 @@ export function currentReleaseOf(c: Catalogue, product: Product): Release | null
   if (!product.currentReleaseId) return null;
   const r = c.releases.find((x) => x.id === product.currentReleaseId);
   return r && r.status === "approved" && r.productId === product.id ? r : null;
+}
+
+/**
+ * Whether a product edition is released, so a pre-order for it can be delivered: an approved current release in the
+ * catalogue, or files of a release approved through Ship to Store. Never inferred from a version number.
+ */
+export function productReleased(reg: Registry, product: Product, editionId: string | null): boolean {
+  return releasedEdition(reg.catalogue, product, editionId) || (reg.published?.publishedFor(product.id, editionId).length ?? 0) > 0;
 }
 
 function releasedEdition(c: Catalogue, product: Product, editionId: string | null): boolean {

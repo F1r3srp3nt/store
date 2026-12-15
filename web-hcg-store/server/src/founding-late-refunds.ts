@@ -35,3 +35,25 @@ export function paymentTimingHeld(db: DatabaseSync): PaymentTimingHeld[] {
     }[];
   return rows.map((r) => ({ orderId: r.id, reference: r.reference, offerId: r.offer_id, paymentRequestId: r.payment_request_id, reservedUntil: iso(r.expires_at)!, receivedAt: iso(r.confirmed_at) }));
 }
+
+export interface PreorderRefund {
+  orderId: string; reference: string; offerId: string; paymentRequestId: string | null; amount: number; currency: string;
+  reason: "customer" | "long_stop" | null; refund: "requested" | "completed" | "failed"; requestedAt: string | null; updatedAt: string | null; refundRef: string | null;
+  longStop: string | null;
+}
+
+/** Pre-orders cancelled before delivery or at their long-stop (LIFEOS-PREORDER-001); open ones (requested or failed) unless `all`. */
+export function preorderRefunds(db: DatabaseSync, opts: { all?: boolean } = {}): PreorderRefund[] {
+  const rows = db.prepare(`SELECT id, reference, offer_id, payment_request_id, amount, currency, preorder_cancel, preorder_cancel_reason,
+      preorder_cancel_requested_at, preorder_cancel_updated_at, preorder_cancel_ref, preorder_long_stop
+    FROM orders WHERE preorder_cancel IS NOT NULL ${opts.all ? "" : "AND preorder_cancel != 'completed'"}
+    ORDER BY preorder_cancel_requested_at, id`).all() as {
+      id: string; reference: string; offer_id: string; payment_request_id: string | null; amount: number; currency: string; preorder_cancel: PreorderRefund["refund"];
+      preorder_cancel_reason: PreorderRefund["reason"]; preorder_cancel_requested_at: number | null; preorder_cancel_updated_at: number | null; preorder_cancel_ref: string | null; preorder_long_stop: number | null;
+    }[];
+  return rows.map((r) => ({
+    orderId: r.id, reference: r.reference, offerId: r.offer_id, paymentRequestId: r.payment_request_id, amount: r.amount, currency: r.currency,
+    reason: r.preorder_cancel_reason, refund: r.preorder_cancel, requestedAt: iso(r.preorder_cancel_requested_at), updatedAt: iso(r.preorder_cancel_updated_at),
+    refundRef: r.preorder_cancel_ref, longStop: iso(r.preorder_long_stop),
+  }));
+}
