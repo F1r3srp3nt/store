@@ -76,7 +76,7 @@ Ready means built and qualified in **test mode**, not approved for use.
 | # | Missing | Owner | Size |
 | --- | --- | --- | --- |
 | M1 | **Pre-order model.** The registry refuses to approve an offer for an unreleased product ("Preorders are not supported"), and a paid order delivers the licence at once. Needed: an at-release delivery mode (payment now; licence and download at release); cancellation before delivery; a long-stop refund list; pre-order labels. Founding status is still decided at payment time | Store | ~2 days |
-| M2 | Pre-order support in HCG Payments: `delivery_consent: false` (as in the proposed amendment A1), and a refund path at long-stop or on cancellation | HCG Payments | small, after agreement |
+| M2 | Pre-order support in HCG Payments. Its `/1` validation **requires** `terms.delivery_consent: true` today (`false` → `400 invalid_request`). HCG Payments' reading of the change, not agreed: accept `false` only for an offer it marks as pre-order in its catalogue, and add cancellation and long-stop refunds as system refunds it issues itself (one per key, escalation to HCG ERP), like the late founding refund | HCG Payments | small, after the founder decides D-1/D-2 |
 | M3 | **Email service.** The Store has only a test capture: no confirmation, receipt, recovery or delay notice can reach a customer | founder (provider) + Store (~1 day) | — |
 | M4 | **Live mode.** Neither the Store's guest commerce nor HCG Payments accepts live (both refuse it in code, deliberately) | Store + HCG Payments, after approval | ~0.5 day each |
 | M5 | **One open order per email and product.** A guest can create two orders and pay twice. Proposed: reuse the open order | Store | ~0.5 day |
