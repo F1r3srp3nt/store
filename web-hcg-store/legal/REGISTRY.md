@@ -32,8 +32,8 @@ Seller: HAKMI CAPITAL GROUP (sole proprietorship (enkeltpersonforetak)), org. no
 
 | Document | Lang | Version | State | Acceptance | Words | Placeholders | SHA-256 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `early-access-terms` Early Access and Pre-release Purchase Terms | en | 0.1.0 | draft | checkout | 1004 | 8 | `38a73529fa56ea76…` |
-| `early-access-terms` Vilkår for tidlig tilgang og forhåndskjøp | nb | 0.1.0 | draft | checkout | 944 | 8 | `aa1313d0de5f72ef…` |
+| `early-access-terms` Early Access and Pre-release Purchase Terms | en | 0.1.0 | draft | checkout | 1218 | 9 | `4d44d16c88bbe88a…` |
+| `early-access-terms` Vilkår for tidlig tilgang og forhåndskjøp | nb | 0.1.0 | draft | checkout | 1139 | 9 | `8b21c5331325085e…` |
 | `subscription-terms` HCG Store Subscription Terms | en | 0.1.0 | draft | checkout | 1339 | 23 | `82efb9b6bf75ec47…` |
 | `subscription-terms` Abonnementsvilkår for HCG Store | nb | 0.1.0 | draft (translation pending) | checkout | 14 | 0 | `5979f066e26ac97f…` |
 

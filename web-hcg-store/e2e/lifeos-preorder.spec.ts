@@ -72,7 +72,7 @@ test("desktop: pre-orders open — the page, the Founding offer, PIP, the roadma
   await expect(cta).toBeVisible();
   await expect(offer).toContainText("Paid pre-order. LifeOS is not available yet");
   await expect(offer).toContainText("Expected delivery: 1 March 2027");
-  await expect(offer).toContainText("Not delivered by 29 June 2027? Automatic full refund.");
+  await expect(offer).toContainText("Not released by 31 March 2027? Automatic full refund.");
   await expect(offer).toContainText("Planned regular price from 1 January 2027: 999 NOK");
   expect(await horizontalOverflow(page)).toBe(0);
   await shot(page, "02-hero-preorder-open-1440");
@@ -119,6 +119,16 @@ test("mobile guest pre-order: pay, verified confirmation, reserved Founding enti
   await expect(order).toContainText("Reserved with this order and issued in your signed licence at delivery.");
   await expect(page.getByLabel("Documents for this purchase")).toContainText("DRAFT");
   await expect(pay).toHaveText("Pre-order with obligation to pay — 699,00 kr");
+  // A1: the withdrawal period runs from the order; delivery inside it only on an optional, unticked request.
+  await expect(order).toContainText("14 days from your order (the contract date), not from the release.");
+  const early = page.getByTestId("preorder-early");
+  await expect(early.getByTestId("preorder-early-consent")).not.toBeChecked();
+  await expect(early.getByTestId("preorder-early-ack")).not.toBeChecked();
+  await early.getByTestId("preorder-early-consent").check();
+  await expect(pay).toBeDisabled(); // both, or neither
+  await expect(early).toContainText("Tick both boxes, or neither.");
+  await early.getByTestId("preorder-early-consent").uncheck();
+  await expect(pay).toBeEnabled();
   expect(await horizontalOverflow(page)).toBe(0);
   await shot(page, "12-mobile-checkout-terms-390", true);
   await pay.click();

@@ -58,7 +58,7 @@ function useShowcaseOffers(product: Product): Offers {
 
 const STATUS_LABEL = {
   available: "Available",
-  "in-qualification": "In final qualification",
+  "in-qualification": "Initial release · in qualification",
   "in-development": "In development",
   planned: "Planned",
   "separate-product": "Separate app",
@@ -165,7 +165,7 @@ export function ProductShowcase({ product }: { catalogue: Catalogue; product: Pr
           <p className="showcase-footnote">
             <IconInfo />
             <span>
-              <strong>In final qualification</strong>: in the macOS release candidate being qualified. <strong>In development</strong>: built, but waiting for another system or not yet part of the qualified build. <strong>Planned</strong>: not built yet. Nothing on this page is described as released.
+              <strong>Initial release · in qualification</strong>: intended for the first commercial release and in the macOS release candidate being qualified. <strong>In development</strong> and <strong>Planned</strong>: not part of the initial-release commitment. <strong>Roadmap</strong>: future capabilities, not included in the pre-order. Only the features listed under &ldquo;Included at delivery&rdquo; at checkout are part of the pre-order commitment. Nothing on this page is described as released.
             </span>
           </p>
           {!hasShots && <p className="showcase-footnote"><IconInfo /> {sc.screenshotsNote ?? "Screenshots of the public release build will be added once it is qualified. Nothing on this page is a mock-up of the app."}</p>}
@@ -437,7 +437,7 @@ function MainButton({ product, c, target }: { product: Product; c: CommerceState
           <p><strong>Paid pre-order.</strong> {name} is not available yet: you pay now and your licence is delivered when the release is available.</p>
           <ul>
             {p?.expectedDelivery && <li>Expected delivery: <strong>{osloDate(Date.parse(p.expectedDelivery))}</strong></li>}
-            {p?.longStop && <li>Not delivered by <strong>{osloDate(Date.parse(p.longStop) - 1)}</strong>? Automatic full refund.</li>}
+            {p?.longStop && <li>Not released by <strong>{osloDate(Date.parse(p.longStop) - 1)}</strong>? Automatic full refund.</li>}
             <li>Cancel for a full refund at any time before delivery.</li>
             {p?.platforms.map((x) => <li key={x}>{x}</li>)}
           </ul>

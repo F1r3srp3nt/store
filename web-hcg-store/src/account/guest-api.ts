@@ -18,7 +18,7 @@ export interface GuestOffer {
 }
 export interface PreorderTerms { expectedDelivery: string | null; longStop: string | null; platforms: string[]; includedAtDelivery: string[] }
 export interface LegalSetDocument { id: string; language: "en" | "nb"; title: string; version: string; sha256: string; status: "draft" | "approved" | "active" | "archived"; role: "accepted" | "informed"; href: string }
-export type ConsentId = "terms-acceptance" | "immediate-delivery" | "withdrawal-acknowledgement" | "deferred-delivery" | "preorder-acknowledgement";
+export type ConsentId = "terms-acceptance" | "immediate-delivery" | "withdrawal-acknowledgement" | "deferred-delivery" | "preorder-acknowledgement" | "preorder-early-delivery";
 export interface GuestLegal {
   language: "en" | "nb"; mode: "test" | "live"; setId: string | null; documents: LegalSetDocument[]; missing: string[];
   consents: Record<ConsentId, { id: ConsentId; version: string; text: string; sha256: string }>;
@@ -26,7 +26,7 @@ export interface GuestLegal {
   seller: { lines: string[]; vat: string; vatRegistered: boolean } | null;
 }
 export interface GuestOffersDoc { available: boolean; termsVersion: string; recoveryAvailable: boolean; offers: GuestOffer[]; legal?: GuestLegal | null; testCheckoutOrigins?: string[] }
-export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" } | { mode: "at-release"; acknowledgement: true };
+export type DeliveryChoice = { mode: "immediate"; consent: true; acknowledgement: true } | { mode: "after-withdrawal-period" } | { mode: "at-release"; acknowledgement: true; consent?: true; withdrawalAcknowledgement?: true };
 
 export type OrderStatus =
   | "created" | "awaiting_payment" | "payment_processing" | "payment_confirmed" | "fulfillment_pending" | "fulfilled"
@@ -48,6 +48,7 @@ export interface OrderView {
   reservedUntil?: string; foundingLateRefund?: string | null; paymentTimingHeld?: boolean;
   preorder?: {
     expectedDelivery: string | null; longStop: string | null; released: boolean; cancellable: boolean;
+    earlyDeliveryConsent?: boolean; releasedAt?: string | null;
     cancellation: "requested" | "completed" | "failed" | null; cancellationReason: "customer" | "long_stop" | null; cancellationRequestedAt: string | null;
   } | null;
   licenceEntitlements?: string[];

@@ -29,7 +29,7 @@ const STORE_PORT = 4179;
 const IDP_PORT = 4180;
 const FOUNDING_KEYS = ["lifeos.founding-player", "lifeos.founding-generation.2026", "pip.founding-player.2026"];
 const PREORDER = {
-  approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-06-30T00:00:00+02:00",
+  approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-04-01T00:00:00+02:00",
   platforms: ["macOS: native Mac app, macOS 14 Sonoma or later (TEST)"], includedAtDelivery: ["Command Deck, Daily Missions, Quests and Realms (TEST)"],
 };
 const BASE = {

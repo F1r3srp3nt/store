@@ -924,6 +924,14 @@ const MIGRATIONS: string[] = [
      remove_hash TEXT NOT NULL,
      UNIQUE (product_id, email_hash)
    );`,
+  // 24: pre-order release time (LIFEOS-PREORDER-001, founder decisions of 15 Dec 2026). When the release became
+  // available for this order: HCG Payments' `delivery.released_at`, or the Store's own observation on the simulated
+  // gateway. Set once. It decides the long-stop (released on or before it: delivered, never refunded), so a delivery held
+  // for the customer's withdrawal period can run after the long-stop.
+  `ALTER TABLE orders ADD COLUMN preorder_released_at INTEGER;
+   CREATE TRIGGER orders_preorder_released_once BEFORE UPDATE OF preorder_released_at ON orders
+     WHEN OLD.preorder_released_at IS NOT NULL AND NEW.preorder_released_at IS NOT OLD.preorder_released_at
+     BEGIN SELECT RAISE(ABORT, 'a pre-order release time is never rewritten'); END;`,
 ];
 
 /**

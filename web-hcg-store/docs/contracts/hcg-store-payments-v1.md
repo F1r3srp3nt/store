@@ -211,10 +211,24 @@ accepts payment for it after the boundary.
 Until then the Store runs the same contract against a **simulated** HCG Payments (`SimulatedPayments`), in test mode
 only, with signed events delivered through the real verification path.
 
-## Proposed amendment A1: delivery after the withdrawal period (NOT AGREED, STORE-LEGAL-001)
+## Amendment A1: delivery after the withdrawal period (STORE-LEGAL-001; founder-approved for implementation)
 
-**Status: proposed by HCG Store on 2026-12-13. Not agreed by HCG Payments or the founder.** The Store sends it only to
-the simulated gateway. Toward HCG Payments it stays off until `HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed`.
+**Status:**
+- Proposed by HCG Store on 2026-12-13.
+- **Approved by the founder on 2026-12-15 for implementation and qualification**, subject to final Norwegian and EEA
+  consumer-law review.
+- Not yet accepted by HCG Payments, which today returns 422 `delivery_mode_not_agreed`.
+- The Store sends it only to the simulated gateway. Toward HCG Payments it stays off until
+  `HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed`, which is set in a joint test once HCG Payments accepts it.
+
+**Extension for pre-orders (requested 2026-12-15):** `terms {delivery_consent: true, delivery_mode: "at-release"}` as
+well as `false`.
+- `true`: the customer asked, optionally and with both unticked boxes, for delivery at release even inside their
+  14-day withdrawal period, which counts from the contract date. They acknowledged losing the right once delivery
+  begins.
+- `false`: the Store holds delivery until the day after the period ends.
+- HCG Payments echoes the value in `delivery.consent_to_immediate_delivery`. Its release and long-stop rule is
+  unchanged.
 
 Why: a consumer who does **not** expressly consent to immediate delivery keeps the 14-day right of withdrawal
 (angrerettloven; `legal/research/REQUIREMENTS-REGISTER.md` §3(d)). The founder's mission asks for an alternative for

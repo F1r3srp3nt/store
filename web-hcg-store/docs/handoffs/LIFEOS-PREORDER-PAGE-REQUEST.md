@@ -57,11 +57,26 @@ future eligible PIP skin**, in HCG applications that support PIP cosmetics. It i
 **Needed:** LifeOS implements the rule "`pip.founding-player.2026` present → every eligible skin unlocked". It must not
 unlock any other application, paid service or feature. `pip.basic.2026` stays free and is never sold.
 
-## 5. Delivery commitment (founder decision D-1/D-2)
+## 5. Delivery commitment (founder decision D-1/D-2): please confirm feasibility
 
-LifeOS's honest estimate of the following, which the founder approves:
-- the release date;
-- the latest date by which it can be delivered (the long-stop);
-- the supported macOS versions and Mac hardware.
+The founder **proposed** these dates on 15 December 2026. They are not confirmed and not published:
+- **Expected delivery: 1 March 2027.**
+- **Long-stop: 31 March 2027** (the end of the day, Oslo time). If the agreed product is not released by then, every
+  pre-order is refunded in full automatically.
 
-Paid pre-orders cannot open until these are set. The same long-stop date must also be configured in HCG Payments.
+**Needed from LifeOS:** a yes or no, with reasons, on whether the **exact initial commercial product** can be
+qualified and released by these dates. That product is the Mac app with the features in §1 confirmed as
+"available" at release, signed and notarized, with the licence check and the Founding PIP rule in §4. Also needed:
+the supported macOS versions and Mac hardware.
+
+**The Store's reading of the LifeOS repository** (`main` @ 3ea9df7, 11 December 2026, read-only; for LifeOS to
+correct):
+- `docs/FOUNDER-BETA-QUALIFICATION.md` records "Native Apple builds: **Not qualified**". The only native result on
+  record (7fbf40c) is a **failed** Xcode Release build, and its fixes have not been confirmed natively since.
+- `docs/STATUS.md` says the SwiftUI app target has not been compiled in the cloud environment.
+- The Store found no record of a signed and notarized Release build, or of a release date.
+- The dates are therefore only as realistic as LifeOS's plan to reach a qualified, signed and notarized Release build
+  well before 1 March 2027. Please say how, and by when.
+
+Paid pre-orders cannot open until the founder confirms the dates. The same long-stop is then configured in HCG
+Payments.

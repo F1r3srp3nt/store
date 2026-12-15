@@ -71,9 +71,16 @@ export const CONSENT_TEXTS = {
   },
   // LIFEOS-PREORDER-001: a paid pre-order of software that is not yet available (docs/PREORDERS.md).
   "preorder-acknowledgement": {
+    version: "2026-12-15.2",
+    en: "I understand that this is a paid pre-order of software that is not available yet. I pay now; the licence is delivered when the release is available. I can cancel for a full refund at any time before delivery, and I am refunded in full automatically if it is not released by the long-stop date shown.",
+    nb: "Jeg forstår at dette er en betalt forhåndsbestilling av programvare som ikke er tilgjengelig ennå. Jeg betaler nå, og lisensen leveres når utgivelsen er tilgjengelig. Jeg kan avbestille og få hele beløpet tilbake når som helst før levering, og jeg får hele beløpet tilbake automatisk hvis den ikke er utgitt innen siste leveringsfrist som er vist.",
+  },
+  // A1 for pre-orders (founder decision of 15 Dec 2026): optional, never preselected, given only together with
+  // "withdrawal-acknowledgement". Without it a release inside the withdrawal period is delivered after the period.
+  "preorder-early-delivery": {
     version: "2026-12-15.1",
-    en: "I understand that this is a paid pre-order of software that is not available yet. I pay now; the licence is delivered when the release is available. I can cancel for a full refund at any time before delivery, and I am refunded in full automatically if it is not delivered by the long-stop date shown.",
-    nb: "Jeg forstår at dette er en betalt forhåndsbestilling av programvare som ikke er tilgjengelig ennå. Jeg betaler nå, og lisensen leveres når utgivelsen er tilgjengelig. Jeg kan avbestille og få hele beløpet tilbake når som helst før levering, og jeg får hele beløpet tilbake automatisk hvis den ikke er levert innen siste leveringsfrist som er vist.",
+    en: "Optional: if the release is available before my 14-day withdrawal period (counted from my order) has ended, I expressly ask HCG to deliver the licence at release, before the withdrawal period ends.",
+    nb: "Valgfritt: hvis utgivelsen er tilgjengelig før angrefristen min på 14 dager (regnet fra bestillingen) er ute, ber jeg uttrykkelig HCG om å levere lisensen ved utgivelsen, før angrefristen er ute.",
   },
 } as const;
 export type ConsentId = keyof typeof CONSENT_TEXTS;

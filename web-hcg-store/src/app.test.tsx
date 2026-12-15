@@ -1121,7 +1121,7 @@ describe("LifeOS showcase (announced product, no release)", () => {
     expect(container.querySelector("#feature-pip-wardrobe")).toHaveTextContent("Planned");
     expect(container.querySelector("#feature-companion-iphone")).toHaveTextContent(/Separate app.*not part of the Mac licence/);
     expect(container.querySelector("#feature-hcg-integrations")).toHaveTextContent(/In development.*never required/);
-    expect(container.querySelector("#feature-achievements")).toHaveTextContent("In final qualification");
+    expect(container.querySelector("#feature-achievements")).toHaveTextContent("Initial release · in qualification");
     expect(container.querySelector(".showcase-feature__shot")).toBeNull();
     expect(screen.getByText(/Nothing on this page is a mock-up of the app/)).toBeInTheDocument();
     // Official PIP artwork: the Basic PIP and the Founding PIP, never a generic fox, each saying what it is.
@@ -1179,7 +1179,7 @@ describe("LifeOS showcase (announced product, no release)", () => {
     expect(offer).toHaveAttribute("data-commerce-state", "preorder-open");
     expect(offer).toHaveTextContent(/Paid pre-order\. LifeOS is not available yet/);
     expect(offer).toHaveTextContent("Expected delivery: 1 March 2027");
-    expect(offer).toHaveTextContent(/Not delivered by 29 June 2027\? Automatic full refund\./);
+    expect(offer).toHaveTextContent(/Not released by 29 June 2027\? Automatic full refund\./);
     expect(offer).toHaveTextContent("Cancel for a full refund at any time before delivery.");
     // The Founding section repeats the same server-decided button.
     expect(within(container.querySelector("#founding") as HTMLElement).getByRole("link", { name: "Pre-order LifeOS — 699 NOK" })).toBeInTheDocument();

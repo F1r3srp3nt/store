@@ -69,15 +69,17 @@ Kassen viser hvilken type du kjøper:
 
 6.1 Du har lovfestet angrerett i 14 dager fra den dagen avtalen inngås (angrerettloven § 20 [[COUNSEL: verify]]).
 
-6.2 **Ved forhåndsbestilling gir vi deg i tillegg en avtalt rett til å avbestille når som helst frem til levering.** Du får hele beløpet tilbake, også om det har gått mer enn 14 dager. For å avbestille kontakter du oss slik retningslinjene for angrerett, refusjon og oppsigelse beskriver, og oppgir ordrereferansen.
+6.2 **Ved forhåndsbestilling gir vi deg i tillegg en avtalt rett til å avbestille når som helst frem til levering.** Du får hele beløpet tilbake, også om det har gått mer enn 14 dager. For å avbestille bruker du **Avbestill forhåndsbestillingen** på ordresiden. Du åpner den i nettleseren du kjøpte i, med en engangskode som sendes til e-postadressen din (du trenger ingen HCG-konto), eller fra HCG Connect-kontoen kjøpet er knyttet til. Du kan også kontakte oss slik retningslinjene for angrerett, refusjon og oppsigelse beskriver, og oppgi ordrereferansen. Vi bekrefter avbestillingen og tilbakebetalingen på e-post.
 
 6.3 Når leveringen starter, gjelder de vanlige reglene: Angreretten faller bare bort hvis du på forhånd uttrykkelig har samtykket til levering straks, har erkjent at du mister angreretten, og har fått bekreftelsen vår på et varig medium.
 
 6.4 For en tidlig versjon starter leveringen når lisensen og den tidlige versjonen er gjort tilgjengelig for deg. Da gjelder de vanlige reglene i punkt 6.3.
 
+6.5 **Levering innenfor angrefristen er ditt valg.** Ved bestillingen kan du, om du vil, be oss om å levere lisensen ved utgivelsen selv om den kommer før angrefristen din på 14 dager (regnet fra dagen avtalen inngås, ikke fra utgivelsen) er ute, og erkjenne at du da mister angreretten når leveringen begynner. Begge avkrysningsboksene er tomme; å betale for en forhåndsbestilling er aldri et slikt ønske. Ber du ikke om det og utgivelsen kommer innenfor angrefristen, leverer vi lisensen dagen etter at fristen er ute. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
+
 ## 7. Tilbakebetaling hvis produktet ikke blir levert
 
-7.1 Er en forhåndsbestilling ikke levert innen **[[FOUNDER: long-stop date]]**, betaler vi automatisk tilbake hele beløpet til betalingsmåten du brukte. Du trenger ikke be om det.
+7.1 Er utgivelsen ikke tilgjengelig for deg innen utgangen av **31. mars 2027** (norsk tid), betaler vi automatisk tilbake hele beløpet til betalingsmåten du brukte. Du trenger ikke be om det. En levering som venter på at angrefristen din er ute (punkt 6.5), kan komme etter denne datoen: utgivelsen var tilgjengelig i tide, så den leveres og betales ikke tilbake. [[FOUNDER: proposed long-stop date of 15 December 2026, not yet confirmed; expected delivery 1 March 2027]]
 
 7.2 Bestemmer HCG seg for ikke å lansere produktet, eller kan HCG ikke levere en funksjon på listen i punkt 3.1, gir vi deg beskjed per e-post, og du kan avbestille og få hele beløpet tilbake. Blir produktet ikke lansert, betaler vi tilbake alle forhåndsbestillinger i sin helhet.
 

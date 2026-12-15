@@ -69,15 +69,17 @@ The checkout tells you which kind you are buying:
 
 6.1 You have the statutory 14-day right of withdrawal from the day the contract is concluded (angrerettloven § 20 [[COUNSEL: verify]]).
 
-6.2 **For pre-orders, we also give you a contractual right to cancel at any time until delivery.** You get a full refund, even if more than 14 days have passed. To cancel, contact us as described in the Refund, Withdrawal and Cancellation Policy, with your order reference.
+6.2 **For pre-orders, we also give you a contractual right to cancel at any time until delivery.** You get a full refund, even if more than 14 days have passed. To cancel, use **Cancel pre-order** on your order page. You can open it in the browser you bought with, with a one-time code sent to your email address (no HCG account needed), or from the HCG Connect account the purchase is linked to. You can also contact us as described in the Refund, Withdrawal and Cancellation Policy, with your order reference. We confirm the cancellation and the refund by email.
 
 6.3 Once delivery begins, the ordinary rules apply: the right of withdrawal lapses only if you gave express prior consent to immediate delivery, acknowledged that you would lose the right, and received our confirmation on a durable medium.
 
 6.4 For an early-access build, delivery begins when the licence and the pre-release build are made available to you. The ordinary rules in 6.3 then apply.
 
+6.5 **Delivery inside your withdrawal period is your choice.** At checkout you may, optionally, ask us to deliver the licence at release even if the release comes before your 14-day withdrawal period (counted from the day the contract is concluded, not from the release) has ended, and acknowledge that you then lose the right of withdrawal once delivery begins. Both boxes are unticked; paying for a pre-order is never that request. If you do not make it and the release comes inside your withdrawal period, we deliver the licence on the day after the period ends. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
+
 ## 7. Refund if the product is not delivered
 
-7.1 If a pre-order has not been delivered by **[[FOUNDER: long-stop date]]**, we refund you in full, automatically, to the payment method you used. You do not need to ask.
+7.1 If the release is not available to you by the end of **31 March 2027** (Oslo time), we refund you in full, automatically, to the payment method you used. You do not need to ask. A delivery held for your withdrawal period under 6.5 may come after that date: the release was available in time, so it is delivered, not refunded. [[FOUNDER: proposed long-stop date of 15 December 2026, not yet confirmed; expected delivery 1 March 2027]]
 
 7.2 If HCG decides not to release the product, or cannot deliver a feature on the list in section 3.1, we tell you by email and you may cancel with a full refund. If the product is not released, we refund all pre-orders in full.
 

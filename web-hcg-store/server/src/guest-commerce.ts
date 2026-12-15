@@ -110,6 +110,7 @@ interface OrderRow {
   preorder_expected_delivery: number | null; preorder_long_stop: number | null;
   preorder_cancel: "requested" | "completed" | "failed" | null; preorder_cancel_reason: "customer" | "long_stop" | null;
   preorder_cancel_requested_at: number | null; preorder_cancel_updated_at: number | null; preorder_cancel_ref: string | null;
+  preorder_released_at: number | null;
 }
 /**
  * The licence entitlements an order receives (claim `ent`). Since migration 22 they are decided once, when the payment
@@ -196,7 +197,10 @@ const OrderRequestSchema = z.strictObject({
     z.strictObject({ mode: z.literal("immediate"), consent: z.literal(true), acknowledgement: z.literal(true) }),
     z.strictObject({ mode: z.literal("after-withdrawal-period") }),
     // A paid pre-order (LIFEOS-PREORDER-001): the customer acknowledges it is not yet available and how cancellation works.
-    z.strictObject({ mode: z.literal("at-release"), acknowledgement: z.literal(true) }),
+    // Optional, never preselected, and only both together (A1, founder decision of 15 Dec 2026): the express request to
+    // deliver at release even inside the 14-day withdrawal period (counted from the contract date), plus the
+    // acknowledgement that the right of withdrawal is then lost. Without them delivery waits until the period has ended.
+    z.strictObject({ mode: z.literal("at-release"), acknowledgement: z.literal(true), consent: z.literal(true).optional(), withdrawalAcknowledgement: z.literal(true).optional() }),
   ]).optional(),
   /** The customer confirmed they want another licence although this browser already bought this offer. */
   confirmAdditional: z.literal(true).optional(),
@@ -453,8 +457,23 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function preorderDeliverable(o: OrderRow, releasedAt?: number): boolean {
     if (!preorderReleasable(o)) return false;
+    // Kept withdrawal right (no consent to delivery inside the period): held until the day after the period ends.
+    if (o.deliver_after !== null && now() < o.deliver_after) return false;
+    const rel = releasedAt ?? o.preorder_released_at ?? undefined;
     if (o.preorder_long_stop === null) return true;
-    return releasedAt !== undefined ? releasedAt <= o.preorder_long_stop : now() < o.preorder_long_stop;
+    return rel !== undefined ? rel <= o.preorder_long_stop : now() < o.preorder_long_stop;
+  }
+
+  /**
+   * Records, once, when the release became available for this pre-order: HCG Payments' release time, or (simulated
+   * gateway) the Store's first observation of its approved release before the long-stop. A delivery held for the
+   * withdrawal period then still happens after the long-stop, and the order is never refunded as undelivered.
+   */
+  function noteRelease(o: OrderRow, at: number | undefined): OrderRow {
+    if (at === undefined || o.preorder_released_at !== null || o.delivery_mode !== "at-release" || !preorderReleasable(o)) return o;
+    db.prepare("UPDATE orders SET preorder_released_at = ?, updated_at = ? WHERE id = ? AND preorder_released_at IS NULL").run(at, now(), o.id);
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'preorder_released', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ releasedAt: new Date(at).toISOString() }));
+    return getOrder(o.id)!;
   }
 
   /** HCG Payments' release time for a deliverable pre-order (`may_deliver` true), or undefined. */
@@ -564,6 +583,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       if (!body.delivery) return errorJson(res, 400, "delivery_choice_required", "Choose when the licence should be delivered.");
       if (pre && body.delivery.mode !== "at-release") return errorJson(res, 400, "preorder_acknowledgement_required", "Confirm that you understand this is a paid pre-order of software that is not available yet. Nothing was charged.");
       if (!pre && body.delivery.mode === "at-release") return errorJson(res, 409, "not_a_preorder", "This product is not sold as a pre-order. Choose when the licence should be delivered. Nothing was charged.");
+      if (body.delivery.mode === "at-release" && (body.delivery.consent === true) !== (body.delivery.withdrawalAcknowledgement === true)) {
+        return errorJson(res, 400, "consent_incomplete", "To have the licence delivered at release inside the withdrawal period, give both the request and the acknowledgement, or neither. Nothing was charged.");
+      }
+      if (body.delivery.mode === "at-release" && body.delivery.consent === true && !deferredAvailable) {
+        return errorJson(res, 409, "early_delivery_unavailable", "Delivery at release inside the withdrawal period is not available for this pre-order yet. Order without it. Nothing was charged.");
+      }
       if (body.delivery.mode === "after-withdrawal-period" && !deferredAvailable) {
         return errorJson(res, 409, "deferred_delivery_unavailable", "Delivery after the withdrawal period is not available for this purchase yet. Nothing was charged.");
       }
@@ -575,6 +600,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (body.terms.version !== termsVersion) return json(res, 409, { error: { code: "terms_changed", message: "The terms have changed. Read and accept the current terms." }, termsVersion });
     const deferred = body.delivery?.mode === "after-withdrawal-period";
     const atRelease = body.delivery?.mode === "at-release";
+    // Pre-order with the optional consent to delivery at release inside the withdrawal period (never preselected).
+    const earlyConsent = body.delivery?.mode === "at-release" && body.delivery.consent === true;
     const tax = offer.tax!;
     const hash = emailHash(body.email);
 
@@ -598,6 +625,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           return errorJson(res, 503, "payments_unreachable", "HCG Payments could not be reached. Nothing was charged.");
         }
         if (v.status === "processing" || v.status === "succeeded") return inProgress();
+        // An unpaid checkout is reused only for the same delivery choice: a consent the customer changed is never
+        // carried over from the earlier attempt, and a second payment for the same offer is never started meanwhile.
+        const sameChoice = open.delivery_mode === (atRelease ? "at-release" : deferred ? "after-withdrawal-period" : "immediate") && (open.delivery_consent_at !== 0) === (atRelease ? earlyConsent : !deferred);
+        if (!sameChoice && v.status === "requires_payment") {
+          return json(res, 409, { error: { code: "open_checkout_other_choice", message: "You have an unpaid checkout for this offer with a different delivery choice. Open it, or try again when it has expired (at most 30 minutes). Nothing was charged." }, orderId: open.id, reference: open.reference });
+        }
         if (v.status === "requires_payment" && v.store_order_id === open.id && v.checkout_url && (gateway.kind === "simulated" ? v.checkout_url.startsWith("/api/v1/test-payments/") : safeCheckoutUrl(v.checkout_url))) {
           return json(res, 200, { orderId: open.id, reference: open.reference, status: "awaiting_payment", checkoutUrl: v.checkout_url, reused: true });
         }
@@ -632,7 +665,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
            preorder_expected_delivery, preorder_long_stop)
          VALUES (?, ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(id, reference, customer.id, offer.id, offer.productId, offer.editionId, offer.currency, offer.unitAmount, includedTax(offer.unitAmount, tax.rateBasisPoints), tax.rateBasisPoints, tax.jurisdiction,
-        termsVersion, deferred || atRelease ? 0 : t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t, atRelease ? "at-release" : deferred ? "after-withdrawal-period" : "immediate", legal ? lang : null, legal ? termsVersion : null,
+        termsVersion, deferred || (atRelease && !earlyConsent) ? 0 : t, `cor_${randomToken(12)}`, sessionHash, t, t + ORDER_PAYMENT_WINDOW_MS, t, atRelease ? "at-release" : deferred ? "after-withdrawal-period" : "immediate", legal ? lang : null, legal ? termsVersion : null,
         atRelease ? Date.parse(offer.preorder!.expectedDelivery!) : null, atRelease ? Date.parse(offer.preorder!.longStop!) : null);
       db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause) VALUES (?, ?, NULL, 'created', 'guest_checkout')").run(id, t);
       // Evidence: the exact texts this purchase was made under (append-only; never rewritten by later versions).
@@ -640,7 +673,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         db.prepare("INSERT INTO order_agreements (order_id, document_id, language, version, sha256, document_status, role, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, d.id, d.language, d.version, d.sha256, d.status, d.role, t);
       }
       if (legal) {
-        const given: (keyof typeof CONSENT_TEXTS)[] = atRelease ? ["terms-acceptance", "preorder-acknowledgement"] : deferred ? ["terms-acceptance", "deferred-delivery"] : ["terms-acceptance", "immediate-delivery", "withdrawal-acknowledgement"];
+        const given: (keyof typeof CONSENT_TEXTS)[] = atRelease ? ["terms-acceptance", "preorder-acknowledgement", ...(earlyConsent ? (["preorder-early-delivery", "withdrawal-acknowledgement"] as const) : [])] : deferred ? ["terms-acceptance", "deferred-delivery"] : ["terms-acceptance", "immediate-delivery", "withdrawal-acknowledgement"];
         for (const cid of given) db.prepare("INSERT INTO order_consents (order_id, consent_id, text_version, language, text_sha256, at) VALUES (?, ?, ?, ?, ?, ?)").run(id, cid, CONSENT_TEXTS[cid].version, lang, consentHash(cid, lang), t);
       }
       return { order: getOrder(id)!, customer, token };
@@ -655,7 +688,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       // Founding offers only: HCG Payments refunds, in full and once, a payment that succeeds after the reservation (B6).
       ...(offer.licence?.entitlements?.length ? { late_payment_policy: "refund" as const } : {}),
       // delivery_mode is sent only for deferred orders, which HCG Payments receives only once the amendment is agreed.
-      terms: atRelease ? { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" }
+      terms: atRelease ? { version: o.terms_version, delivery_consent: earlyConsent, delivery_mode: "at-release" }
         : deferred ? { version: o.terms_version, delivery_consent: false, delivery_mode: "after-withdrawal-period" } : { version: o.terms_version, delivery_consent: true },
       // Pre-orders: the flag is terms only (HCG Payments STORE-ORDERS.md "Pre-orders"); HCG Payments' catalogue holds the
       // dates and locks the long-stop on the order. Its long-stop must equal the offer's (docs/PREORDERS.md, activation).
@@ -717,6 +750,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       preorder: o.delivery_mode === "at-release" ? {
         expectedDelivery: o.preorder_expected_delivery ? new Date(o.preorder_expected_delivery).toISOString() : null,
         longStop: o.preorder_long_stop ? new Date(o.preorder_long_stop).toISOString() : null,
+        earlyDeliveryConsent: o.delivery_consent_at !== 0,
+        releasedAt: o.preorder_released_at ? new Date(o.preorder_released_at).toISOString() : null,
         released: (() => { const pr = findProduct(registry, o.product_id); return !!pr && productReleased(registry, pr, o.edition_id); })(),
         cancellable: o.status === "payment_confirmed" && o.preorder_cancel === null && o.founding_late_refund === null && o.payment_timing_hold !== "held",
         cancellation: o.preorder_cancel, cancellationReason: o.preorder_cancel_reason,
@@ -751,10 +786,19 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!o || !owner || !PAID.includes(o.status) || o.status === "refunded") return errorJson(res, 404, "order_not_found", "This purchase is not available in this browser.");
     const body = await readJson<{ confirm?: unknown }>(req);
     if (body.confirm !== true) return errorJson(res, 400, "confirmation_required", "Confirm that you want to withdraw from this purchase.");
+    // A pre-order not yet delivered: a withdrawal is its cancellation (full refund through HCG Payments), never a notice
+    // left for staff while the licence could still be delivered.
+    if (o.delivery_mode === "at-release" && o.status === "payment_confirmed") {
+      const r = await requestPreorderRefund(o.id, "customer");
+      if (r === "not_cancellable") return errorJson(res, 409, "not_cancellable", "This order cannot be cancelled here. Contact customer support with the order reference.");
+      const cur = getOrder(o.id)!;
+      return json(res, 202, { orderId: cur.id, cancellation: cur.preorder_cancel, status: cur.status });
+    }
     const t = now();
     const within = t <= withdrawalDeadline(o);
-    // The right lapses only when delivery began with consent and acknowledgement (immediate mode, delivered).
-    const lapsed = o.delivery_mode === "immediate" && !!entitlementOf(o.id);
+    // The right lapses only when delivery began with consent and acknowledgement (immediate mode, or a pre-order whose
+    // customer asked for delivery at release inside the period), and the licence was delivered.
+    const lapsed = (o.delivery_mode === "immediate" || (o.delivery_mode === "at-release" && o.delivery_consent_at !== 0)) && !!entitlementOf(o.id);
     const rightStatus = lapsed ? "lapsed_on_delivery_with_consent" : within ? "within_period" : "period_ended";
     const first = transaction(db, () => {
       const cur = getOrder(o.id)!;
@@ -801,8 +845,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     notify(o, "preorder-cancelled", reason === "customer"
       ? (nb ? `Vi har mottatt avbestillingen av forhåndsbestillingen ${o.reference} ${oslo(o.preorder_cancel_requested_at!, "nb")}. Ingen lisens blir levert, og hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales til samme betalingsmåte, senest innen 14 dager.`
         : `We received the cancellation of pre-order ${o.reference} on ${oslo(o.preorder_cancel_requested_at!, "en")}. No licence will be delivered, and the full amount (${money(o.amount, o.currency, "en")}) is refunded to the same payment method within 14 days at the latest.`)
-      : (nb ? `Forhåndsbestillingen ${o.reference} ble ikke levert innen siste leveringsfrist (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "nb") : "—"}). Hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales automatisk til samme betalingsmåte. Du trenger ikke gjøre noe.`
-        : `Pre-order ${o.reference} was not delivered by its long-stop date (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "en") : "—"}). The full amount (${money(o.amount, o.currency, "en")}) is refunded automatically to the same payment method. You do not need to do anything.`));
+      : (nb ? `Forhåndsbestillingen ${o.reference} ble ikke utgitt innen siste leveringsfrist (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "nb") : "—"}). Hele beløpet (${money(o.amount, o.currency, "nb")}) tilbakebetales automatisk til samme betalingsmåte. Du trenger ikke gjøre noe.`
+        : `Pre-order ${o.reference} was not released by its long-stop date (${o.preorder_long_stop ? oslo(o.preorder_long_stop, "en") : "—"}). The full amount (${money(o.amount, o.currency, "en")}) is refunded automatically to the same payment method. You do not need to do anything.`));
     if (gateway && o.payment_request_id) {
       try {
         // The customer's cancellation is the only refund the Store asks for. At long-stop HCG Payments refunds by its
@@ -957,7 +1001,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           const t = now();
           const paid = paidAt(o, view, t);
           const offer = offerOf(o);
-          const deliverAfter = o.delivery_mode === "after-withdrawal-period" ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
+          // The contract is formed now (digital-purchase-terms 7.1), so the withdrawal period runs from now. Without consent to
+          // delivery inside it (deferred orders, and pre-orders without the optional consent) nothing is delivered before
+          // the day after it ends, even if the release comes sooner.
+          const deliverAfter = o.delivery_mode === "after-withdrawal-period" || (o.delivery_mode === "at-release" && o.delivery_consent_at === 0) ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
           if (offer?.licence?.entitlements?.length && paid.source.startsWith("receipt")) {
             // Founder ruling (relayed by HCG Payments, 14 Dec 2026): if the authoritative payment time cannot be
             // established, hold fulfilment for reconciliation rather than guess from the Store's receipt time.
@@ -1037,7 +1084,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           // the Store's own conditions hold (approved release, not cancelled, before long-stop).
           // Delivery itself runs after this transaction commits (fulfilment opens its own transactions).
           if (o.delivery_mode !== "at-release" || o.status !== "payment_confirmed") return outcome("ignored");
-          if (view.may_deliver !== true || !preorderDeliverable(o, paymentsReleasedAt(view))) return outcome("release_noted");
+          if (view.may_deliver !== true) return outcome("release_noted");
+          const rel = noteRelease(o, paymentsReleasedAt(view));
+          if (!preorderDeliverable(rel, paymentsReleasedAt(view))) return outcome(rel.deliver_after !== null && now() < rel.deliver_after ? "release_noted_withdrawal_period" : "release_noted");
           return outcome("release_due");
         }
         case "dispute.opened":
@@ -1204,10 +1253,21 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       lines.push(
         nb ? "FORHÅNDSBESTILLING: programvaren er ikke tilgjengelig ennå. Du har betalt for en lisens som leveres når utgivelsen er tilgjengelig." : "PRE-ORDER: the software is not available yet. You have paid for a licence that is delivered when the release is available.",
         `${nb ? "Forventet levering" : "Expected delivery"}: ${o.preorder_expected_delivery ? oslo(o.preorder_expected_delivery, lang, false) : "—"}`,
-        `${nb ? "Siste leveringsfrist" : "Long-stop date"}: ${o.preorder_long_stop ? oslo(o.preorder_long_stop, lang, false) : "—"}. ${nb ? "Er lisensen ikke levert innen da, får du hele beløpet tilbake automatisk." : "If the licence has not been delivered by then, you are refunded in full automatically."}`,
+        `${nb ? "Siste leveringsfrist" : "Long-stop date"}: ${o.preorder_long_stop ? oslo(o.preorder_long_stop, lang, false) : "—"}. ${nb ? "Er den ikke utgitt innen da, får du hele beløpet tilbake automatisk." : "If it has not been released by then, you are refunded in full automatically."}`,
         nb ? "Du kan avbestille og få hele beløpet tilbake når som helst før levering, på ordresiden eller ved å kontakte kundeservice." : "You can cancel for a full refund at any time before delivery, on the order page or by contacting customer support.",
-        nb ? "Etter levering gjelder angreretten og rettighetene dine ved mangler som beskrevet i vilkårene." : "After delivery, your right of withdrawal and your rights if the product is faulty apply as described in the terms.",
+        `${nb ? "Angrerett: 14 dager fra avtalen ble inngått, til og med" : "Right of withdrawal: 14 days from the contract date, until the end of"} ${oslo(withdrawalDeadline(o), lang, false)}.`,
       );
+      if (o.delivery_consent_at !== 0) {
+        const c = consentsOf(o.id).find((x) => x.consent_id === "preorder-early-delivery");
+        lines.push(nb
+          ? `Du ba uttrykkelig om levering ved utgivelsen selv om den kommer før angrefristen er ute, og bekreftet at angreretten går tapt når leveringen begynner${c ? ` (${oslo(c.at, lang)})` : ""}.`
+          : `You expressly asked for delivery at release even if it comes before the withdrawal period ends, and acknowledged that the right of withdrawal is lost once delivery begins${c ? ` (${oslo(c.at, lang)})` : ""}.`);
+      } else {
+        lines.push(nb
+          ? `Du har beholdt angreretten. Kommer utgivelsen før angrefristen er ute, leveres lisensen ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "dagen etter at angrefristen er ute"}.`
+          : `You kept your right of withdrawal. If the release comes before the withdrawal period ends, the licence is delivered on ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "the day after the withdrawal period ends"}.`);
+      }
+      lines.push(nb ? "Rettighetene dine ved mangler gjelder uansett." : "Your rights if the product is faulty apply in any case.");
       const ent = o.licence_entitlements ? (JSON.parse(o.licence_entitlements) as string[]) : [];
       if (ent.length) lines.push(`${nb ? "Lisensen vil inneholde" : "The licence will carry"}: ${ent.join(", ")}`);
     } else if (o.delivery_mode === "after-withdrawal-period") {
@@ -1279,7 +1339,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 
   const preorderRows = () =>
     db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[];
-  const preorderCandidates = () => preorderRows().filter((o) => preorderDeliverable(o));
+  /** Simulated gateway: the Store's approved release is the release; noted once, before the long-stop only. */
+  const preorderCandidates = () =>
+    preorderRows().map((o) => (o.preorder_long_stop === null || now() < o.preorder_long_stop ? noteRelease(o, now()) : o)).filter((o) => preorderDeliverable(o));
 
   /** HCG Payments only: delivers released pre-orders whose read-back says may_deliver (called periodically). */
   async function preorderRelease(): Promise<number> {
@@ -1289,7 +1351,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     for (const o of preorderRows().filter((r) => preorderReleasable(r))) {
       if (!o.payment_request_id) continue;
       const view = await gateway.get(o.payment_request_id).catch(() => null);
-      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!, paymentsReleasedAt(view))) n++;
+      if (view?.may_deliver !== true) continue;
+      const rel = noteRelease(getOrder(o.id)!, paymentsReleasedAt(view));
+      if (deliverDue(rel, paymentsReleasedAt(view))) n++;
     }
     return n;
   }
@@ -1309,7 +1373,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       return false;
   }
 
-  /** Pre-orders not delivered by their long-stop are refunded in full automatically (called periodically). */
+  /** Pre-orders not released by their long-stop are refunded in full automatically (called periodically). */
   async function preorderLongStop(): Promise<number> {
     const due = db.prepare("SELECT id FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL AND preorder_long_stop IS NOT NULL AND preorder_long_stop <= ?").all(now()) as { id: string }[];
     let n = 0;
@@ -1322,10 +1386,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         if (!view) continue;
         const releasedAt = paymentsReleasedAt(view);
         if (releasedAt !== undefined && o.preorder_long_stop !== null && releasedAt <= o.preorder_long_stop) {
-          deliverDue(o, releasedAt);
+          deliverDue(noteRelease(o, releasedAt), releasedAt);
           continue;
         }
         if (view.delivery?.state === "released") continue;
+      } else {
+        // Simulated: released before the long-stop (noted by the Store) → delivered, even if held for the withdrawal period.
+        const o = getOrder(id)!;
+        if (o.preorder_released_at !== null && o.preorder_long_stop !== null && o.preorder_released_at <= o.preorder_long_stop) continue;
       }
       if ((await requestPreorderRefund(id, "long_stop")) === "requested") n++;
     }

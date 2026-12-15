@@ -20,7 +20,7 @@ type Json = Record<string, any>;
 const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
 const FOUNDING_KEYS = ["lifeos.founding-player", "lifeos.founding-generation.2026", "pip.founding-player.2026"];
 const PREORDER = {
-  approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-06-30T00:00:00+02:00",
+  approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-04-01T00:00:00+02:00",
   platforms: ["macOS 14 Sonoma or later (TEST)"], includedAtDelivery: ["Command Deck (TEST)", "Daily Missions (TEST)"],
 };
 const BASE = {
@@ -187,12 +187,23 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     const receipt = capturedMail(h.cfg, h.db, "player@example.test").find((m) => m.template === "receipt")!;
     expect(receipt.body).toContain("PRE-ORDER: the software is not available yet.");
     expect(receipt.body).toContain("lifeos.founding-player");
-    // Release: the licence is delivered, carrying the Founding entitlements decided at payment.
+    // The withdrawal period runs from the contract date (payment confirmed), never from the release.
+    expect(receipt.body).toContain("Right of withdrawal: 14 days from the contract date");
+    expect(receipt.body).toContain("You kept your right of withdrawal.");
+    const r0 = row(h, o.orderId);
+    expect(r0.deliver_after).toBe(r0.confirmed_at + 15 * 86_400_000);
+    // A release inside the withdrawal period without the optional consent: held until the day after it ends (A1).
     release(h);
+    expect(h.app.guest.releaseDue()).toBe(0);
+    expect(row(h, o.orderId)).toMatchObject({ status: "payment_confirmed", preorder_released_at: h.clock.now() });
+    expect((await body(await c.get(`/api/v1/orders/${o.orderId}`))).preorder).toMatchObject({ earlyDeliveryConsent: false, cancellable: true });
+    h.clock.t = r0.deliver_after;
+    // Release: the licence is delivered, carrying the Founding entitlements decided at payment.
     expect(h.app.guest.releaseDue()).toBe(1);
-    const done = await body(await c.get(`/api/v1/orders/${o.orderId}`));
-    expect(done.status).toBe("fulfilled");
-    expect(storedLicensePayload(done.licence.token).ent).toEqual(FOUNDING_KEYS);
+    // (The 14-day purchase session has ended by now; the customer recovers the purchase by email.)
+    expect(row(h, o.orderId).status).toBe("fulfilled");
+    const token = (h.db.prepare("SELECT token FROM licences WHERE order_id = ?").get(o.orderId) as Json).token;
+    expect(storedLicensePayload(token).ent).toEqual(FOUNDING_KEYS);
     expect(capturedMail(h.cfg, h.db, "player@example.test").map((m) => m.template)).toContain("licence-delivered");
     expect(h.app.guest.releaseDue()).toBe(0);
   });
@@ -273,9 +284,9 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     h = await start();
     const c = h.anonymous();
     const o = await preorder(h, c);
-    at(h, "2027-06-29T21:59:59Z");
+    at(h, "2027-03-31T21:59:59Z");
     expect(await h.app.guest.preorderLongStop()).toBe(0);
-    at(h, "2027-06-29T22:00:00Z"); // 00:00 on 30 June 2027 in Oslo
+    at(h, "2027-03-31T22:00:00Z"); // 00:00 on 1 April 2027 in Oslo (the end of 31 March)
     expect(await h.app.guest.preorderLongStop()).toBe(1);
     expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed", preorder_cancel_reason: "long_stop" });
     // A release that arrives after the long-stop delivers nothing to a refunded order.
@@ -307,8 +318,10 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     expect(await body(claimed)).toMatchObject({ status: "claimed", references: [o.reference] });
     expect((await body(await claire.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "hcg-lifeos")).toBe(false);
     release(h);
-    h.app.guest.releaseDue();
-    expect((await body(await claire.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "hcg-lifeos")).toBe(true);
+    h.clock.t = row(h, o.orderId).deliver_after; // the customer kept the withdrawal period (no consent to early delivery)
+    expect(h.app.guest.releaseDue()).toBe(1);
+    const claire2 = await h.signIn({ sub: "user-claire", email: "claire@example.test" });
+    expect((await body(await claire2.get("/api/v1/library"))).owned.some((e: Json) => e.productId === "hcg-lifeos")).toBe(true);
   });
 });
 
@@ -352,7 +365,7 @@ describe("HCG Payments store-orders client: pre-order calls (contract of 15 Dec 
     const view = {
       contract: "hcg.store-payments/1", id: "pr_1", store_order_id: "ord_x", status: "succeeded", amount: 69900, currency: "NOK", tax_amount: 0, checkout_url: null,
       expires_at: "2026-12-15T12:30:00Z", mode: "test", refunded_amount: 0, dispute_status: "none",
-      may_deliver: false, delivery: { mode: "at-release", consent_to_immediate_delivery: false, state: "awaiting_release", long_stop_at: "2027-06-29T22:00:00Z", released_at: null },
+      may_deliver: false, delivery: { mode: "at-release", consent_to_immediate_delivery: false, state: "awaiting_release", long_stop_at: "2027-03-31T22:00:00Z", released_at: null },
     };
     const fetchImpl: typeof fetch = async (input, init) => {
       calls.push({ method: init?.method ?? "GET", url: String(input), headers: new Headers(init?.headers), body: init?.body ?? null });
@@ -447,8 +460,8 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     const stub = storeOrders();
     const id = await paidPreorder(stub);
     release(h!);
-    released(stub, "2027-06-29T20:00:00Z"); // before the long-stop (2027-06-29T22:00Z)
-    at(h!, "2027-06-30T06:00:00Z"); // the Store was down over the long-stop
+    released(stub, "2027-03-31T20:00:00Z"); // before the long-stop (2027-03-31T22:00Z)
+    at(h!, "2027-04-01T06:00:00Z"); // the Store was down over the long-stop
     expect(await h!.app.guest.preorderLongStop()).toBe(0); // not marked for refund
     expect(row(h!, id)).toMatchObject({ status: "fulfilled", preorder_cancel: null });
     expect(licences(id)).toBe(1);
@@ -460,11 +473,11 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     const stub = storeOrders();
     const id = await paidPreorder(stub);
     release(h!);
-    released(stub, "2027-06-29T23:00:00Z"); // after the long-stop: HCG Payments would not release; the Store must not deliver
-    at(h!, "2027-06-30T06:00:00Z");
+    released(stub, "2027-03-31T23:00:00Z"); // after the long-stop: HCG Payments would not release; the Store must not deliver
+    at(h!, "2027-04-01T06:00:00Z");
     expect(await h!.app.guest.preorderRelease()).toBe(0);
     expect(licences(id)).toBe(0);
-    released(stub, "2027-06-29T21:59:59Z");
+    released(stub, "2027-03-31T21:59:59Z");
     expect(await h!.app.guest.preorderRelease()).toBe(1);
     expect(licences(id)).toBe(1);
   });
@@ -473,11 +486,121 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     const stub = storeOrders();
     const id = await paidPreorder(stub);
     release(h!);
-    at(h!, "2027-06-30T06:00:00Z");
+    at(h!, "2027-04-01T06:00:00Z");
     expect(await h!.app.guest.preorderLongStop()).toBe(1);
     expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", preorder_cancel: "requested", preorder_cancel_reason: "long_stop" });
     expect(await h!.app.guest.preorderRelease()).toBe(0);
     expect(licences(id)).toBe(0);
     expect(stub.s.calls.filter((c) => c.method === "POST" && c.path !== "/v1/store-orders/payment-requests")).toEqual([]);
+  });
+});
+
+describe("founder decisions of 15 Dec 2026: A1 for pre-orders and customer self-service cancellation (simulated HCG Payments)", () => {
+  const code = (hh: Harness, email: string) =>
+    /\n {4}(\d{8})\n/.exec(capturedMail(hh.cfg, hh.db, email).filter((m) => m.template === "recovery-code").at(-1)!.body)![1]!;
+  async function recover(hh: Harness, c: Client, email: string) {
+    const k = await body(await c.post("/api/v1/recovery/start", { email }));
+    expect((await c.post("/api/v1/recovery/verify", { challengeId: k.challengeId, code: code(hh, email) })).status).toBe(200);
+  }
+
+  it("the consent to delivery at release inside the withdrawal period is optional, both-or-neither, recorded, and then the right lapses on delivery", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const half = await order(c, { delivery: { ...AT_RELEASE, consent: true } });
+    expect(half.status).toBe(400);
+    expect((await body(half)).error.code).toBe("consent_incomplete");
+    const r = await order(c, { delivery: { ...AT_RELEASE, consent: true, withdrawalAcknowledgement: true } });
+    expect(r.status).toBe(201);
+    const o = await body(r);
+    await payVia(c, o.checkoutUrl);
+    const consents = (h.db.prepare("SELECT consent_id FROM order_consents WHERE order_id = ? ORDER BY consent_id").all(o.orderId) as Json[]).map((x) => x.consent_id);
+    expect(consents).toEqual(["preorder-acknowledgement", "preorder-early-delivery", "terms-acceptance", "withdrawal-acknowledgement"]);
+    const sent = JSON.parse((h.db.prepare("SELECT request FROM simulated_payment_requests").get() as Json).request);
+    expect(sent.terms).toMatchObject({ delivery_consent: true, delivery_mode: "at-release" });
+    expect(row(h, o.orderId)).toMatchObject({ deliver_after: null, status: "payment_confirmed" });
+    const receipt = capturedMail(h.cfg, h.db, "player@example.test").find((m) => m.template === "receipt")!;
+    expect(receipt.body).toContain("You expressly asked for delivery at release");
+    // Released inside the withdrawal period: delivered at once, at the customer's express request.
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(1);
+    const w = await body(await c.post(`/api/v1/orders/${o.orderId}/withdrawal`, { confirm: true }));
+    expect(w.rightStatus).toBe("lapsed_on_delivery_with_consent");
+  });
+
+  it("a delivery held for the withdrawal period may end after the long-stop: released in time, so delivered and never refunded", async () => {
+    h = await start();
+    at(h, "2027-03-20T10:00:00Z"); // the regular offer; long-stop 2027-03-31T22:00Z
+    const c = h.anonymous();
+    const r = await order(c, { email: "late-buyer@example.test", offer: STANDARD });
+    expect(r.status).toBe(201);
+    const o = (await body(r)) as { orderId: string; checkoutUrl: string };
+    await payVia(c, o.checkoutUrl);
+    at(h, "2027-03-25T10:00:00Z");
+    release(h);
+    expect(h.app.guest.releaseDue()).toBe(0); // held: inside the customer's withdrawal period
+    at(h, "2027-04-01T06:00:00Z");
+    expect(await h.app.guest.preorderLongStop()).toBe(0); // released before the long-stop: not refunded
+    expect(row(h, o.orderId)).toMatchObject({ preorder_cancel: null, status: "payment_confirmed" });
+    h.clock.t = row(h, o.orderId).deliver_after;
+    expect(h.app.guest.releaseDue()).toBe(1);
+    expect(row(h, o.orderId).status).toBe("fulfilled");
+  });
+
+  it("cancellation needs proof of ownership: another browser gets nothing; email recovery (no account) and the claimed HCG Connect account can cancel; never twice", async () => {
+    h = await start();
+    const buyer = h.anonymous();
+    const o = await preorder(h, buyer, "owner@example.test");
+    // An order ID alone authorises nothing.
+    const stranger = h.anonymous();
+    expect((await stranger.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true })).status).toBe(404);
+    const mallory = await h.signIn({ sub: "user-mallory", email: "mallory@example.test" });
+    expect((await mallory.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true })).status).toBe(404);
+    // A guest on a new device proves ownership with the emailed code; no HCG Connect account is needed.
+    const phone = h.anonymous();
+    await recover(h, phone, "owner@example.test");
+    expect((await phone.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, {})).status).toBe(400); // explicit confirmation
+    const first = await phone.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true });
+    expect(first.status).toBe(202);
+    expect((await phone.post(`/api/v1/orders/${o.orderId}/cancel-preorder`, { confirm: true })).status).toBe(202);
+    // Exactly one refund at HCG Payments (keyed preorder-cancel:<store order id>).
+    const refunds = JSON.parse((h.db.prepare("SELECT refunds FROM simulated_payment_requests").get() as Json).refunds) as Json[];
+    expect(refunds.map((x) => x.key)).toEqual([`preorder-cancel:${o.orderId}`]);
+    expect(row(h, o.orderId)).toMatchObject({ status: "refunded", preorder_cancel: "completed", preorder_cancel_reason: "customer" });
+    const mails = capturedMail(h.cfg, h.db, "owner@example.test").map((m) => m.template);
+    expect(mails).toContain("preorder-cancelled");
+    expect(mails).toContain("refund-confirmed");
+    const view = await body(await phone.get(`/api/v1/orders/${o.orderId}`));
+    expect(view).toMatchObject({ status: "refunded", refund: { status: "full", amount: 69900 }, preorder: { cancellation: "completed", cancellable: false } });
+
+    // An HCG Connect account holder who claimed a pre-order cancels it from their signed-in session.
+    const o2 = await preorder(h, h.anonymous(), "dana@example.test");
+    const dana = await h.signIn({ sub: "user-dana", email: "dana@example.test" });
+    await recover(h, dana, "dana@example.test");
+    expect(await body(await dana.post("/api/v1/claims", { consent: true, consentVersion: "claim-consent-2026-12-13" }))).toMatchObject({ status: "claimed" });
+    const danaElsewhere = await h.signIn({ sub: "user-dana", email: "dana@example.test" }); // no purchase or recovery cookie
+    expect((await danaElsewhere.post(`/api/v1/orders/${o2.orderId}/cancel-preorder`, { confirm: true })).status).toBe(202);
+    expect(row(h, o2.orderId).preorder_cancel).not.toBeNull();
+  });
+
+  it("a withdrawal notice on an undelivered pre-order cancels it with a full refund (nothing left pending)", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const o = await preorder(h, c);
+    const r = await c.post(`/api/v1/orders/${o.orderId}/withdrawal`, { confirm: true });
+    expect(r.status).toBe(202);
+    expect(await body(r)).toMatchObject({ cancellation: "completed" });
+    expect(row(h, o.orderId)).toMatchObject({ status: "refunded", withdrawal_requested_at: null });
+  });
+
+  it("an unpaid checkout is never reused with a different consent choice", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const first = await order(c);
+    expect(first.status).toBe(201);
+    const again = await order(c, { delivery: { ...AT_RELEASE, consent: true, withdrawalAcknowledgement: true } });
+    expect(again.status).toBe(409);
+    expect((await body(again)).error.code).toBe("open_checkout_other_choice");
+    const same = await order(c);
+    expect(await body(same)).toMatchObject({ reused: true });
   });
 });

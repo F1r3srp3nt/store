@@ -105,7 +105,7 @@ export const OfferSchema = z.strictObject({
       approved: z.boolean(),
       /** Expected delivery, shown before payment (ISO 8601 with offset). Required once approved. */
       expectedDelivery: z.string().datetime({ offset: true }).nullable(),
-      /** Last moment for delivery; not delivered by then → automatic full refund. Required once approved. */
+      /** Long-stop: not released by then → automatic full refund (a delivery held for the withdrawal period may come later). Required once approved. */
       longStop: z.string().datetime({ offset: true }).nullable(),
       /** Platforms the delivery commitment covers, as declared by HCG (shown before payment). */
       platforms: z.array(z.string().min(1).max(200)).max(8).default([]),
