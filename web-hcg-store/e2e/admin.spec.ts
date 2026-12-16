@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { unverifiedDeclaration } from "../src/domain/privacy-declaration";
 
 const STORE = "http://127.0.0.1:4177";
 const IDP = "http://127.0.0.1:4178";
@@ -60,6 +61,45 @@ const MAC = macZip("Quasar-1.0.0-macOS-universal.zip");
 
 async function grant(sub: string, what: string) {
   expect((await fetch(`${STORE}/__e2e/grant/${sub}/${encodeURIComponent(what)}`, { method: "POST" })).status).toBe(204);
+}
+/**
+ * The privacy gate (enforce, the default) refuses public approval of a release without an approved privacy declaration
+ * covering it. This prepares one for the TEST product through the real API, the way HCG Store Manager does: cc-owner
+ * (publishing permission) prepares and submits it from the TEST desktop client; a different person holding
+ * store.privacy.review approves it in the browser (approval is a person's decision: a desktop client is refused), bound
+ * to the exact content. Idempotent: does nothing if an approved declaration already exists.
+ */
+async function approvePrivacyDeclaration(browser: Browser, product = "fixture-quasar-shell") {
+  const tokenOf = async (sub: string) => ((await (await fetch(`${STORE}/__e2e/desktop-token/${sub}`, { method: "POST" })).json()) as { token: string }).token;
+  const api = (token: string) => async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(STORE + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  await grant("cc-owner", "store.publish");
+  await grant("cc-privacy", "store.privacy.review");
+  const owner = api(await tokenOf("cc-owner"));
+  const list = await owner("GET", `/api/v1/privacy/products/${product}/declarations`);
+  expect(list.status).toBe(200);
+  if ((list.body.declarations as { status: string }[]).some((d) => d.status === "approved")) return;
+  const range = { from: "1.0.0", to: "9.99.0" };
+  const c = unverifiedDeclaration(product, product, [{ platform: "windows", versions: range }, { platform: "macos", versions: range }], ["stable"]);
+  c.declarationVersion = "1.0";
+  c.verification = { lastVerified: "2026-12-16", method: "TEST fixture review of source and binary.", origin: "human" };
+  const ev = [{ kind: "source" as const, ref: "TEST fixture: no network code", origin: "human" as const }];
+  c.topics.analyticsTelemetry = { classification: "no", summary: "TEST fixture: no analytics or telemetry.", items: [], evidence: ev };
+  c.topics.networkConnections = { classification: "no", summary: "TEST fixture: makes no network connections.", items: [], evidence: ev };
+  const created = await owner("POST", `/api/v1/privacy/products/${product}/declarations`, { content: c, preparedBy: { origin: "human", note: "TEST fixture declaration." } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const submitted = await owner("POST", `/api/v1/privacy/declarations/${created.body.id}/submit`, {}, { "if-match": `"${created.body.revision}"` });
+  expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+  const reviewer = await signIn(browser, "cc-privacy", "/control-center");
+  const approved = await reviewer.evaluate(async ([id, contentSha256, revision]) => {
+    const { csrfToken } = (await (await fetch("/api/v1/publishing/me")).json()) as { csrfToken: string };
+    const r = await fetch(`/api/v1/privacy/declarations/${id}/approve`, { method: "POST", headers: { "content-type": "application/json", "if-match": `"${revision}"`, "x-hcg-csrf": csrfToken }, body: JSON.stringify({ contentSha256, attestation: "TEST: reviewed every answer and its evidence." }) });
+    return { status: r.status, body: await r.text() };
+  }, [created.body.id as string, created.body.contentSha256 as string, String(submitted.body.revision)] as const);
+  expect(approved.status, approved.body).toBe(200);
+  await reviewer.context().close();
 }
 async function signIn(browser: Browser, sub: string, returnTo = "/control-center"): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
@@ -180,6 +220,14 @@ test("a second person approves and publishes in the browser; a Windows update su
   card = reviewer.getByTestId("release-1.0.0-100");
   await expect(card.getByTestId("requirement-notarization")).toContainText("Verified: notarized");
   await expect(card.getByTestId("requirement-signing")).toContainText("Meets the mandatory requirements");
+  // The privacy gate: without an approved declaration the inspector says why public approval waits (never silently).
+  await expect(card.getByTestId("readiness")).toContainText("Privacy declaration");
+  await expect(card.getByTestId("readiness")).toContainText("No approved privacy declaration exists for this product");
+  await shotOf(reviewer, "09b-privacy-declaration-required", card.getByTestId("readiness"));
+  await approvePrivacyDeclaration(browser);
+  await reviewer.reload();
+  card = reviewer.getByTestId("release-1.0.0-100");
+  await expect(card.getByTestId("readiness")).not.toContainText("No approved privacy declaration exists");
   await card.getByTestId("step-approve").click();
   await card.getByLabel("Approve for").selectOption("public");
   await card.getByLabel(/Type the version/).fill("1.0.0");
@@ -380,6 +428,7 @@ test("the Founder submits their own release; the inspector explains why approval
   await expect(founderLine.getByTestId("founder-status-value")).toHaveText("Yes");
   await expect(founderLine.getByTestId("founder-status-detail")).toContainText("You can record a founder exception");
   await shotOf(page, "10b-founder-status-confirmed", founderLine);
+  await approvePrivacyDeclaration(browser);
   await createDraft(page, "7.0.0", "700", rxExe("Quasar-7.0.0-x64.exe"));
   const card = page.getByTestId("release-7.0.0-700");
   const inspector = card.getByTestId("readiness");

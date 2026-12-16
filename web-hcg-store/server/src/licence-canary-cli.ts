@@ -6,6 +6,7 @@
  *   node server-dist/licence-canary.mjs issue --product canary.<name> [--edition <id>] [--ttl-hours 1]
  *        --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
  *   node server-dist/licence-canary.mjs revoke --id lic_canary… --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs record --id lic_canary…   (sanitized record: no token, no key)
  *   node server-dist/licence-canary.mjs list
  *   node server-dist/licence-canary.mjs record-keys --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
  *   node server-dist/licence-canary.mjs verify-audit
@@ -14,7 +15,7 @@
  */
 import { parseStoreConfig } from "./config";
 import { openDatabase } from "./db";
-import { CeremonyError, describeCanary, issueCanary, listCanaries, recordKeyInstallation, revokeCanary, verifyCeremonyAudit } from "./licence-ceremony";
+import { canaryRecord, CeremonyError, describeCanary, issueCanary, listCanaries, recordKeyInstallation, revokeCanary, tokenSha256, verifyCeremonyAudit } from "./licence-ceremony";
 import { licenseSigner } from "./licensing";
 import { loadRegistry } from "./registry";
 
@@ -40,10 +41,12 @@ try {
     const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: cfg.mode === "test" });
     const hours = Number(arg("--ttl-hours") ?? "1");
     const c = issueCanary(db, signer, registry, { enabled: cfg.guestCommerce.licenceCanary, mode: cfg.mode === "test" ? "test" : "live" }, { product: arg("--product") ?? "", edition: arg("--edition") ?? null, ttlSeconds: Math.round(hours * 3600), ...who }, now);
-    process.stdout.write(JSON.stringify({ issued: { id: c.id, expiresAt: iso(c.expiresAt), signerFingerprint: c.fingerprint, carries: describeCanary(c.token) }, token: c.token, note: "Non-commercial canary. Revoke it after the application has refused it." }) + "\n");
+    process.stdout.write(JSON.stringify({ issued: { id: c.id, expiresAt: iso(c.expiresAt), signerFingerprint: c.fingerprint, carries: describeCanary(c.token), tokenSha256: tokenSha256(c.token) }, token: c.token, note: "Non-commercial canary. The token is printed only here: hand it to the application under test, never into evidence (use `record`). Revoke it after the test." }) + "\n");
   } else if (cmd === "revoke") {
     const r = revokeCanary(db, arg("--id") ?? "", who, now);
     process.stdout.write(JSON.stringify({ revoked: { id: r.id, revokedAt: iso(r.revoked_at) }, note: "Listed in /api/public/v1/licences/revocations from now on." }) + "\n");
+  } else if (cmd === "record") {
+    process.stdout.write(JSON.stringify({ record: canaryRecord(db, arg("--id") ?? "") }) + "\n");
   } else if (cmd === "list") {
     process.stdout.write(JSON.stringify({ canaries: listCanaries(db).map((c) => ({ ...c, issued_at: iso(c.issued_at), expires_at: iso(c.expires_at), revoked_at: iso(c.revoked_at) })) }) + "\n");
   } else if (cmd === "record-keys") {

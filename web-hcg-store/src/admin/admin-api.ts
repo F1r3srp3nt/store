@@ -118,7 +118,7 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
 
 const enc = encodeURIComponent;
 /** One step of the Release Readiness Inspector: allowed now, or exactly why not and what resolves it. */
-export type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration";
+export type BlockerCategory = "authorization" | "state" | "integrity" | "signing" | "notarization" | "separation" | "configuration" | "privacy";
 export interface Blocker { category: BlockerCategory; message: string }
 export interface Gate { allowed: boolean; reasons: string[]; blockers?: Blocker[]; resolution: { action: string; label: string } | null }
 /** Evidence for one file, kept in levels: MEASURED by HCG Store, REPORTED by the uploader (never proof), VERIFIED by HCG Store's macOS check. */

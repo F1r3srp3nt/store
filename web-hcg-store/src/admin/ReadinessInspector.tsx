@@ -57,12 +57,15 @@ export function notarizationText(e: FileEvidence): { text: string; tone: "ok" | 
 const toneClass = (t: "ok" | "no" | "unknown") => (t === "ok" ? "cc-ok" : t === "no" ? "cc-no" : "cc-unknown");
 const CATEGORY_TEXT: Record<BlockerCategory, string> = {
   authorization: "Account authorization", state: "Release state", integrity: "Artifact integrity", signing: "Code signature",
-  notarization: "Notarization", separation: "Separation of duties", configuration: "Configuration",
+  notarization: "Notarization", separation: "Separation of duties", configuration: "Configuration", privacy: "Privacy declaration",
 };
-const ORDER: BlockerCategory[] = ["authorization", "state", "integrity", "signing", "notarization", "separation", "configuration"];
+const ORDER: BlockerCategory[] = ["authorization", "state", "integrity", "signing", "notarization", "separation", "privacy", "configuration"];
 function groupBlockers(g: Gate): [BlockerCategory, string[]][] {
   const bs: Blocker[] = g.blockers ?? g.reasons.map((message) => ({ category: "state" as const, message }));
-  return ORDER.map((c) => [c, bs.filter((b) => b.category === c).map((b) => b.message)] as [BlockerCategory, string[]]).filter(([, m]) => m.length > 0);
+  // A category this page does not know yet is never dropped: it is shown under Configuration, so a disabled step always says why.
+  const known = (c: string): c is BlockerCategory => (ORDER as string[]).includes(c);
+  const of = (c: BlockerCategory) => bs.filter((b) => b.category === c || (c === "configuration" && !known(b.category))).map((b) => b.message);
+  return ORDER.map((c) => [c, of(c)] as [BlockerCategory, string[]]).filter(([, m]) => m.length > 0);
 }
 
 export function ReadinessInspector({ release, onChanged }: { release: AdminRelease; onChanged: (message: string) => void }) {

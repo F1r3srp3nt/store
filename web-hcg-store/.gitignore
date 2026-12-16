@@ -16,3 +16,12 @@ dist-pages/
 # Local HCG Connect development: session key, database, evidence reports
 .hcg-dev/
 .hcg-staging/
+
+# Licence key ceremony (docs/LICENCE-KEY-CEREMONY.md): keys live on the founder's removable storage, never in a
+# checkout. scripts/check-repo-secrets.mjs (npm run check) is the backstop for anything force-added.
+*.pem
+*.key
+*.p8
+*.p12
+secret.env
+licence-keys/

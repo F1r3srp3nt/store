@@ -16,13 +16,31 @@ approved declaration.
 | `GET /api/public/v1/licences/revocations` (signed list, checked on the Mac) | Nothing identifying; the server reads no identifier | Code, and hcg-license-v1 §Revocation |
 | `GET /api/public/v1/licences/keys` (optional; keys are embedded) | Nothing identifying. Not among LifeOS 1.0's reported flows (only L1 and L2): LifeOS pins the document in the app and compares it with the endpoint when it is built | Code; LifeOS report (a735e6d) |
 
+**Exact request identity** (captured on the wire by LifeOS, commit 534a3f9; to be reconfirmed on the signed binary).
+Each request is a `GET` with no query string, no body, no cookie and no authorisation, and exactly these headers:
+
+```
+Host: store.hakmicapitalgroup.com
+Accept: application/json
+Accept-Language: en
+Accept-Encoding: gzip, deflate
+Connection: keep-alive
+User-Agent: LifeOS
+```
+
+- `Accept-Language: en` is the same for every user. It reveals no locale or region.
+- **Timing reveals licence presence.** The revocation fetch (L2) runs about once a day, and only while a licence is
+  stored. Its regular appearance from an IP address therefore suggests that a LifeOS licence is present there. Nothing
+  in the request says which licence. The declaration states this (draft `hcg-lifeos-macos-1.0.0.json`, item L2).
+
 What every request still reveals, as any HTTPS request does:
 - **IP address.** Fly.io's proxy accepts the connection and passes the client address to the Store as `Fly-Client-IP`
   and `X-Forwarded-For` ([docs.fly.io/networking/services](https://docs.fly.io/networking/services)).
 - **User-Agent.** LifeOS 1.0 sends exactly `User-Agent: LifeOS`, with no app version, OS or Darwin version, from an
   ephemeral URLSession with no cookies, cache or credentials (reported by LifeOS for its 1.0 RC, commit 5fdc0b3; to be
   reconfirmed on the signed binary). No app version is transmitted.
-- Request metadata: time, path, TLS parameters.
+- Request metadata: time, path, TLS parameters, including the server name (SNI) `store.hakmicapitalgroup.com`,
+  which is visible to the network path as well as to Fly.io.
 
 Licence verification itself is offline: no activation, licence, order, account or device identifier is ever sent.
 

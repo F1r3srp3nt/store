@@ -194,7 +194,8 @@ export function issueCanary(
     // No `ent`, no `pat`: it grants nothing and records no purchase. `pref` "CANARY" tells support what it is.
     const token = signLicense(signer, { lic: id, prod: req.product, ed: req.edition ?? null, typ: "perpetual", pref: "CANARY", iat, nbf: iat, exp, upd: { policy: "same-major", major: 0 }, mode: settings.mode });
     db.prepare("INSERT INTO licence_canaries (id, kid, product_id, edition_id, token, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, signer.kid, req.product, req.edition ?? null, token, now, exp * 1000);
-    recordCeremony(db, now, "canary.issued", req, { kid: signer.kid, product: req.product, edition: req.edition ?? null, mode: settings.mode, expiresAt: new Date(exp * 1000).toISOString() }, id);
+    // The audit keeps the token's SHA-256 only: identifiable and comparable with the application's record, never usable.
+    recordCeremony(db, now, "canary.issued", req, { kid: signer.kid, product: req.product, edition: req.edition ?? null, mode: settings.mode, expiresAt: new Date(exp * 1000).toISOString(), tokenSha256: tokenSha256(token) }, id);
     return { id, token, expiresAt: exp * 1000, fingerprint: fingerprintOf(signer.publicKey) };
   });
 }
@@ -211,8 +212,33 @@ export function revokeCanary(db: Db, id: string, who: Who, now: number): CanaryR
   });
 }
 
+export const tokenSha256 = (token: string) => createHash("sha256").update(token).digest("hex");
+
 export function listCanaries(db: Db) {
-  return db.prepare("SELECT id, kid, product_id, edition_id, issued_at, expires_at, revoked_at, revoked_reason FROM licence_canaries ORDER BY issued_at").all() as unknown as Omit<CanaryRow, "token">[];
+  return (db.prepare("SELECT id, kid, product_id, edition_id, issued_at, expires_at, revoked_at, revoked_reason, token FROM licence_canaries ORDER BY issued_at").all() as unknown as CanaryRow[])
+    .map(({ token, ...row }) => ({ ...row, token_sha256: tokenSha256(token) }));
+}
+
+/**
+ * The complete sanitized record of one canary: what it carries (no signature), its state, the token's SHA-256, every
+ * ceremony-audit entry about it, and whether the audit chain verifies. Safe to paste into evidence: no token, no key.
+ */
+export function canaryRecord(db: Db, id: string) {
+  const row = db.prepare("SELECT * FROM licence_canaries WHERE id = ?").get(id) as unknown as CanaryRow | undefined;
+  if (!row) throw new CeremonyError(`No canary ${id}.`);
+  const audit = (db.prepare("SELECT seq, at, action, authorised_by, performed_by, reason, detail, hash FROM licence_ceremony_audit WHERE target = ? ORDER BY seq").all(id) as { seq: number; at: number; action: string; authorised_by: string; performed_by: string; reason: string; detail: string; hash: string }[])
+    .map((a) => ({ seq: a.seq, at: new Date(a.at).toISOString(), action: a.action, authorisedBy: a.authorised_by, performedBy: a.performed_by, reason: a.reason, detail: JSON.parse(a.detail) as unknown, hash: a.hash }));
+  return {
+    format: "hcg.store.licence-canary-record/1",
+    id: row.id, kid: row.kid, product: row.product_id, edition: row.edition_id,
+    carries: describeCanary(row.token),
+    tokenSha256: tokenSha256(row.token),
+    issuedAt: new Date(row.issued_at).toISOString(), expiresAt: new Date(row.expires_at).toISOString(),
+    state: row.revoked_at !== null ? "revoked" : row.expires_at <= Date.now() ? "expired" : "active",
+    revokedAt: row.revoked_at !== null ? new Date(row.revoked_at).toISOString() : null, revokedReason: row.revoked_reason,
+    grants: { purchase: false, payment: false, entitlements: [] as string[], founder: false, foundingPlayer: false },
+    audit, auditChain: verifyCeremonyAudit(db),
+  };
 }
 
 /** Revoked canary ids, for the signed revocation list. */

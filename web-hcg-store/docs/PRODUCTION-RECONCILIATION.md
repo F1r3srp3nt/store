@@ -92,6 +92,24 @@ Machine.
   "unavailable", never as "nothing revoked". `central_grants` rows rewritten by the old build fall back to
   `entitlements = []` until the new build refreshes them from HCG.
 
+**Preservation qualification: the browser suites, deployed build versus branch** (16 Dec 2026, local):
+- `1768176`: the Control Center browser suite (`e2e/admin.spec.ts`, 10 tests) passes.
+- The branch before this fix: 2 tests failed. Second-person approval and the Founder's own release were refused,
+  because the privacy gate (enforce) blocked public approval of the TEST product, which had no approved declaration.
+  The release readiness panel showed **no reason**: it did not display blockers of the category `privacy`.
+- **Fixed on the branch:**
+  - The readiness panel shows a "Privacy declaration" group.
+  - It never drops a blocker of an unknown category; such blockers appear under "Configuration".
+  - The browser suite now asserts that the reason is shown, then approves a TEST declaration through the real API.
+    The publisher prepares and submits it; a different person with `store.privacy.review` approves it in the browser.
+    After that, approval and publication proceed.
+  - Result: all 10 Control Center tests and the full browser suite pass (118 passed, 2 skipped by design).
+- **Production meaning:** this is U3 item 1, now visible. After U4, the next public HCG Mail approval in Ship to Store
+  shows "No approved privacy declaration exists for this product" until HCG Mail's declaration is approved.
+  - `fly.toml` sets no `HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID`, so only HCG's confirmed Founder can approve it.
+  - Already-published releases and downloads are unaffected. They are flagged for remediation in Privacy &
+    Compliance, never removed.
+
 **Flags that stay off at U4** (unchanged `fly.toml` unless noted):
 
 | Setting | Value at upgrade | Effect |
@@ -137,6 +155,20 @@ Machine.
 **Preserved functionality to check:** HCG Mail public beta (Windows) download, with and without an account; sign-in;
 Ship to Store uploads from Executable Maker; Control Center; release exceptions; Store profiles; the operator modes of
 the deploy workflow; daily backups (`/data/backups`, 14 sets).
+
+**D15 preservation matrix** (what `1768176` does today → where the branch proves it still works → the U5 live check):
+
+| Function today | Branch qualification (local) | Live check at U5 |
+| --- | --- | --- |
+| HCG Mail public beta (Windows), anonymous and signed-in download | `server/test/hcg-mail-public-beta.test.ts`, `e2e/store.spec.ts` | Smoke 3 and 4 |
+| Sign-in with HCG Connect, account page | `e2e/account.spec.ts`, `server/test/acceptance.test.ts` | Smoke 5 |
+| Ship to Store: uploads, second-person approval, publication, supersede, rollback | `e2e/admin.spec.ts` (10 tests, including the privacy-gate fix above) | Smoke 5 (readiness panel); the next real HCG Mail release |
+| Founder exception, founder indicator | `e2e/admin.spec.ts`, `server/test/founder-status.test.ts` | Overview shows "HCG confirms you as Founder: Yes" |
+| Release exceptions, Store profiles, operator modes | `server/test/admin-*.test.ts`, `server/test/release-*.test.ts` | `mode=status` |
+| Payments disabled | `fly.toml` `HCG_STORE_PAYMENT_PROVIDER=none`; production config refuses guest commerce | Smoke 2 (`payments: disabled`) |
+| Old image on the new schema (rollback) | §3.1 rehearsal: 419 tests, start, health | U6 only if needed |
+
+Whole suites at the qualified state: `npm run check` and `npm run test:e2e` (118 passed, 2 skipped by design).
 
 ## 4. Commercial migrations still required (each separately approved)
 

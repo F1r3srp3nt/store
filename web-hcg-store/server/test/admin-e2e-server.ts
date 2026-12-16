@@ -5,7 +5,8 @@
  * for HCG's central permissions. Never used for a real deployment.
  *
  * Control (127.0.0.1 only, standing in for HCG's decisions):
- *   POST /__e2e/grant/:sub/:permission     store.publish | store.release.approve | store.release.publish | licence:<central>:<edition>
+ *   POST /__e2e/grant/:sub/:permission     store.publish | store.release.approve | store.release.publish | store.privacy.review |
+ *                                          licence:<central>:<edition>
  *   POST /__e2e/desktop-token/:sub         an access token HCG Connect issued to the TEST desktop client for :sub
  *   POST /__e2e/founder/:sub              HCG's Founder policy (founder_owner_all_products) for :sub
  *   POST /__e2e/slow/:ms                   slow every upload chunk down (to interrupt an upload half-way)
@@ -64,6 +65,9 @@ const cfg = parseStoreConfig({
   HCG_STORE_RELEASE_APPROVER_CENTRAL_ID: "store.release.approve",
   HCG_STORE_ADMIN_CENTRAL_ID: "store.admin",
   HCG_STORE_OFFERS_CENTRAL_ID: "store.offers",
+  // The privacy gate stays at its default (enforce): a public release needs an approved privacy declaration, which a
+  // person holding store.privacy.review approves (e2e/admin.spec.ts approves one through the real API).
+  HCG_STORE_PRIVACY_REVIEWER_CENTRAL_ID: "store.privacy.review",
   ...(process.env.E2E_PUBLISHING === "uploads" ? {} : { HCG_STORE_RELEASE_PUBLICATION_CENTRAL_ID: "store.release.publish" }),
   HCG_STORE_UPLOAD_CHUNK_MB: "1",
 });

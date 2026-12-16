@@ -39,6 +39,7 @@ try {
     const backupOut = arg("--backup-out");
     const passphrase = process.env.HCG_LICENCE_BACKUP_PASSPHRASE;
     if (backupOut && !passphrase) throw new CeremonyError("--backup-out needs HCG_LICENCE_BACKUP_PASSPHRASE.");
+    if (backupOut && passphrase!.length < 16) throw new CeremonyError("HCG_LICENCE_BACKUP_PASSPHRASE must be at least 16 characters.");
     const key = generateLicenceKey(kid, { productionAuthorised: production });
     // "wx": fail if the file exists, so a key is never silently replaced.
     writeFileSync(privateOut, key.privatePem, { mode: 0o400, flag: "wx" });
