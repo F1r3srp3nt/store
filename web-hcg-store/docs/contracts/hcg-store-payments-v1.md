@@ -325,10 +325,11 @@ unavailable, the Store holds delivery and records why (`orders.delivery_hold_rea
 | `withdrawal_dates_pending` | `contract_at` / `ends_at` / `deliver_after` still null |
 | `withdrawal_record_invalid` | Malformed fields, unknown rule or source, margin outside 0–10080 |
 | `withdrawal_hold_mismatch` | `delivery_held` disagrees with the customer's recorded consent |
-| `withdrawal_record_inconsistent` | `deliver_after ≠ ends_at + margin`; `ends_at` earlier than contract + 14 days − 1 h; `contract_at` more than 2 s from the payment's `succeeded_at`, or outside the order's lifetime |
+| `withdrawal_record_inconsistent` | `deliver_after ≠ ends_at + margin`; `ends_at` earlier than contract + 14 days − 1 h; for a held order, `deliver_after` earlier than contract + 14 × 24 h; `contract_at` more than 2 s from the payment's `succeeded_at`, or outside the order's lifetime |
 | `withdrawal_calculation_discrepancy` | The Store's defensive calculation of the same rule from the same `contract_at` gives another date |
 | `withdrawal_record_changed` | A later read-back differs from the recorded one. The Store never rewrites it (DB trigger); a person reviews |
 | `payments_unavailable` | No read-back could be had |
+| `payments_inconsistent` | `delivery.eligibility.may_deliver` differs from the top-level `may_deliver` |
 | `payments_not_authorized` | `may_deliver` is not true (with `blocked_by`) |
 
 **Recorded once, never recomputed** (migration 26): `orders.withdrawal_record` (the normalised wire record),

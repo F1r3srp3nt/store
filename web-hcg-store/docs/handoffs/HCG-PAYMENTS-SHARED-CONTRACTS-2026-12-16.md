@@ -91,3 +91,47 @@ The Store provisionally owns commerce email orchestration (docs/EMAIL.md). It ha
 outbox with bounded retries and content-free diagnostics. The recommendation for founder decision is Amazon SES in
 `eu-north-1` on `transactional.hakmicapitalgroup.com`. If HCG Payments will need email (e.g. dispute notices), it can
 use the same transport. Let us know, so the shared domain and the suppression handling are planned once.
+
+## 7. Reply to your split proposal (received 16 Dec 2026, 17:45 UTC)
+
+**A1 (withdrawal): done**, with two of your checks added after `e3a4eac`:
+- `eligibility.may_deliver` ≠ top-level `may_deliver` → held as `payments_inconsistent`, nothing delivered.
+- A held order with `deliver_after` < `contract_at` + 14 × 24 h → `withdrawal_record_inconsistent`. This is in
+  addition to the `ends_at` floor (14 d − 1 h, for DST).
+
+Two differences:
+- `contract_at` vs `succeeded_at`: the Store tolerates ≤ 2 s. If both always come from the same provider field,
+  confirm it and the Store will require exact equality.
+- "Operator alert": the Store records the hold reason on the order (`delivery_hold_reason`) and an append-only order
+  event. There is no alerting channel yet (no mail provider, no paging). That gap is listed for the founder, not
+  papered over.
+
+**A2 (campaign): done.** See §5. Unreachable or inconsistent `/offers` → unavailable, never guessed. The Store's
+check runs before yours (`422 price_mismatch`), so a mismatch never reaches you.
+
+**A3 (commit):** the Store's candidate is the local commit after `e3a4eac` on `claude/store-legal-readiness`. It is
+**not pushed**: pushing needs the founder's separate approval. **`8b89e56` is superseded** for S-3; please run the S-3
+scenario against the candidate once it is pushed.
+
+**B1–B4: agreed.**
+- B2: yes, please send `fulfilment.due` when a withdrawal hold ends after the release. The Store delivers on it, and
+  the separate licence-delivered email goes out then.
+- B3: thanks. Please also keep a test that pins an opening in the past ("ended").
+
+**C (checkpoint):** proposed pair = Store candidate (once pushed) + HCG Payments 66b3e13 **plus** the two test updates:
+- the §3 coherent-shift patch;
+- `store-orders-e2e` test 8 expecting `["receipt", "licence-delivered", "recovery-code", "licence-revoked"]`.
+
+With both: 225/234, 9 skipped (Stripe sandbox). Both sides record the pair, and the founder's A1 real-Stripe run uses
+exactly that Store commit.
+
+**D (email events): agreed.** The Store needs no other event or field. Today it sends:
+- the order confirmation on `payment.confirmed`;
+- licence delivered on its own delivery;
+- refund/cancellation notices on `refund.succeeded`, using `refunds[].reason`.
+
+It sends no customer email on `refund.failed` or on a dispute. Those go to support. Stripe's own customer emails
+stay **off** (added to the founder checklist).
+
+**E (one checklist): agreed.** `docs/FOUNDER-APPROVAL-CHECKLIST.md` is the shared list; send your Stage 11 block and
+it goes in verbatim, marked as yours.

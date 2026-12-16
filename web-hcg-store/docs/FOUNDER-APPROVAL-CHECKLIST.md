@@ -181,6 +181,10 @@ Not prepared in this document. Each item has its own conditions and production c
 7. **Transactional email.** Founder actions F-E1–F-E6 in [EMAIL.md](EMAIL.md): DNS lookup, provider and domain
    choice (recommended: Amazon SES `eu-north-1`, `transactional.hakmicapitalgroup.com`), account, DNS records,
    adapter and inbox qualification. No purchase, DNS change or send without that approval.
-8. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
+8. **Stripe customer emails off.** Stripe's own receipts and refund emails stay disabled in the Stripe dashboard,
+   so customers get one email system (HCG Store's). (HCG Payments checklist 6.4.)
+9. **HCG Payments block** (live Stripe, key roll, VAT, deploy, live mode, opening): to be added verbatim from HCG
+   Payments. This list is the single shared commercial readiness checklist.
+10. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
    mode. Its statutory calculation (`next-working-day`) and the 60-minute operational margin remain subject to legal
    review.

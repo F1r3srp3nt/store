@@ -157,6 +157,8 @@ export function checkWithdrawalRecord(raw: unknown, ctx: { held: boolean; succee
   // Internal consistency.
   if (deliverAfter !== endsAt + margin * 60_000) return bad("withdrawal_record_inconsistent", "deliver_after is not ends_at plus the margin.");
   if (endsAt < contractAt + MIN_PERIOD_MS) return bad("withdrawal_record_inconsistent", "ends_at is less than 14 days after contract_at.");
+  // HCG Payments' own plausibility floor for a held order (16 Dec 2026): never deliver less than 14 × 24 h after the contract.
+  if (w.delivery_held === true && deliverAfter < contractAt + WITHDRAWAL_PERIOD_DAYS * 86_400_000) return bad("withdrawal_record_inconsistent", "deliver_after is less than 14 × 24 h after contract_at.");
   if (ctx.succeededAt !== null && Math.abs(contractAt - ctx.succeededAt) > CONTRACT_AT_VS_SUCCEEDED_AT_MS) return bad("withdrawal_record_inconsistent", "contract_at is not the payment's succeeded_at.");
   if (contractAt < ctx.orderCreatedAt - CONTRACT_AT_BEFORE_ORDER_MS || contractAt > ctx.receivedAt + CONTRACT_AT_AFTER_RECEIPT_MS) return bad("withdrawal_record_inconsistent", "contract_at is outside the order's lifetime.");
   // The Store's defensive calculation, for discrepancy detection only.

@@ -656,6 +656,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const o = adoptWithdrawal(o0, view, via);
     if (isRecordHold(o.delivery_hold_reason)) return { ok: false, o };
     if (withdrawalHeld(o) && !heldTimeReached(o)) return { ok: false, o };
+    // Two authorisations that disagree authorise nothing (HCG Payments, 16 Dec 2026: eligibility.may_deliver must equal
+    // the top-level may_deliver).
+    const elig = view.delivery?.eligibility;
+    if (elig && elig.may_deliver !== view.may_deliver) {
+      return { ok: false, o: setHold(o, "payments_inconsistent", via, { mayDeliver: view.may_deliver ?? null, eligibilityMayDeliver: elig.may_deliver }) };
+    }
     if (view.may_deliver !== true) {
       const blocked = view.delivery?.eligibility?.blocked_by ?? [];
       // Awaiting the product's release is the normal state of a pre-order, not a hold.

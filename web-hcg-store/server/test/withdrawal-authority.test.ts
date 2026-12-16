@@ -61,6 +61,10 @@ describe("checkWithdrawalRecord (the Store's validation of HCG Payments' record)
     // The plausibility floor: never less than 14 days after the contract time.
     const short = { ...good(), ends_at: new Date(contractAt + 13 * 86_400_000).toISOString(), deliver_after: new Date(contractAt + 13 * 86_400_000 + 3_600_000).toISOString() };
     expect(reason(short)).toBe("withdrawal_record_inconsistent");
+    // HCG Payments' floor for a held order: deliver_after ≥ contract_at + 14 × 24 h (here ends_at is 14 d − 30 min,
+    // which the ends_at floor tolerates for a DST change, with no margin).
+    const e = contractAt + 14 * 86_400_000 - 1_800_000;
+    expect(reason({ ...good(), ends_at: new Date(e).toISOString(), margin_minutes: 0, deliver_after: new Date(e).toISOString() })).toBe("withdrawal_record_inconsistent");
     // contract_at is the provider's payment time: it must be the read-back's succeeded_at, inside the order's lifetime.
     expect(reason(good(), { ...ctx, succeededAt: contractAt + 60_000 })).toBe("withdrawal_record_inconsistent");
     expect(reason(good(), { ...ctx, succeededAt: null, orderCreatedAt: contractAt + 3_600_000, receivedAt: contractAt + 3_700_000 })).toBe("withdrawal_record_inconsistent");
@@ -184,7 +188,7 @@ describe("the delivery gate: HCG Payments' authorization AND its recorded delive
     expect(row(h!, id).delivery_hold_reason).toBe("payments_not_authorized");
     expect(events(id, "delivery_held").at(-1)).toMatchObject({ reason: "payments_not_authorized", blockedBy: ["dispute"] });
     // Both: delivered once, and the diagnostic hold is cleared.
-    stub.s.view = { ...stub.s.view!, may_deliver: true };
+    stub.s.view = { ...stub.s.view!, may_deliver: true, delivery: { ...stub.s.view!.delivery, eligibility: { may_deliver: true, blocked_by: [], deliverable_from: null } } };
     expect(await h!.app.guest.preorderRelease()).toBe(1);
     expect(row(h!, id)).toMatchObject({ status: "fulfilled", delivery_hold_reason: null });
     expect(licences(id)).toBe(1);
@@ -261,6 +265,19 @@ describe("the delivery gate: HCG Payments' authorization AND its recorded delive
     expect(await h!.app.guest.preorderRelease()).toBe(0);
     expect(row(h!, id).delivery_hold_reason).toBe("withdrawal_record_changed");
     expect(licences(id)).toBe(0);
+  });
+
+  it("two authorisations that disagree (may_deliver vs eligibility.may_deliver) authorise nothing: held as payments_inconsistent", async () => {
+    const stub = storeOrders();
+    const { id } = await paidOrder(stub);
+    at(h!, "2027-11-03T09:00:00Z");
+    stub.s.view = { ...stub.s.view!, may_deliver: true, delivery: { ...stub.s.view!.delivery, eligibility: { may_deliver: false, blocked_by: ["withdrawal_period"], deliverable_from: null } } };
+    expect(await h!.app.guest.preorderRelease()).toBe(0);
+    expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", delivery_hold_reason: "payments_inconsistent" });
+    expect(licences(id)).toBe(0);
+    stub.s.view = { ...stub.s.view!, may_deliver: true, delivery: { ...stub.s.view!.delivery, eligibility: { may_deliver: true, blocked_by: [], deliverable_from: null } } };
+    expect(await h!.app.guest.preorderRelease()).toBe(1);
+    expect(row(h!, id)).toMatchObject({ status: "fulfilled", delivery_hold_reason: null });
   });
 
   it("HCG Payments unreachable at delivery time: held as payments_unavailable, delivered on the next good read-back", async () => {
