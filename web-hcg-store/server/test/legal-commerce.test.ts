@@ -12,6 +12,7 @@ import { parseStoreConfig } from "../src/config";
 import { CONSENT_TEXTS, loadLegalLibrary, type LegalLibrary } from "../src/legal";
 import { capturedMail } from "../src/mailer";
 import { startHarness, type Client, type Harness } from "./harness";
+import { withdrawalPeriod } from "../src/withdrawal-period";
 
 type Json = Record<string, any>;
 const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
@@ -217,7 +218,10 @@ describe("no consent to immediate delivery (the alternative)", () => {
     const o = await pay(c, await placeOrder(c, DEFERRED, "en", "jon@example.test"));
     let view = await body(await c.get(`/api/v1/orders/${o.orderId}`));
     expect(view).toMatchObject({ status: "payment_confirmed", licence: null, delivery: { mode: "after-withdrawal-period" } });
-    expect(Date.parse(view.delivery.deliverAfter) - Date.parse(view.delivery.withdrawalUntil)).toBe(24 * 3600 * 1000);
+    // The period ends at 24:00 Oslo on its last day; delivery is held until that instant (A1 calendar rule).
+    expect(Date.parse(view.delivery.deliverAfter) - Date.parse(view.delivery.withdrawalUntil)).toBe(1);
+    const confirmedAt = (h.db.prepare("SELECT confirmed_at FROM orders WHERE id = ?").get(o.orderId) as { confirmed_at: number }).confirmed_at;
+    expect(Date.parse(view.delivery.deliverAfter)).toBe(withdrawalPeriod(confirmedAt).endsAt);
     const consents = (h.db.prepare("SELECT consent_id FROM order_consents WHERE order_id = ?").all(o.orderId) as Json[]).map((x) => x.consent_id).sort();
     expect(consents).toEqual(["deferred-delivery", "terms-acceptance"]);
     expect(h.db.prepare("SELECT delivery_consent_at FROM orders WHERE id = ?").get(o.orderId)).toEqual({ delivery_consent_at: 0 });
@@ -225,10 +229,10 @@ describe("no consent to immediate delivery (the alternative)", () => {
     expect(receipt).toContain("You have kept your right of withdrawal");
 
     const licences = () => (h!.db.prepare("SELECT COUNT(*) AS n FROM licences WHERE order_id = ?").get(o.orderId) as { n: number }).n;
-    h.clock.advance(14 * 24 * 3600);
+    h.clock.t = Date.parse(view.delivery.deliverAfter) - 1;
     expect(h.app.guest.releaseDue()).toBe(0);
     expect(licences()).toBe(0);
-    h.clock.advance(24 * 3600 + 1);
+    h.clock.t = Date.parse(view.delivery.deliverAfter);
     expect(h.app.guest.releaseDue()).toBe(1);
     expect(licences()).toBe(1);
     expect(h.db.prepare("SELECT status FROM orders WHERE id = ?").get(o.orderId)).toEqual({ status: "fulfilled" });

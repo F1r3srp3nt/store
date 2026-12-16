@@ -15,6 +15,7 @@ import { validateCatalogue } from "../../src/domain/catalogue";
 import { ROOT, startHarness, type Client, type Harness } from "./harness";
 import { signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
 import { readFileSync } from "node:fs";
+import { withdrawalPeriod } from "../src/withdrawal-period";
 
 type Json = Record<string, any>;
 const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
@@ -191,7 +192,7 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     expect(receipt.body).toContain("Right of withdrawal: 14 days from the contract date");
     expect(receipt.body).toContain("You kept your right of withdrawal.");
     const r0 = row(h, o.orderId);
-    expect(r0.deliver_after).toBe(r0.confirmed_at + 15 * 86_400_000);
+    expect(r0.deliver_after).toBe(withdrawalPeriod(r0.confirmed_at).endsAt);
     // A release inside the withdrawal period without the optional consent: held until the day after it ends (A1).
     release(h);
     expect(h.app.guest.releaseDue()).toBe(0);
@@ -492,6 +493,68 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     expect(await h!.app.guest.preorderRelease()).toBe(0);
     expect(licences(id)).toBe(0);
     expect(stub.s.calls.filter((c) => c.method === "POST" && c.path !== "/v1/store-orders/payment-requests")).toEqual([]);
+  });
+
+  // HCG Payments' findings on 93082b3 (S-1 … S-5): calendar withdrawal period, may_deliver gating, release time when held.
+  it("S-4: a release HCG Payments holds for the withdrawal period records the release time; never refunded at the long-stop; delivered once may_deliver", async () => {
+    const stub = storeOrders();
+    const id = await paidPreorder(stub);
+    const r0 = row(h!, id);
+    // Contract 15 Dec 2026 → last day Tuesday 29 Dec → held until 24:00 Oslo (23:00Z).
+    expect(r0.deliver_after).toBe(Date.parse("2026-12-29T23:00:00Z"));
+    release(h!);
+    at(h!, "2026-12-20T10:00:05Z");
+    stub.s.view = { ...stub.s.view!, may_deliver: false, delivery: { ...(stub.s.view!.delivery as Json), state: "released", released_at: "2026-12-20T10:00:00Z" } };
+    expect(await body(await send(h!, "fulfilment.released", id, "evt_release_held1"))).toMatchObject({ outcome: "release_noted_withdrawal_period" });
+    expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", preorder_released_at: Date.parse("2026-12-20T10:00:00Z") });
+    // HCG Payments still holds it after the Store's date (its contract time is Stripe's): the Store waits for it.
+    at(h!, "2026-12-29T23:00:00Z");
+    expect(await h!.app.guest.preorderRelease()).toBe(0);
+    // Even past the long-stop: released in time, so no refund, and no delivery until may_deliver.
+    at(h!, "2027-04-01T06:00:00Z");
+    expect(await h!.app.guest.preorderLongStop()).toBe(0);
+    expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", preorder_cancel: null });
+    expect(licences(id)).toBe(0);
+    stub.s.view = { ...stub.s.view!, may_deliver: true };
+    expect(await body(await send(h!, "fulfilment.due", id, "evt_due_0001"))).toMatchObject({ outcome: "delivered" });
+    expect(licences(id)).toBe(1);
+    expect(stub.s.calls.filter((c) => c.method === "POST" && c.path !== "/v1/store-orders/payment-requests")).toEqual([]);
+  });
+
+  it("S-3/S-5: an ordinary deferred order through HCG Payments is delivered only once its read-back says may_deliver (poll or fulfilment.due), never by the Store's date alone", async () => {
+    const stub = storeOrders();
+    // The fixture catalogue's released product (the shipped catalogue has no approved release to sell outright).
+    const ORDINARY = {
+      id: "fixture-deferred-test", productId: "fixture-quasar-shell", centralProductId: "fixture.quasar.shell", editionId: "unleashed", title: "Lifetime (TEST)",
+      kind: "one-time", interval: null, currency: "NOK", unitAmount: 49900, grants: [{ edition: "unleashed" }], status: "approved-for-sale", customerTypes: ["guest"],
+      tax: { jurisdiction: "NO", rateBasisPoints: 0, inclusive: true, label: "No VAT" }, licence: { type: "perpetual", updates: "all", major: null }, testOnly: true,
+      systemRequirements: ["macOS 14 or later (TEST)"],
+    };
+    h = await startHarness({ offers: [{ ...ORDINARY, payments: { productId: "pay-ordinary", priceId: "price_ordinary" } }], env: { ...PAYMENTS_ENV, HCG_STORE_PAYMENTS_DEFERRED_DELIVERY: "agreed" }, legal: legal(), paymentsFetch: stub.fetchImpl, authority: "hcg-ecosystem", ecosystemFetch: noOrgs });
+    at(h, "2027-10-16T22:30:00Z"); // 00:30 CEST on 17 October; the period's last day (31 Oct, a Sunday) moves to 1 Nov
+    const c = h.anonymous();
+    const d = await body(await c.get("/api/v1/guest-checkout/offers?product=fixture-quasar-shell&lang=en"));
+    const r = await c.post("/api/v1/orders", {
+      offerId: ORDINARY.id, email: "buyer@example.test", quote: { amount: ORDINARY.unitAmount, currency: "NOK" },
+      terms: { version: d.legal.setId, accepted: true }, language: "en", delivery: { mode: "after-withdrawal-period" },
+    });
+    expect(r.status).toBe(201);
+    const id = ((await body(r)) as { orderId: string }).orderId;
+    stub.s.view = { ...stub.s.view!, status: "succeeded", succeeded_at: "2027-10-16T22:30:10Z", succeeded_at_source: "charge", delivery: { mode: "after-withdrawal-period", consent_to_immediate_delivery: false, state: "held" } };
+    at(h, "2027-10-16T22:30:20Z");
+    expect((await send(h, "payment.confirmed", id, "evt_confirm_ord1")).status).toBe(200);
+    // S-1/S-2: 24:00 CET on Monday 1 November, not 15 × 24 h (which would end 1 h early across the DST change, on a Sunday).
+    expect(row(h, id)).toMatchObject({ status: "payment_confirmed", deliver_after: Date.parse("2027-11-01T23:00:00Z") });
+    at(h, "2027-11-01T23:00:00Z");
+    expect(h.app.guest.releaseDue()).toBe(0); // S-3: not by the Store's date alone
+    expect(await h.app.guest.preorderRelease()).toBe(0); // may_deliver still false
+    expect(await body(await send(h, "fulfilment.due", id, "evt_due_ord_early"))).toMatchObject({ outcome: "ignored" });
+    expect(licences(id)).toBe(0);
+    stub.s.view = { ...stub.s.view!, may_deliver: true };
+    expect(await body(await send(h, "fulfilment.due", id, "evt_due_ord1"))).toMatchObject({ outcome: "delivered" });
+    expect(row(h, id).status).toBe("fulfilled");
+    expect(licences(id)).toBe(1);
+    expect(await h.app.guest.preorderRelease()).toBe(0); // once
   });
 });
 

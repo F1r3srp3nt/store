@@ -226,14 +226,16 @@ well as `false`.
 - `true`: the customer asked, optionally and with both unticked boxes, for delivery at release even inside their
   14-day withdrawal period, which counts from the contract date. They acknowledged losing the right once delivery
   begins.
-- `false`: the Store holds delivery until the day after the period ends.
+- `false`: the Store holds delivery until the period ends: 24:00 Oslo time on its last day, which is the contract
+  date plus 14 days, moved to the next working day if it is a weekend day or Norwegian public holiday (provisional,
+  for counsel). With HCG Payments it also waits for `may_deliver`; the event `fulfilment.due` says it may now deliver.
 - HCG Payments echoes the value in `delivery.consent_to_immediate_delivery`. Its release and long-stop rule is
   unchanged.
 
 Why: a consumer who does **not** expressly consent to immediate delivery keeps the 14-day right of withdrawal
 (angrerettloven; `legal/research/REQUIREMENTS-REGISTER.md` §3(d)). The founder's mission asks for an alternative for
-these customers. The Store's alternative is to take payment now and deliver the licence on the day after the
-withdrawal period ends. A withdrawal inside the period is refunded in full through HCG ERP / HCG Payments as usual.
+these customers. The Store's alternative is to take payment now and deliver the licence when the withdrawal period
+ends. A withdrawal inside the period is refunded in full through HCG ERP / HCG Payments as usual.
 
 The change is additive within `/1`, but it widens one value:
 

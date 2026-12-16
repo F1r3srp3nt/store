@@ -75,7 +75,7 @@ The checkout tells you which kind you are buying:
 
 6.4 For an early-access build, delivery begins when the licence and the pre-release build are made available to you. The ordinary rules in 6.3 then apply.
 
-6.5 **Delivery inside your withdrawal period is your choice.** At checkout you may, optionally, ask us to deliver the licence at release even if the release comes before your 14-day withdrawal period (counted from the day the contract is concluded, not from the release) has ended, and acknowledge that you then lose the right of withdrawal once delivery begins. Both boxes are unticked; paying for a pre-order is never that request. If you do not make it and the release comes inside your withdrawal period, we deliver the licence on the day after the period ends. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
+6.5 **Delivery inside your withdrawal period is your choice.** At checkout you may, optionally, ask us to deliver the licence at release even if the release comes before your 14-day withdrawal period (counted from the day the contract is concluded, not from the release) has ended, and acknowledge that you then lose the right of withdrawal once delivery begins. Both boxes are unticked; paying for a pre-order is never that request. If you do not make it and the release comes inside your withdrawal period, we deliver the licence when the period ends. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
 
 ## 7. Refund if the product is not delivered
 

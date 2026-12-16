@@ -20,12 +20,17 @@ A paid pre-order is **payment now, licence at release**:
 - The order is made with `delivery_mode: "at-release"`. The 14-day right of withdrawal runs from the **contract
   date**, when HCG Payments has confirmed the payment and the Store confirms the order (digital-purchase-terms 7.1). It
   never runs from a release timestamp.
+- **The withdrawal period** (`server/src/withdrawal-period.ts`) is counted on the Europe/Oslo calendar. The contract
+  day is not counted, and the last day is the contract date plus 14 days. A last day that falls on a Saturday, a Sunday
+  or a Norwegian public holiday moves to the next working day. The period ends at 24:00 Oslo time on the last day,
+  across DST changes. HCG Payments applies the same rule. Both treat it as provisional until counsel confirms it.
 - **A1 for pre-orders.** Delivery inside the withdrawal period happens only on the customer's optional request.
   - **The request:** two unticked boxes, given both or neither: consent `preorder-early-delivery` plus
     `withdrawal-acknowledgement`. Paying for a pre-order is never that request.
   - **Recorded:** as versioned consents with text hashes, and in the receipt (`terms.delivery_consent: true`).
-  - **Without it:** `deliver_after` is set to the contract date plus 15 days (the day after the period ends). A
-    release that comes earlier is held until then (`terms.delivery_consent: false`).
+  - **Without it:** `deliver_after` is set to the end of the withdrawal period (24:00 Oslo on its last day). A release
+    that comes earlier is held until then (`terms.delivery_consent: false`). With HCG Payments the Store also waits
+    for the read-back's `may_deliver`, so the later of the two dates applies.
   - **The right of withdrawal** lapses only when a customer who made the request has had the licence delivered.
 - The licence key (including the Founding Player recognition keys) is signed and delivered only when the product has an
   approved current release **and** HCG Payments says the order may be delivered.
@@ -95,8 +100,8 @@ A paid pre-order is **payment now, licence at release**:
 8. **Software availability.** The order page states plainly that the software is not available yet, and when it is
    expected.
 9. **Delivery.** At release the licence is delivered and a "licence delivered" email is sent. If the customer kept
-   their withdrawal period and the release came inside it, delivery happens on the day after the period ends, and the
-   order page says so.
+   their withdrawal period and the release came inside it, delivery happens when the period ends (from 00:00 Oslo on
+   the day after its last day), and the order page says so.
 10. **Optional HCG Connect claim.** The buyer can claim the purchase to their HCG Connect account at any time.
 
 ## Guards (all server-side; qualified by unit tests and e2e)
@@ -127,7 +132,8 @@ A paid pre-order is **payment now, licence at release**:
 | Pre-order flag | `terms {delivery_consent: false, delivery_mode: "at-release"}`. With A1, also `delivery_consent: true` (customer asked for delivery at release inside the withdrawal period): **requested from HCG Payments, not yet accepted**, so the Store offers it only when `HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed`. No extra block. Payments' own catalogue holds `product.preorder {released_at, long_stop_at}` | Sends only the terms. A mismatch gives 422 `delivery_model_mismatch`. Once long-stop ≤ `expires_at`, 422 `preorder_closed` |
 | Read-back | `may_deliver`, `delivery {mode, consent_to_immediate_delivery, state, long_stop_at, released_at}` | Parsed (`PaymentRequestViewSchema`) |
 | Paid ≠ deliverable | `payment.confirmed` on a pre-order means paid only | Records the payment; does not deliver |
-| Release | Signed event `fulfilment.released` | Records the event, then delivers after commit, only if the read-back has `may_deliver === true`, `released_at` ≤ the long-stop and the Store has an approved release. The 15-minute `preorderRelease()` poll covers a missed event |
+| Release | Signed event `fulfilment.released` | Records the event and Payments' `released_at` (also while `may_deliver` is false, so a release held for the withdrawal period is never refunded at the long-stop). Delivers after commit only if the read-back has `may_deliver === true`, `released_at` ≤ the long-stop and the Store has an approved release. The 15-minute `preorderRelease()` poll covers a missed event |
+| Held delivery due | Signed event `fulfilment.due` (A1) | For a deferred order: delivers when the read-back has `may_deliver === true` and the Store's `deliver_after` has passed. For a pre-order: handled like `fulfilment.released`. The poll covers a missed event. With HCG Payments the Store never delivers a held order on its own date alone |
 | Long-stop | Payments refunds by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<pr>`) | Never initiates it. Records it from `refund.succeeded` |
 | Customer cancellation | `POST /v1/store-orders/payment-requests/:id/cancellation`, `Idempotency-Key: preorder-cancel:<store_order_id>`, empty body. 202 then 200. 409 `preorder_released` / `already_refunded` / `dispute_open` / `not_paid` / `payment_being_verified` / `refund_in_progress`. 422 `not_a_preorder`. 403 `preorder_cancellation_not_enabled` (default) | `gateway.cancelPreorder`. On refusal the request stays "requested" and goes to support (`node server-dist/founding-late-refunds.mjs` lists it) |
 
@@ -137,6 +143,16 @@ The simulated gateway implements the same rules (`SimulatedPayments.cancelPreord
 - **Done:** HCG Payments ran its pre-order fixture against this branch at 66fc376. The suites passed 5/5 for
   pre-orders and 21/21 with the guest-purchase suites. Both defects it found (an HTTP 500 on `fulfilment.released`, and
   the release-versus-long-stop edge case) are fixed.
+- **Findings S-1 to S-7 on 93082b3 (HCG Payments), fixed in the following commit:**
+  - S-1: the withdrawal deadline is now the end (24:00 Oslo) of the last day, as the receipt says.
+  - S-2: the hold uses the calendar rule above. The former 15 × 24 h could end up to an hour before the statutory end
+    across the October DST change, and ignored weekends and holidays.
+  - S-3: with HCG Payments, deferred orders wait for `may_deliver` (poll or `fulfilment.due`).
+  - S-4: the release time is recorded from `delivery.released_at` even while `may_deliver` is false.
+  - S-5: `fulfilment.due` is accepted.
+  - S-6/S-7: the Store keeps its own confirmation instant as the contract time (digital-purchase-terms 7.1). It is the
+    same as Stripe's or a few seconds later, so its date is never earlier than HCG Payments'. Which instant is
+    legally relevant is for counsel. What is enforced is the later of the two holds.
 - **Not qualified yet:**
   - Stripe-signed webhooks and a completed hosted Stripe Checkout payment. These need the founder's computer, or a
     public test endpoint.

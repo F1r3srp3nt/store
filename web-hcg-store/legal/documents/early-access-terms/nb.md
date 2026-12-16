@@ -75,7 +75,7 @@ Kassen viser hvilken type du kjøper:
 
 6.4 For en tidlig versjon starter leveringen når lisensen og den tidlige versjonen er gjort tilgjengelig for deg. Da gjelder de vanlige reglene i punkt 6.3.
 
-6.5 **Levering innenfor angrefristen er ditt valg.** Ved bestillingen kan du, om du vil, be oss om å levere lisensen ved utgivelsen selv om den kommer før angrefristen din på 14 dager (regnet fra dagen avtalen inngås, ikke fra utgivelsen) er ute, og erkjenne at du da mister angreretten når leveringen begynner. Begge avkrysningsboksene er tomme; å betale for en forhåndsbestilling er aldri et slikt ønske. Ber du ikke om det og utgivelsen kommer innenfor angrefristen, leverer vi lisensen dagen etter at fristen er ute. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
+6.5 **Levering innenfor angrefristen er ditt valg.** Ved bestillingen kan du, om du vil, be oss om å levere lisensen ved utgivelsen selv om den kommer før angrefristen din på 14 dager (regnet fra dagen avtalen inngås, ikke fra utgivelsen) er ute, og erkjenne at du da mister angreretten når leveringen begynner. Begge avkrysningsboksene er tomme; å betale for en forhåndsbestilling er aldri et slikt ønske. Ber du ikke om det og utgivelsen kommer innenfor angrefristen, leverer vi lisensen når fristen er ute. [[COUNSEL: A1 for pre-orders, founder decision of 15 December 2026, subject to Norwegian and EEA consumer-law review]]
 
 ## 7. Tilbakebetaling hvis produktet ikke blir levert
 

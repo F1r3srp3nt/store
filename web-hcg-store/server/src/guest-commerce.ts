@@ -28,6 +28,7 @@ import { deliverableArtifacts } from "./access";
 import type { StoreConfig } from "./config";
 import { randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
+import { WITHDRAWAL_PERIOD_DAYS, withdrawalPeriod } from "./withdrawal-period";
 import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
 import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type LegalLanguage, type LegalLibrary, type SetDocument } from "./legal";
@@ -173,9 +174,8 @@ export interface GuestCommerceDeps {
   legal?: LegalLibrary | null;
 }
 
-/** 14-day withdrawal period (angrerettloven § 21); deferred delivery starts the day after it ends (whole days, conservative). */
-export const WITHDRAWAL_PERIOD_DAYS = 14;
-const DAY_MS = 24 * 3600 * 1000;
+/** 14-day withdrawal period (angrerettloven § 21) on the Oslo calendar: see withdrawal-period.ts. */
+export { WITHDRAWAL_PERIOD_DAYS };
 
 const EmailSchema = z.string().trim().toLowerCase().max(254).regex(/^[^\s@<>()",;:]{1,64}@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$/);
 
@@ -476,9 +476,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return getOrder(o.id)!;
   }
 
-  /** HCG Payments' release time for a deliverable pre-order (`may_deliver` true), or undefined. */
+  /**
+   * HCG Payments' release time for a pre-order, whether or not it may be delivered yet (a release inside the customer's
+   * withdrawal period is held: `may_deliver` stays false until the period ends). Deliverability is `may_deliver`.
+   */
   function paymentsReleasedAt(view: PaymentRequestView | null | undefined): number | undefined {
-    if (view?.may_deliver !== true || !view.delivery?.released_at) return undefined;
+    if (!view?.delivery?.released_at) return undefined;
     const t = Date.parse(view.delivery.released_at);
     return Number.isFinite(t) ? t : undefined;
   }
@@ -1004,7 +1007,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           // The contract is formed now (digital-purchase-terms 7.1), so the withdrawal period runs from now. Without consent to
           // delivery inside it (deferred orders, and pre-orders without the optional consent) nothing is delivered before
           // the day after it ends, even if the release comes sooner.
-          const deliverAfter = o.delivery_mode === "after-withdrawal-period" || (o.delivery_mode === "at-release" && o.delivery_consent_at === 0) ? t + (WITHDRAWAL_PERIOD_DAYS + 1) * DAY_MS : null;
+          const deliverAfter = o.delivery_mode === "after-withdrawal-period" || (o.delivery_mode === "at-release" && o.delivery_consent_at === 0) ? withdrawalPeriod(t).endsAt : null;
           if (offer?.licence?.entitlements?.length && paid.source.startsWith("receipt")) {
             // Founder ruling (relayed by HCG Payments, 14 Dec 2026): if the authoritative payment time cannot be
             // established, hold fulfilment for reconciliation rather than guess from the Store's receipt time.
@@ -1079,14 +1082,23 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           }
           db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'refund_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ event: e.event_id, ...(e.refund_id ? { refund: e.refund_id } : {}), ...(o.founding_late_refund ? { foundingLate: true } : {}) }));
           return outcome("recorded");
+        case "fulfilment.due":
+          // HCG Payments: a delivery held for the withdrawal period may now be made (its read-back says may_deliver).
+          if (o.delivery_mode === "after-withdrawal-period") {
+            if (o.status !== "payment_confirmed" || view.may_deliver !== true || o.deliver_after === null || now() < o.deliver_after) return outcome("ignored");
+            return outcome("release_due");
+          }
+        // falls through: a pre-order is handled as its release
         case "fulfilment.released": {
           // HCG Payments released the product for this pre-order. Delivered only if its read-back says may_deliver and
           // the Store's own conditions hold (approved release, not cancelled, before long-stop).
           // Delivery itself runs after this transaction commits (fulfilment opens its own transactions).
           if (o.delivery_mode !== "at-release" || o.status !== "payment_confirmed") return outcome("ignored");
-          if (view.may_deliver !== true) return outcome("release_noted");
+          // The release time is recorded even while delivery is held, so the long-stop never refunds a release in time.
           const rel = noteRelease(o, paymentsReleasedAt(view));
-          if (!preorderDeliverable(rel, paymentsReleasedAt(view))) return outcome(rel.deliver_after !== null && now() < rel.deliver_after ? "release_noted_withdrawal_period" : "release_noted");
+          const held = rel.deliver_after !== null && now() < rel.deliver_after;
+          if (view.may_deliver !== true) return outcome(view.delivery?.state === "released" && held ? "release_noted_withdrawal_period" : "release_noted");
+          if (!preorderDeliverable(rel, paymentsReleasedAt(view))) return outcome(held ? "release_noted_withdrawal_period" : "release_noted");
           return outcome("release_due");
         }
         case "dispute.opened":
@@ -1198,7 +1210,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   function consentsOf(orderId: string) {
     return db.prepare("SELECT consent_id, text_version, language, text_sha256, at FROM order_consents WHERE order_id = ? ORDER BY at, consent_id").all(orderId) as { consent_id: keyof typeof CONSENT_TEXTS; text_version: string; language: LegalLanguage; text_sha256: string; at: number }[];
   }
-  const withdrawalDeadline = (o: OrderRow) => (o.confirmed_at ?? o.created_at) + WITHDRAWAL_PERIOD_DAYS * DAY_MS;
+  /**
+   * The last instant of the withdrawal period: the end (24:00 Oslo) of its last day, counted from the contract date
+   * (the Store's order confirmation, digital-purchase-terms 7.1). HCG Payments counts from Stripe's payment time with
+   * the same calendar rule; the Store also waits for its `may_deliver`, so the later of the two is what is enforced,
+   * and the Store's date shown to the customer is never earlier than HCG Payments'.
+   */
+  const withdrawalDeadline = (o: OrderRow) => withdrawalPeriod(o.confirmed_at ?? o.created_at).endsAt - 1;
 
   /** B6: the payment came after the reservation ended, so no licence is issued and the full amount is refunded. */
   function foundingLateText(o: OrderRow): string {
@@ -1328,7 +1346,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    * periodically and before order reads).
    */
   function releaseDue(): number {
-    const due = db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
+    // With HCG Payments, deferred orders also wait for its may_deliver (preorderRelease, the fulfilment.due event).
+    const due = gateway?.kind === "hcg-payments" ? [] : deferredDue();
     // With HCG Payments, a pre-order is delivered only after its release signal (fulfilment.released / may_deliver,
     // preorderRelease); the simulator has no release of its own, so the Store's approved release decides in test mode.
     const pre = gateway?.kind === "hcg-payments" ? [] : preorderCandidates();
@@ -1343,17 +1362,28 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const preorderCandidates = () =>
     preorderRows().map((o) => (o.preorder_long_stop === null || now() < o.preorder_long_stop ? noteRelease(o, now()) : o)).filter((o) => preorderDeliverable(o));
 
-  /** HCG Payments only: delivers released pre-orders whose read-back says may_deliver (called periodically). */
+  const deferredDue = () =>
+    db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
+
+  /**
+   * HCG Payments only (called periodically): delivers released pre-orders, and deferred orders whose withdrawal period
+   * has ended, once its read-back says may_deliver. The Store's own hold (deliver_after) applies as well.
+   */
   async function preorderRelease(): Promise<number> {
     if (!gateway || gateway.kind !== "hcg-payments") return 0;
     let n = 0;
+    for (const o of deferredDue()) {
+      if (!o.payment_request_id) continue;
+      const view = await gateway.get(o.payment_request_id).catch(() => null);
+      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!)) n++;
+    }
     // Past the long-stop too: HCG Payments' release time decides (preorderDeliverable).
     for (const o of preorderRows().filter((r) => preorderReleasable(r))) {
       if (!o.payment_request_id) continue;
       const view = await gateway.get(o.payment_request_id).catch(() => null);
-      if (view?.may_deliver !== true) continue;
+      if (!view) continue;
       const rel = noteRelease(getOrder(o.id)!, paymentsReleasedAt(view));
-      if (deliverDue(rel, paymentsReleasedAt(view))) n++;
+      if (view.may_deliver === true && deliverDue(rel, paymentsReleasedAt(view))) n++;
     }
     return n;
   }
@@ -1386,7 +1416,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         if (!view) continue;
         const releasedAt = paymentsReleasedAt(view);
         if (releasedAt !== undefined && o.preorder_long_stop !== null && releasedAt <= o.preorder_long_stop) {
-          deliverDue(noteRelease(o, releasedAt), releasedAt);
+          // Released in time: never refunded. Delivered now if may_deliver, else by preorderRelease once it is.
+          const rel = noteRelease(o, releasedAt);
+          if (view.may_deliver === true) deliverDue(rel, releasedAt);
           continue;
         }
         if (view.delivery?.state === "released") continue;

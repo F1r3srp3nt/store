@@ -113,6 +113,8 @@ export const PaymentEventSchema = z.object({
     "refund.succeeded", "refund.failed", "dispute.opened", "dispute.won", "dispute.lost",
     // Pre-orders (additive within /1): HCG Payments released the product for an "at-release" order. Read back before delivering.
     "fulfilment.released",
+    // A1 (additive within /1): a delivery held for the customer's withdrawal period may now be made. Read back first.
+    "fulfilment.due",
   ]),
   occurred_at: z.string(),
   mode: z.enum(["test", "live"]),
