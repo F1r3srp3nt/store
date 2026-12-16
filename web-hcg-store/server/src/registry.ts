@@ -3,6 +3,7 @@
  * protected artifacts. Offers and artifacts live ONLY on the server, so a browser can never
  * choose a price or a file location.
  */
+import type { OfferWindowResolver } from "./offer-windows";
 import { existsSync, readFileSync } from "node:fs";
 import { entitlementKeyProblem } from "./entitlement-keys";
 import { join } from "node:path";
@@ -59,6 +60,12 @@ export const OfferSchema = z.strictObject({
    */
   availableFrom: z.string().datetime({ offset: true }).nullable().default(null),
   availableUntil: z.string().datetime({ offset: true }).nullable().default(null),
+  /**
+   * Who decides the window. "catalogue" (default): availableFrom/availableUntil above. "hcg-payments": HCG Payments'
+   * GET /v1/store-orders/offers alone (commercial campaigns, founder direction of 16 Dec 2026); the offer then carries
+   * no dates of its own, and without fresh, consistent data from HCG Payments it is not sold (offer-windows.ts).
+   */
+  windowAuthority: z.enum(["catalogue", "hcg-payments"]).default("catalogue"),
   /**
    * HCG Payments product and price this offer is sold as (provider "hcg-payments"). HCG Payments prices it; the Store
    * checks that the amount and currency match this offer exactly.
@@ -148,6 +155,8 @@ export type ProtectedArtifact = z.infer<typeof ProtectedArtifactSchema>;
 
 export interface Registry {
   catalogue: Catalogue;
+  /** HCG Payments' offer windows (offer-windows.ts), set at start when HCG Payments or its simulator is configured. */
+  windows?: OfferWindowResolver;
   offers: Offer[];
   artifacts: ProtectedArtifact[];
   warnings: string[];
@@ -285,6 +294,7 @@ export function buildRegistry(catalogue: Catalogue, offers: Offer[], artifacts: 
       }
     }
     if (o.availableFrom && o.availableUntil && Date.parse(o.availableFrom) >= Date.parse(o.availableUntil)) problems.push(`Offer "${o.id}": availableFrom must be before availableUntil.`);
+    if (o.windowAuthority === "hcg-payments" && (o.availableFrom || o.availableUntil)) problems.push(`Offer "${o.id}": its window is HCG Payments' (windowAuthority "hcg-payments"); remove availableFrom/availableUntil, the Store keeps no deadline of its own.`);
     if (o.customerTypes.includes("guest")) {
       if (o.kind !== "one-time") problems.push(`Offer "${o.id}": guest purchase is for one-time perpetual licences only (subscriptions are not approved).`);
       if (o.status === "approved-for-sale" && (!o.tax || !o.licence)) problems.push(`Offer "${o.id}": a guest offer approved for sale needs its tax and licence described.`);
@@ -395,19 +405,41 @@ export function findByPackageId(reg: Registry, packageId: string): { product: Pr
   return null;
 }
 
-/** Where an offer's availability window stands at `now` (epoch ms). */
-export function offerWindow(o: Pick<Offer, "availableFrom" | "availableUntil">, now: number): "upcoming" | "open" | "ended" {
+/**
+ * Where an offer's availability window stands at `now` (epoch ms). An offer whose window is HCG Payments'
+ * (`windowAuthority: "hcg-payments"`) is resolved by `resolve` (offer-windows.ts); without one it is "unavailable".
+ */
+export function offerWindow(o: Pick<Offer, "availableFrom" | "availableUntil"> & Partial<Pick<Offer, "windowAuthority">>, now: number, resolve?: OfferWindowResolver): "upcoming" | "open" | "ended" | "unavailable" {
+  if (o.windowAuthority === "hcg-payments") return resolve ? resolve(o as Offer, now).state : "unavailable";
   if (o.availableFrom && now < Date.parse(o.availableFrom)) return "upcoming";
   if (o.availableUntil && now >= Date.parse(o.availableUntil)) return "ended";
   return "open";
 }
 
 /** True only for an offer that may be sold right now: approved for sale and inside its availability window. */
-export const offerOnSale = (o: Offer, now: number = Date.now()): boolean => o.status === "approved-for-sale" && offerWindow(o, now) === "open";
+export const offerOnSale = (o: Offer, now: number = Date.now(), resolve?: OfferWindowResolver): boolean => o.status === "approved-for-sale" && offerWindow(o, now, resolve) === "open";
+
+/**
+ * The window a public page shows. When HCG Payments' window is not known (unreachable, stale, inconsistent), a campaign
+ * offer is shown without any date: the product's Founding offer (catalogue `showcase.founding.offerId`) as the current
+ * announced price, the others as following it ("after the campaign"). Never purchasable then; `windowConfirmed: false`.
+ */
+export function displayWindow(o: Offer, now: number, resolve?: OfferWindowResolver, foundingOfferId: string | null = null): { window: "upcoming" | "open" | "ended"; windowConfirmed: boolean } {
+  const w = offerWindow(o, now, resolve);
+  if (w !== "unavailable") return { window: w, windowConfirmed: true };
+  return { window: o.id === foundingOfferId ? "open" : "upcoming", windowConfirmed: false };
+}
+
+/** The window customers see: the offer's own dates, or HCG Payments' for an authority offer (null when unavailable). */
+export function offerDates(o: Offer, now: number, resolve?: OfferWindowResolver): { availableFrom: string | null; availableUntil: string | null } {
+  if (o.windowAuthority !== "hcg-payments") return { availableFrom: o.availableFrom, availableUntil: o.availableUntil };
+  const w = resolve?.(o, now);
+  return { availableFrom: w?.validFrom ?? null, availableUntil: w?.validUntil ?? null };
+}
 
 /** Approved, sellable offers for a product edition (inside their availability window), for HCG Connect customers. */
 export function offersFor(reg: Registry, product: Product, editionId: string | null, now: number = Date.now()): Offer[] {
-  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.customerTypes.includes("connected") && offerOnSale(o, now));
+  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.customerTypes.includes("connected") && offerOnSale(o, now, reg.windows));
 }
 
 /** Every offer that was approved for sale for this edition, whatever its window: purchase history must outlive an offer's end. */
@@ -421,11 +453,11 @@ export function offersEverSold(reg: Registry, product: Product, editionId: strin
  */
 export function publicOffers(reg: Registry, product: Product, now: number, checkoutAvailable: boolean) {
   return reg.offers
-    .filter((o) => o.productId === product.id && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, now) !== "ended")
+    .filter((o) => o.productId === product.id && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, now, reg.windows) !== "ended")
     .map((o) => ({
       id: o.id, title: o.title, editionId: o.editionId, kind: o.kind, interval: o.interval, currency: o.currency, unitAmount: o.unitAmount,
-      status: o.status as "announced" | "approved-for-sale", availableFrom: o.availableFrom, availableUntil: o.availableUntil,
-      window: offerWindow(o, now), purchasable: checkoutAvailable && o.customerTypes.includes("connected") && offerOnSale(o, now),
+      status: o.status as "announced" | "approved-for-sale", ...offerDates(o, now, reg.windows),
+      ...displayWindow(o, now, reg.windows, product.showcase?.founding?.offerId ?? null), purchasable: checkoutAvailable && o.customerTypes.includes("connected") && offerOnSale(o, now, reg.windows),
     }));
 }
 

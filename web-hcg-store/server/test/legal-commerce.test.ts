@@ -218,10 +218,12 @@ describe("no consent to immediate delivery (the alternative)", () => {
     const o = await pay(c, await placeOrder(c, DEFERRED, "en", "jon@example.test"));
     let view = await body(await c.get(`/api/v1/orders/${o.orderId}`));
     expect(view).toMatchObject({ status: "payment_confirmed", licence: null, delivery: { mode: "after-withdrawal-period" } });
-    // The period ends at 24:00 Oslo on its last day; delivery is held until that instant (A1 calendar rule).
-    expect(Date.parse(view.delivery.deliverAfter) - Date.parse(view.delivery.withdrawalUntil)).toBe(1);
-    const confirmedAt = (h.db.prepare("SELECT confirmed_at FROM orders WHERE id = ?").get(o.orderId) as { confirmed_at: number }).confirmed_at;
-    expect(Date.parse(view.delivery.deliverAfter)).toBe(withdrawalPeriod(confirmedAt).endsAt);
+    // HCG Payments' period (simulated here): it ends at 24:00 Oslo on its last day; delivery is held until its
+    // deliver_after, the end plus the 60-minute operational margin (A1 calendar rule, hcg.withdrawal-period/1).
+    expect(Date.parse(view.delivery.deliverAfter) - Date.parse(view.delivery.withdrawalUntil)).toBe(3_600_001);
+    const paidAt = (h.db.prepare("SELECT paid_at FROM orders WHERE id = ?").get(o.orderId) as { paid_at: number }).paid_at;
+    expect(Date.parse(view.delivery.withdrawalUntil)).toBe(withdrawalPeriod(paidAt).endsAt - 1);
+    expect(view.delivery.withdrawalLastDay).toBe(withdrawalPeriod(paidAt).lastDay);
     const consents = (h.db.prepare("SELECT consent_id FROM order_consents WHERE order_id = ?").all(o.orderId) as Json[]).map((x) => x.consent_id).sort();
     expect(consents).toEqual(["deferred-delivery", "terms-acceptance"]);
     expect(h.db.prepare("SELECT delivery_consent_at FROM orders WHERE id = ?").get(o.orderId)).toEqual({ delivery_consent_at: 0 });

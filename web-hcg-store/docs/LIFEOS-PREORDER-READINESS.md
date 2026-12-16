@@ -78,7 +78,7 @@ Ready means built and qualified in **test mode**, not approved for use.
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Product page and offers | LifeOS showcase with 699/999 rules, server-enforced deadline, no "was" price, subscriptions shown without price | branch; `server/test/offer-windows.test.ts` |
+| Product page and offers | LifeOS showcase with 699/999 rules, server-enforced deadline, no "was" price, subscriptions shown without price | branch; `server/test/payments-offer-windows.test.ts` |
 | Guest purchase (email only) and order page | ready (test) | `server/test/guest-commerce.test.ts`, e2e `guest-purchase.spec.ts` 2/2 |
 | Store ⇄ HCG Payments contract `hcg.store-payments/1` | qualified: Store e2e 15/15 against HCG Payments; HCG Payments 9/9 in genuine Stripe test mode | HCG Payments requalification on 0cb5c52 |
 | Founding entitlement assignment and its boundary | 30-minute reservation; Stripe's payment time; late payment means no licence plus an automatic refund; unknown payment time means a hold | `server/test/licence-continuity.test.ts` |
@@ -143,7 +143,7 @@ Ready means built and qualified in **test mode**, not approved for use.
 | Founding Player 699 NOK, one-time license | ✅ matches |
 | Lifetime License 999 NOK, one-time license, beside 699 | ⚠️ It reads as available now and as a saving. 999 is sold only from 1 Jan 2027, so add "from 1 January 2027" and never present it as a "before" price (F-11) |
 | **Subscription from 79 NOK/month** | ❌ Not approved or offered. Remove it, or approve the price, before the poster is used next to a live checkout |
-| "Introductory offer ends January 1, 2027" | ⚠️ Correct instant, but clearer as "through 31 December 2026". Once published, never extend it |
+| "Introductory offer ends January 1, 2027" | Removed from the artwork (16 Dec 2026): the end is HCG Payments', set at the commercial opening. Now "Introductory offer · limited time" |
 | Local-first · Works offline · No mandatory account · Your data, your control | ✅ True for the release build, with LifeOS's nuance: nothing leaves the Mac unless the user signs in and links sync |
 | "Prices and offer details may be updated…" | ⚠️ Acceptable while nothing is on sale. Once orders are taken, a placed order's price and terms cannot change; say so |
 | Fox (PIP) in the HCG hoodie with the golden die | ⚠️ That is the Founding skin, whose finished artwork is "coming". Don't imply it is in the first build |

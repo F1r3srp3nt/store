@@ -1,0 +1,72 @@
+--- a/test/a1-e2e.test.ts
++++ b/test/a1-e2e.test.ts
+@@ -26,6 +26,7 @@
+ import { LIFEOS_TESTENV } from "../testenv/catalogue.ts";
+ import { startStack, type Stack } from "../testenv/stack.ts";
+ import { Browser, freePort, payPage, until } from "./support/e2e.ts";
++import { withdrawalPeriod } from "../src/withdrawal.ts";
+ 
+ const STORE_DIR = process.env.HCG_STORE_DIR ?? resolve(import.meta.dirname, "../../store/web-hcg-store");
+ const gc = join(STORE_DIR, "server/src/guest-commerce.ts");
+@@ -78,19 +79,43 @@
+   return { guest, orderId, consent };
+ }
+ 
+-/** TEST ONLY: one order's withdrawal period is over (14 days cannot be waited out), on both sides. */
++/**
++ * TEST ONLY: one order's withdrawal period is over (14 days cannot be waited out), on both sides, COHERENTLY: the
++ * order is moved 20 days into the past on both sides (payment time = contract time, order and confirmation times) and
++ * the period recomputed from it by HCG Payments' own calculation. A Store with hcg.withdrawal-period/1 (migration 26)
++ * validates HCG Payments' record against the payment and its own calendar check, and refuses a record that changes after
++ * it was fixed, so its recorded copy is cleared here and re-adopted from the shifted read-back.
++ */
+ function endWithdrawalPeriod(id: string, at: number) {
+   const pdb = stack.services.db;
++  const r = pdb.prepare("SELECT order_id, withdrawal_rule, withdrawal_margin_minutes, withdrawal_contract_at FROM store_payment_requests WHERE store_order_id = ?").get(id) as { order_id: string; withdrawal_rule: string; withdrawal_margin_minutes: number; withdrawal_contract_at: number };
++  const contractAt = Math.floor((at - 20 * 86_400_000) / 1000) * 1000;
++  const delta = contractAt - r.withdrawal_contract_at;
++  const per = withdrawalPeriod(contractAt, r.withdrawal_rule as never, r.withdrawal_margin_minutes);
+   const trig = pdb.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'store_payment_requests_withdrawal_fixed'").get() as { sql: string };
+   pdb.exec("BEGIN IMMEDIATE");
+   pdb.exec("DROP TRIGGER store_payment_requests_withdrawal_fixed");
+-  pdb.prepare("UPDATE store_payment_requests SET withdrawal_ends_at = ?, deliver_after = ? WHERE store_order_id = ?").run(at - 60_000, at, id);
++  pdb.prepare("UPDATE store_payment_requests SET withdrawal_contract_at = ?, withdrawal_ends_at = ?, deliver_after = ? WHERE store_order_id = ?").run(contractAt, per.endsAt, per.deliverAfter, id);
++  pdb.prepare("UPDATE orders SET paid_at = ? WHERE id = ?").run(contractAt, r.order_id);
+   pdb.exec(trig.sql);
+   pdb.exec("COMMIT");
+   const sdb = storeDb(true);
+   try {
+     sdb.exec("PRAGMA busy_timeout = 5000");
+-    sdb.prepare("UPDATE orders SET deliver_after = ? WHERE id = ?").run(at, id);
++    const cols = (sdb.prepare("PRAGMA table_info(orders)").all() as { name: string }[]).map((c) => c.name);
++    if (cols.includes("withdrawal_record")) {
++      // Every lock on the Store's orders (purchase evidence, payment decision, fixed period), lifted for this one shift.
++      const locks = sdb.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'orders'").all() as { name: string; sql: string }[];
++      sdb.exec("BEGIN IMMEDIATE");
++      for (const l of locks) sdb.exec(`DROP TRIGGER ${l.name}`);
++      sdb.prepare(`UPDATE orders SET created_at = created_at + ?, confirmed_at = confirmed_at + ?, paid_at = ?, deliver_after = NULL,
++        withdrawal_record = NULL, withdrawal_recorded_at = NULL, withdrawal_ends_at = NULL, withdrawal_last_day = NULL, withdrawal_deliver_after = NULL, delivery_hold_reason = NULL WHERE id = ?`)
++        .run(delta, delta, contractAt, id);
++      for (const l of locks) sdb.exec(l.sql);
++      sdb.exec("COMMIT");
++    } else {
++      sdb.prepare("UPDATE orders SET deliver_after = ? WHERE id = ?").run(at, id);
++    }
+   } finally {
+     sdb.close();
+   }
+@@ -160,7 +185,13 @@
+     expect(s.deliver_after).toBeGreaterThanOrEqual(Date.parse(w.ends_at));
+     // Store ≥ 91b29db: its hold is exactly HCG Payments' statutory end (same contract date away from Oslo midnight);
+     // HCG Payments then adds its operational margin, so the later of the two (Payments' deliver_after) decides.
+-    if (STORE_CALENDAR) {
++    if (STORE_CALENDAR && "withdrawal_record" in s) {
++      // Store with hcg.withdrawal-period/1: it records HCG Payments' period and holds until HCG Payments' deliver_after.
++      expect(s.withdrawal_ends_at).toBe(Date.parse(w.ends_at));
++      expect(s.withdrawal_last_day).toBe(w.last_day);
++      expect(s.deliver_after).toBe(Date.parse(w.deliver_after));
++      expect(s.withdrawal_deliver_after).toBe(Date.parse(w.deliver_after));
++    } else if (STORE_CALENDAR) {
+       expect(s.deliver_after).toBe(Date.parse(w.ends_at));
+       expect(Date.parse(w.deliver_after) - s.deliver_after).toBe(w.margin_minutes * 60_000);
+     }

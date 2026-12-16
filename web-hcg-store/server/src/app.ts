@@ -649,7 +649,10 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     const listed = registry.offers.find((o) => o.id === body.offerId && o.status === "approved-for-sale" && o.customerTypes.includes("connected"));
     if (!listed) return errorJson(res, 404, "offer_not_found", "This product is not for sale.");
     // The availability window is the server's: an offer that has ended (or not started) is never sold, whatever the page shows.
-    if (!offerOnSale(listed, now())) return errorJson(res, 410, "offer_not_available", offerWindow(listed, now()) === "ended" ? "This offer has ended. Nothing was charged." : "This offer has not started yet. Nothing was charged.");
+    if (listed.windowAuthority === "hcg-payments") await guest.freshWindows();
+    const lw = offerWindow(listed, now(), registry.windows);
+    if (lw === "unavailable") return errorJson(res, 503, "offer_unavailable", "This offer cannot be bought right now. Try again in a few minutes. Nothing was charged.");
+    if (!offerOnSale(listed, now(), registry.windows)) return errorJson(res, 410, "offer_not_available", lw === "ended" ? "This offer has ended. Nothing was charged." : "This offer has not started yet. Nothing was charged.");
     const offer = listed;
     const product = findProduct(registry, offer.productId)!;
     const access = await decideAccess(accessDeps, product, offer.editionId, fresh.session);
@@ -899,7 +902,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       return json(res, 200, {
         checkoutAvailable: paymentsReady,
         testMode: cfg.paymentProvider === "test" || cfg.paymentProvider === "hcg-payments",
-        offers: registry.offers.filter((o) => offerOnSale(o, now())).map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
+        offers: registry.offers.filter((o) => offerOnSale(o, now(), registry.windows)).map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
       });
     }
     if ((match = /^\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(p)) && m === "GET") {
@@ -1026,6 +1029,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       if (m === "OPTIONS") return send(res, 204, "", cors);
       const product = registry.catalogue.products.find((x) => x.visibility !== "draft" && (x.id === match![1] || x.slug === match![1]));
       if (!product) return errorJson(res, 404, "not_found", "Unknown product.", cors);
+      await guest.freshWindows(60_000);
       return json(res, 200, {
         format: "hcg.store.offers/1", product: { id: product.id, slug: product.slug, name: product.name }, serverTime: new Date(now()).toISOString(),
         checkoutAvailable: paymentsReady, offers: publicOffers(registry, product, now(), paymentsReady),

@@ -965,6 +965,52 @@ const MIGRATIONS: string[] = [
    );
    CREATE TRIGGER licence_ceremony_audit_no_update BEFORE UPDATE ON licence_ceremony_audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
    CREATE TRIGGER licence_ceremony_audit_no_delete BEFORE DELETE ON licence_ceremony_audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;`,
+  // 26: hcg.withdrawal-period/1 (founder direction of 16 Dec 2026). HCG Payments is authoritative for the withdrawal
+  // period; the Store records its `delivery.withdrawal` once per order (`withdrawal_record`, the wire form as received,
+  // with the parsed instants) and never recomputes it. `withdrawal_deliver_after` is the authoritative earliest delivery
+  // instant. Orders confirmed before this migration keep their recorded `deliver_after` (never rewritten) as an
+  // additional floor. `delivery_hold_reason` is why a delivery is held beyond what HCG Payments' record supports
+  // (missing, inconsistent, changed record, HCG Payments not authorizing or unreachable); each change is also an order
+  // event. Additive only: existing rows are untouched (all NULL).
+  `ALTER TABLE orders ADD COLUMN withdrawal_record TEXT;
+   ALTER TABLE orders ADD COLUMN withdrawal_recorded_at INTEGER;
+   ALTER TABLE orders ADD COLUMN withdrawal_ends_at INTEGER;
+   ALTER TABLE orders ADD COLUMN withdrawal_last_day TEXT;
+   ALTER TABLE orders ADD COLUMN withdrawal_deliver_after INTEGER;
+   ALTER TABLE orders ADD COLUMN delivery_hold_reason TEXT;
+   CREATE TRIGGER orders_withdrawal_record_fixed BEFORE UPDATE OF withdrawal_record, withdrawal_recorded_at, withdrawal_ends_at, withdrawal_last_day, withdrawal_deliver_after ON orders
+     WHEN OLD.withdrawal_record IS NOT NULL AND (NEW.withdrawal_record IS NOT OLD.withdrawal_record OR NEW.withdrawal_recorded_at IS NOT OLD.withdrawal_recorded_at
+       OR NEW.withdrawal_ends_at IS NOT OLD.withdrawal_ends_at OR NEW.withdrawal_last_day IS NOT OLD.withdrawal_last_day OR NEW.withdrawal_deliver_after IS NOT OLD.withdrawal_deliver_after)
+     BEGIN SELECT RAISE(ABORT, 'an order''s withdrawal period is fixed once and never rewritten'); END;
+   CREATE TRIGGER orders_withdrawal_record_complete BEFORE UPDATE OF withdrawal_record ON orders
+     WHEN NEW.withdrawal_record IS NOT NULL AND (NEW.withdrawal_ends_at IS NULL OR NEW.withdrawal_last_day IS NULL OR NEW.withdrawal_deliver_after IS NULL OR NEW.withdrawal_recorded_at IS NULL)
+     BEGIN SELECT RAISE(ABORT, 'a withdrawal record needs its end, last day and delivery instant'); END;`,
+  // 27: transactional mail delivery (docs/EMAIL.md). mail_outbox becomes a delivery queue: one message per
+  // idempotency key, a status ('captured' in test capture; 'queued' → 'sending' → 'sent' | 'failed' for a transport),
+  // bounded retries and a sealed subject. mail_attempts keeps a diagnostic per attempt without content: no recipient,
+  // body or licence token, only the outcome, a short code and a redacted detail. Additive: existing rows are captures.
+  `ALTER TABLE mail_outbox ADD COLUMN idempotency_key TEXT;
+   ALTER TABLE mail_outbox ADD COLUMN status TEXT NOT NULL DEFAULT 'captured' CHECK (status IN ('captured', 'queued', 'sending', 'sent', 'failed'));
+   ALTER TABLE mail_outbox ADD COLUMN language TEXT;
+   ALTER TABLE mail_outbox ADD COLUMN subject_sealed TEXT;
+   ALTER TABLE mail_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE mail_outbox ADD COLUMN next_attempt_at INTEGER;
+   ALTER TABLE mail_outbox ADD COLUMN sent_at INTEGER;
+   ALTER TABLE mail_outbox ADD COLUMN provider_message_id TEXT;
+   ALTER TABLE mail_outbox ADD COLUMN last_error TEXT;
+   CREATE UNIQUE INDEX mail_outbox_idempotency ON mail_outbox (idempotency_key) WHERE idempotency_key IS NOT NULL;
+   CREATE INDEX mail_outbox_due ON mail_outbox (status, next_attempt_at);
+   CREATE TABLE mail_attempts (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     outbox_id INTEGER NOT NULL REFERENCES mail_outbox(id),
+     at INTEGER NOT NULL,
+     attempt INTEGER NOT NULL,
+     transport TEXT NOT NULL,
+     outcome TEXT NOT NULL CHECK (outcome IN ('sent', 'retry', 'failed')),
+     code TEXT,
+     detail TEXT
+   );
+   CREATE TRIGGER mail_attempts_append_only BEFORE UPDATE ON mail_attempts BEGIN SELECT RAISE(ABORT, 'mail attempts are append-only'); END;`,
 ];
 
 /**

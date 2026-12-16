@@ -39,8 +39,7 @@
     "legal:registry": "tsx scripts/legal-registry.ts",
     "legal:check": "tsx scripts/legal-registry.ts --check",
     "licence:keys": "tsx server/src/licence-keys-cli.ts",
-    "licence:canary": "tsx server/src/licence-canary-cli.ts",
-    "offers:founding-campaign": "tsx scripts/founding-campaign.ts"
+    "licence:canary": "tsx server/src/licence-canary-cli.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

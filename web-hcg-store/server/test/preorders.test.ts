@@ -4,6 +4,7 @@
  * against the shipped catalogue (LifeOS has no release) and the real draft legal workspace (test mode shows drafts).
  * The offers here are TEST copies with an approved pre-order policy and test dates; the shipped offers stay announced.
  */
+import { withdrawalWire } from "../src/withdrawal-period";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildRegistry } from "../src/registry";
@@ -192,8 +193,12 @@ describe("paid pre-order journey (guest, simulated HCG Payments)", () => {
     expect(receipt.body).toContain("Right of withdrawal: 14 days from the contract date");
     expect(receipt.body).toContain("You kept your right of withdrawal.");
     const r0 = row(h, o.orderId);
-    expect(r0.deliver_after).toBe(withdrawalPeriod(r0.confirmed_at).endsAt);
-    // A release inside the withdrawal period without the optional consent: held until the day after it ends (A1).
+    // The simulated HCG Payments' hcg.withdrawal-period/1 record (contract time = payment time), recorded once:
+    // deliver_after = the statutory end + its 60-minute margin.
+    expect(r0.withdrawal_ends_at).toBe(withdrawalPeriod(r0.paid_at).endsAt);
+    expect(r0.deliver_after).toBe(withdrawalPeriod(r0.paid_at).endsAt + 3_600_000);
+    expect(r0.withdrawal_deliver_after).toBe(r0.deliver_after);
+    // A release inside the withdrawal period without the optional consent: held until HCG Payments' deliver_after (A1).
     release(h);
     expect(h.app.guest.releaseDue()).toBe(0);
     expect(row(h, o.orderId)).toMatchObject({ status: "payment_confirmed", preorder_released_at: h.clock.now() });
@@ -388,13 +393,23 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
   const PR = "pr_preorder_test1";
   /** A minimal HCG Payments store-orders stub: create + read-back, with the read-back state set by the test. */
   function storeOrders() {
-    const s: { view: Json | null; calls: { method: string; path: string }[] } = { view: null, calls: [] };
+    // `withdrawal`: "auto" serves HCG Payments' hcg.withdrawal-period/1 record (from succeeded_at, as HCG Payments does);
+    // "omit" leaves it out; any other value is served as is (to exercise the Store's holds).
+    const s: { view: Json | null; calls: { method: string; path: string }[]; terms: Json | null; withdrawal: unknown } = { view: null, calls: [], terms: null, withdrawal: "auto" };
+    const served = () => {
+      const v = s.view!;
+      if (!v.delivery || s.withdrawal === "omit") return v;
+      const paid = v.status === "succeeded" && v.succeeded_at ? Date.parse(v.succeeded_at as string) : null;
+      const withdrawal = s.withdrawal === "auto" ? withdrawalWire(paid, { held: !(s.terms?.delivery_consent as boolean), now: Date.now() }) : s.withdrawal;
+      return { ...v, delivery: { ...(v.delivery as Json), withdrawal } };
+    };
     const fetchImpl: typeof fetch = async (input, init) => {
       const u = new URL(String(input));
       const method = init?.method ?? "GET";
       s.calls.push({ method, path: u.pathname });
       if (method === "POST" && u.pathname === "/v1/store-orders/payment-requests") {
         const b = JSON.parse(String(init!.body)) as Json;
+        s.terms = b.terms as Json;
         s.view = {
           contract: b.contract, id: PR, store_order_id: b.store_order_id, status: "requires_payment", amount: b.amount, currency: b.currency, tax_amount: 0,
           checkout_url: "https://checkout.stripe.com/c/pay/cs_test_preorder", expires_at: b.expires_at, mode: "test", refunds: [], refunded_amount: 0, dispute_status: "none",
@@ -402,7 +417,7 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
         };
         return Response.json(s.view, { status: 201 });
       }
-      if (method === "GET" && u.pathname === `/v1/store-orders/payment-requests/${PR}` && s.view) return Response.json(s.view);
+      if (method === "GET" && u.pathname === `/v1/store-orders/payment-requests/${PR}` && s.view) return Response.json(served());
       return Response.json({ error: { code: "not_found", message: "not found" } }, { status: 404 });
     };
     return { s, fetchImpl };
@@ -500,15 +515,16 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     const stub = storeOrders();
     const id = await paidPreorder(stub);
     const r0 = row(h!, id);
-    // Contract 15 Dec 2026 → last day Tuesday 29 Dec → held until 24:00 Oslo (23:00Z).
-    expect(r0.deliver_after).toBe(Date.parse("2026-12-29T23:00:00Z"));
+    // HCG Payments' record: contract 15 Dec 2026 → last day Tuesday 29 Dec → ends 24:00 Oslo (23:00Z); deliver_after adds
+    // its 60-minute operational margin. The Store shows the last day, never the margin.
+    expect(r0).toMatchObject({ withdrawal_last_day: "2026-12-29", withdrawal_ends_at: Date.parse("2026-12-29T23:00:00Z"), deliver_after: Date.parse("2026-12-30T00:00:00Z"), withdrawal_deliver_after: Date.parse("2026-12-30T00:00:00Z") });
     release(h!);
     at(h!, "2026-12-20T10:00:05Z");
     stub.s.view = { ...stub.s.view!, may_deliver: false, delivery: { ...(stub.s.view!.delivery as Json), state: "released", released_at: "2026-12-20T10:00:00Z" } };
     expect(await body(await send(h!, "fulfilment.released", id, "evt_release_held1"))).toMatchObject({ outcome: "release_noted_withdrawal_period" });
     expect(row(h!, id)).toMatchObject({ status: "payment_confirmed", preorder_released_at: Date.parse("2026-12-20T10:00:00Z") });
-    // HCG Payments still holds it after the Store's date (its contract time is Stripe's): the Store waits for it.
-    at(h!, "2026-12-29T23:00:00Z");
+    // HCG Payments still holds it after its deliver_after: the Store waits for its authorization.
+    at(h!, "2026-12-30T00:00:00Z");
     expect(await h!.app.guest.preorderRelease()).toBe(0);
     // Even past the long-stop: released in time, so no refund, and no delivery until may_deliver.
     at(h!, "2027-04-01T06:00:00Z");
@@ -543,11 +559,15 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     stub.s.view = { ...stub.s.view!, status: "succeeded", succeeded_at: "2027-10-16T22:30:10Z", succeeded_at_source: "charge", delivery: { mode: "after-withdrawal-period", consent_to_immediate_delivery: false, state: "held" } };
     at(h, "2027-10-16T22:30:20Z");
     expect((await send(h, "payment.confirmed", id, "evt_confirm_ord1")).status).toBe(200);
-    // S-1/S-2: 24:00 CET on Monday 1 November, not 15 × 24 h (which would end 1 h early across the DST change, on a Sunday).
-    expect(row(h, id)).toMatchObject({ status: "payment_confirmed", deliver_after: Date.parse("2027-11-01T23:00:00Z") });
-    at(h, "2027-11-01T23:00:00Z");
+    // S-1/S-2: HCG Payments' record: ends 24:00 CET on Monday 1 November (not 15 × 24 h, which would end 1 h early across
+    // the DST change, on a Sunday); deliver_after = ends_at + its 60-minute margin.
+    expect(row(h, id)).toMatchObject({ status: "payment_confirmed", withdrawal_last_day: "2027-11-01", withdrawal_ends_at: Date.parse("2027-11-01T23:00:00Z"), deliver_after: Date.parse("2027-11-02T00:00:00Z") });
+    at(h, "2027-11-01T23:30:00Z");
+    expect(await h.app.guest.preorderRelease()).toBe(0); // the statutory end has passed, the margin has not
+    at(h, "2027-11-02T00:00:00Z");
     expect(h.app.guest.releaseDue()).toBe(0); // S-3: not by the Store's date alone
     expect(await h.app.guest.preorderRelease()).toBe(0); // may_deliver still false
+    expect(row(h, id).delivery_hold_reason).toBe("payments_not_authorized"); // recorded: HCG Payments does not authorize yet
     expect(await body(await send(h, "fulfilment.due", id, "evt_due_ord_early"))).toMatchObject({ outcome: "ignored" });
     expect(licences(id)).toBe(0);
     stub.s.view = { ...stub.s.view!, may_deliver: true };

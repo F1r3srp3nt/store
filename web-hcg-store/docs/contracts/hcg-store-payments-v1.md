@@ -191,8 +191,9 @@ Any non-2xx answer except `duplicate` should be retried by HCG Payments with bac
 
 ## Prices across an offer boundary
 
-The Store decides the offer window with its own clock at order creation (e.g. the Founding Player offer ends at
-1 January 2027 00:00 Europe/Oslo = 2026-12-31T23:00:00Z). An order created before the boundary keeps its price for its
+For an offer with `windowAuthority: "hcg-payments"` (the LifeOS Founding and standard offers), the window is HCG
+Payments' (Amendment O1 below). The Store applies it with its own clock at order creation. For other offers the window
+is the Store's own `availableFrom` / `availableUntil`. An order created before the boundary keeps its price for its
 30-minute reservation, even if payment completes after the boundary. New orders from the boundary get `410
 offer_ended`. HCG Payments locks the price version on the payment request when it is created, by its own clock, and
 accepts payment for it after the boundary.
@@ -283,3 +284,74 @@ it on `claude/store-legal-readiness`. Full model, guards and activation: docs/PR
 - **Consistency requirement:** the long-stop date in the Store offer (`preorder.longStop`) and in Payments' catalogue
   must be the same instant.
 - **Store switch:** `HCG_STORE_PAYMENTS_PREORDERS=agreed`, set only after joint qualification and founder approval.
+
+## Amendment W1: `hcg.withdrawal-period/1` (founder direction, 16 Dec 2026; implemented in test mode)
+
+HCG Payments is authoritative for the withdrawal period: the provider payment time, the contract version, the
+statutory deadline, the operational margin, the delivery eligibility time and explicit delivery authorisation. The
+Store consumes and keeps the record. Its own calculation is used only to detect discrepancies; it never authorises
+delivery and is never shown to customers as a competing deadline.
+
+**Read-back** (`GET /v1/store-orders/payment-requests/:id`), for clients with deferred delivery:
+
+```jsonc
+"delivery": {
+  "withdrawal": {
+    "calculation": "hcg.withdrawal-period/1",
+    "delivery_held": true,                         // false for an order with consent to immediate delivery
+    "contract_at_source": "provider_payment_time",
+    "rule": "next-working-day",                    // or "calendar-days"
+    "contract_at": "2027-10-16T22:30:00.000Z",     // null until the provider's payment time is known
+    "contract_date": "2027-10-17", "last_day": "2027-11-01", "extended_from": "2027-10-31",
+    "ends_at": "2027-11-01T23:00:00.000Z",         // exclusive: 00:00 Oslo after last_day
+    "margin_minutes": 60,
+    "deliver_after": "2027-11-02T00:00:00.000Z",   // ends_at + margin
+    "passed": false
+  },
+  "release": { "state": "released", "released_at": "…" },
+  "eligibility": { "may_deliver": false, "blocked_by": ["withdrawal_period"], "deliverable_from": "…" }
+}
+```
+
+**The Store delivers a held order only when both hold:** a read-back authorises it (`may_deliver === true`), and the
+Store's clock has reached the recorded `deliver_after`. If authorisation is missing, invalid, inconsistent or
+unavailable, the Store holds delivery and records why (`orders.delivery_hold_reason`, plus an order event
+`delivery_held` / `delivery_hold_cleared`):
+
+| Reason | When |
+|---|---|
+| `withdrawal_record_missing` | A held order's read-back has no `delivery.withdrawal` |
+| `withdrawal_contract_unsupported` | `calculation` is not `hcg.withdrawal-period/1` |
+| `withdrawal_dates_pending` | `contract_at` / `ends_at` / `deliver_after` still null |
+| `withdrawal_record_invalid` | Malformed fields, unknown rule or source, margin outside 0–10080 |
+| `withdrawal_hold_mismatch` | `delivery_held` disagrees with the customer's recorded consent |
+| `withdrawal_record_inconsistent` | `deliver_after ≠ ends_at + margin`; `ends_at` earlier than contract + 14 days − 1 h; `contract_at` more than 2 s from the payment's `succeeded_at`, or outside the order's lifetime |
+| `withdrawal_calculation_discrepancy` | The Store's defensive calculation of the same rule from the same `contract_at` gives another date |
+| `withdrawal_record_changed` | A later read-back differs from the recorded one. The Store never rewrites it (DB trigger); a person reviews |
+| `payments_unavailable` | No read-back could be had |
+| `payments_not_authorized` | `may_deliver` is not true (with `blocked_by`) |
+
+**Recorded once, never recomputed** (migration 26): `orders.withdrawal_record` (the normalised wire record),
+`withdrawal_ends_at`, `withdrawal_last_day`, `withdrawal_deliver_after` and `withdrawal_recorded_at`. A trigger refuses
+any later change. For an order that already had a Store `deliver_after` (historical orders), the Store keeps that
+value as an extra floor and never moves it earlier. Customer pages and receipts show the last day from HCG Payments'
+record (`withdrawal_last_day`). Until it is known they say that the date follows from the payment confirmation.
+
+**Withdrawal requests** are judged against HCG Payments' `ends_at`. When it is not recorded yet, the Store uses its
+own estimate, which is generous to the customer (it never refuses a request inside the statutory period). The order
+event records which basis was used.
+
+The statutory calculation and the operational margin remain subject to legal review.
+
+## Amendment O1: offer windows from HCG Payments (founder direction, 16 Dec 2026; implemented in test mode)
+
+`GET /v1/store-orders/offers` (signed like every Store → Payments call). For each offer: `store_product_id`,
+`offer_id`, `price_id`, `amount`, `currency`, `valid_from`, `valid_until`, `sellable_now`, `campaign { starts:
+"commercial_opening", duration_calendar_days, opened_at, ends_at } | null`, `after_campaign` (the campaign price id it
+follows) and `commercial_status`. Before the opening, the campaign price has `valid_until: null`, and the standard price
+has `valid_from: null` and `sellable_now: false`.
+
+The Store's validation and fail-closed results are in docs/LIFEOS-FOUNDING-CAMPAIGN.md. In short, an authority
+offer is sold only while HCG Payments' window is open, its amount and currency equal the Store's, the campaign
+is consistent, never shortened, and followed without gap or overlap. Otherwise: `503 offer_unavailable`, nothing
+charged.

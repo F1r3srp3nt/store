@@ -54,6 +54,8 @@ export interface StoreConfig {
   staticDir: string;
   catalogueDir: string;
   offersFile: string;
+  /** TEST MODE ONLY: the simulated HCG Payments' offer windows (offer-windows.ts); never read with HCG Payments. */
+  simulatedPaymentsOffersFile: string;
   artifactsFile: string;
   /** Private directory holding protected files. Never inside staticDir. */
   artifactStorageDir: string;
@@ -659,6 +661,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
     staticDir,
     catalogueDir: env.HCG_CATALOGUE_DIR ?? "catalogue",
     offersFile: env.HCG_STORE_OFFERS_FILE ?? "server/data/offers.json",
+    simulatedPaymentsOffersFile: env.HCG_STORE_SIMULATED_PAYMENTS_OFFERS_FILE ?? "server/data/simulated-payments-offers.json",
     artifactsFile: env.HCG_STORE_ARTIFACTS_FILE ?? "server/data/artifacts.json",
     artifactStorageDir,
     secretKey,

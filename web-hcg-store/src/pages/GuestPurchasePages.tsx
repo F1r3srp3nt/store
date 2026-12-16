@@ -37,6 +37,7 @@ const CT = {
     withdrawDeferred: (until: string) => `You kept your right of withdrawal. You can withdraw until the end of ${until} without giving a reason.`,
     withdrawSent: (at: string) => `Notice of withdrawal received ${at}. A confirmation was sent by email. Refunds are made to the same payment method.`,
     deferredStatus: (at: string) => `Your payment is confirmed. As you chose, the licence is delivered after the withdrawal period, on ${at}. We will email you when it is ready.`,
+    deliveryConfirming: "Your payment is confirmed. We are confirming the delivery details with our payment provider before the licence is delivered. You do not need to do anything; we will email you when it is ready.",
     withdrawalForm: "Withdrawal form",
     preorder: "Pre-order", preorderTitle: (n: string) => `Pre-order ${n}`,
     preorderIntro: (n: string) => `This is a paid pre-order. ${n} is not available yet: you pay now, and your licence is delivered when the release is available.`,
@@ -90,6 +91,7 @@ const CT = {
     withdrawDeferred: (until: string) => `Du har beholdt angreretten. Du kan gå fra kjøpet uten å oppgi grunn til og med ${until}.`,
     withdrawSent: (at: string) => `Melding om angrerett mottatt ${at}. En bekreftelse er sendt på e-post. Pengene tilbakebetales til samme betalingsmåte.`,
     deferredStatus: (at: string) => `Betalingen er bekreftet. Som du valgte, leveres lisensen etter angrefristen, ${at}. Vi sender deg en e-post når den er klar.`,
+    deliveryConfirming: "Betalingen er bekreftet. Vi bekrefter leveringsdetaljene med betalingsleverandøren vår før lisensen leveres. Du trenger ikke gjøre noe; vi sender deg en e-post når den er klar.",
     withdrawalForm: "Angreskjema",
     preorder: "Forhåndsbestilling", preorderTitle: (n: string) => `Forhåndsbestill ${n}`,
     preorderIntro: (n: string) => `Dette er en betalt forhåndsbestilling. ${n} er ikke tilgjengelig ennå: du betaler nå, og lisensen leveres når utgivelsen er tilgjengelig.`,
@@ -531,7 +533,8 @@ function OrderLegal({ order, onChange }: { order: OrderView; onChange: (o: Order
   }
   return (
     <>
-      {d.mode === "after-withdrawal-period" && order.status === "payment_confirmed" && d.deliverAfter && !d.withdrawalRequested && <p>{t.deferredStatus(osloDate(d.deliverAfter, lang))}</p>}
+      {order.status === "payment_confirmed" && d.deliveryConfirming && !d.withdrawalRequested && <p role="status">{t.deliveryConfirming}</p>}
+      {d.mode === "after-withdrawal-period" && order.status === "payment_confirmed" && d.deliverAfter && !d.deliveryConfirming && !d.withdrawalRequested && <p>{t.deferredStatus(osloDate(d.deliverAfter, lang))}</p>}
       {order.confirmationAvailable && (
         <section aria-label={t.confirmation}>
           <h2>{t.confirmation}</h2>

@@ -117,7 +117,7 @@ fails identically on 27f00f0 before this work.
 ## Remaining blockers (none can be bypassed by enabling production purchases)
 
 1. **HCG Payments store-orders API** (contract above) — reviewed by the HCG Payments session, which asked for changes now adopted (35-minute window, Payments-held price versions, tax as a Store assertion, email minimisation, refunds only in the ERP, contract versioning). It will implement it only after **the founder confirms, in the HCG Payments session, that guest purchases are Store-fulfilled until claimed** (its rules otherwise keep ownership with central licensing). HCG Payments also has no LifeOS product or price yet. Required for Phase F.
-2. **Mail delivery** — no approved HCG email service for the Store. Recovery cannot work in production without it.
+2. **Mail delivery** — no approved HCG email service for the Store. Recovery cannot work in production without it. Prepared: docs/EMAIL.md (provider-neutral transport, recommendation, founder actions F-E1–F-E6).
 3. **Licence verification in LifeOS** — the app has none yet. Required before any LifeOS sale.
 4. **Production licence signing key** — generation, storage (not in the repo, not in `VITE_`), rotation and backup
    procedure need founder approval.

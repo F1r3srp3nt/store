@@ -17,8 +17,7 @@
         }
       ],
       "status": "announced",
-      "availableFrom": null,
-      "availableUntil": "2027-01-01T00:00:00+01:00",
+      "windowAuthority": "hcg-payments",
       "customerTypes": [
         "guest",
         "connected"
@@ -55,8 +54,7 @@
         }
       ],
       "status": "announced",
-      "availableFrom": "2027-01-01T00:00:00+01:00",
-      "availableUntil": null,
+      "windowAuthority": "hcg-payments",
       "customerTypes": [
         "guest",
         "connected"

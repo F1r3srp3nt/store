@@ -34,7 +34,7 @@ function useShowcaseOffers(product: Product): Offers {
   const foundingId = product.showcase?.founding?.offerId ?? null;
   useEffect(() => {
     const fallback = () =>
-      setOffers({ status: "ready", offers: snapshotOffers(product.id, Date.now()), source: "registry", checkoutAvailable: false, commerce: snapshotCommerce(product.id, Date.now(), foundingId) });
+      setOffers({ status: "ready", offers: snapshotOffers(product.id, Date.now(), foundingId), source: "registry", checkoutAvailable: false, commerce: snapshotCommerce(product.id, Date.now(), foundingId) });
     if (account.status === "loading") return;
     if (account.status === "no-server") return fallback();
     let on = true;
@@ -403,9 +403,11 @@ function PreorderPanel({ product, offers, primary, upcoming }: { product: Produc
             <span className="showcase-offer__kind">{target.kind === "one-time" ? "one-time licence" : `per ${target.interval}`}</span>
           </p>
           {until && <p className="showcase-offer__until">Introductory price through {osloDate(until - 1)} (ends 00:00 Oslo time).</p>}
-          {next && next.availableFrom && (
+          {founding && !until && <p className="showcase-offer__until">Limited-time introductory price. Its end date appears here once HCG confirms it.</p>}
+          {next && (
             <p className="showcase-offer__next">
-              Planned regular price from {osloDate(Date.parse(next.availableFrom))}: <strong>{formatAmount(next)}</strong>
+              {next.availableFrom ? <>Planned regular price from {osloDate(Date.parse(next.availableFrom))}: </> : <>Planned regular price after the introductory offer: </>}
+              <strong>{formatAmount(next)}</strong>
             </p>
           )}
         </>
@@ -553,13 +555,16 @@ function LicenceCard({ offer, featured, founding }: { offer: ShowcaseOffer; feat
   return (
     <article className={`showcase-licence${featured ? " showcase-licence--featured" : ""}${founding ? " showcase-licence--founding" : ""}`} data-offer={offer.id}>
       <span className={`showcase-tag ${offer.window === "upcoming" ? "showcase-tag--planned" : "showcase-tag--gold"}`}>
-        {offer.window === "upcoming" && from ? `Planned from ${osloDate(from)}` : until ? `Through ${osloDate(until - 1)}` : "Announced"}
+        {offer.window === "upcoming"
+          ? (from ? `Planned from ${osloDate(from)}` : founding ? "Announced" : "After the Founding campaign")
+          : founding ? (until ? `Founding offer through ${osloDate(until - 1)}` : "Founding offer · limited time") : until ? `Through ${osloDate(until - 1)}` : "Announced"}
       </span>
       <h3>{offer.title}</h3>
       <p className="showcase-licence__price">
         {formatAmount(offer)} <span>{offer.kind === "one-time" ? "one-time" : `per ${offer.interval}`}</span>
       </p>
       <p>{offer.window === "upcoming" ? "Planned regular price for a perpetual standalone licence." : founding ? "Perpetual standalone licence with Founding Player status and the Founding PIP cosmetic entitlement." : "Perpetual standalone licence."}</p>
+      {founding && offer.window === "open" && <p className="showcase-licence__note">The Founding price is a limited-time offer. The Founding Player status and the Founding PIP cosmetic it includes are permanent.</p>}
       <p className="showcase-licence__state">
         {offer.purchasable ? <><IconCheck /> Available from HCG Store</> : <><IconLock /> Not yet for sale</>}
       </p>

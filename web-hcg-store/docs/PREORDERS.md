@@ -28,9 +28,10 @@ A paid pre-order is **payment now, licence at release**:
   - **The request:** two unticked boxes, given both or neither: consent `preorder-early-delivery` plus
     `withdrawal-acknowledgement`. Paying for a pre-order is never that request.
   - **Recorded:** as versioned consents with text hashes, and in the receipt (`terms.delivery_consent: true`).
-  - **Without it:** `deliver_after` is set to the end of the withdrawal period (24:00 Oslo on its last day). A release
-    that comes earlier is held until then (`terms.delivery_consent: false`). With HCG Payments the Store also waits
-    for the read-back's `may_deliver`, so the later of the two dates applies.
+  - **Without it:** delivery is held until the withdrawal period has ended (`terms.delivery_consent: false`). With HCG
+    Payments, the period, its end and the delivery time are HCG Payments' `delivery.withdrawal` record
+    (`hcg.withdrawal-period/1`, contract Amendment W1). The Store records it once and delivers only when a read-back
+    has `may_deliver === true` **and** its clock has reached the recorded `deliver_after`.
   - **The right of withdrawal** lapses only when a customer who made the request has had the licence delivered.
 - The licence key (including the Founding Player recognition keys) is signed and delivered only when the product has an
   approved current release **and** HCG Payments says the order may be delivered.
@@ -143,16 +144,9 @@ The simulated gateway implements the same rules (`SimulatedPayments.cancelPreord
 - **Done:** HCG Payments ran its pre-order fixture against this branch at 66fc376. The suites passed 5/5 for
   pre-orders and 21/21 with the guest-purchase suites. Both defects it found (an HTTP 500 on `fulfilment.released`, and
   the release-versus-long-stop edge case) are fixed.
-- **Findings S-1 to S-7 on 93082b3 (HCG Payments), fixed in the following commit:**
-  - S-1: the withdrawal deadline is now the end (24:00 Oslo) of the last day, as the receipt says.
-  - S-2: the hold uses the calendar rule above. The former 15 × 24 h could end up to an hour before the statutory end
-    across the October DST change, and ignored weekends and holidays.
-  - S-3: with HCG Payments, deferred orders wait for `may_deliver` (poll or `fulfilment.due`).
-  - S-4: the release time is recorded from `delivery.released_at` even while `may_deliver` is false.
-  - S-5: `fulfilment.due` is accepted.
-  - S-6/S-7: the Store keeps its own confirmation instant as the contract time (digital-purchase-terms 7.1). It is the
-    same as Stripe's or a few seconds later, so its date is never earlier than HCG Payments'. Which instant is
-    legally relevant is for counsel. What is enforced is the later of the two holds.
+- **Findings S-1 to S-7 (HCG Payments):** first fixed in the Store at 91b29db, then superseded by
+  `hcg.withdrawal-period/1` (contract Amendment W1): HCG Payments' record is authoritative and the Store keeps it.
+  Current matrix: handoffs/HCG-PAYMENTS-SHARED-CONTRACTS-2026-12-16.md.
 - **Not qualified yet:**
   - Stripe-signed webhooks and a completed hosted Stripe Checkout payment. These need the founder's computer, or a
     public test endpoint.

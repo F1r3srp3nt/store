@@ -61,6 +61,15 @@ Source: [contracts/hcg-license-v1.md](contracts/hcg-license-v1.md) **1.0.0**, wi
    It comes with 23 licence vectors and 4 revocation-list vectors, which the Store passes.
 2. **LifeOS.** Run every vector in its licence tests. Pin the contract version and the vectors' SHA-256. Fix its
    ceremony helper to use `HCG_STORE_LICENSE_SIGNING_KEY`. Confirm in a handoff.
+   - **Checked 16 Dec 2026 against `claude/lifeos-licensing` @ `8cc7830`** (the branch on GitHub; the 1.0 RC
+     `b7f9148` is local to LifeOS and was not visible): **not yet conformant.** It references the contract but does
+     not pin version 1.0.0 or the vectors' SHA-256 (`32a0b35b…a7f6`). It does not run the 23 + 4 vectors, and it has
+     no `canary.` handling. No ceremony helper or signing-key variable is on that branch. What its documentation and
+     test list describe matches 1.0.0 (not re-run here; Swift is not available in this container): test kids are
+     never trusted, an empty production key ring, revocation by `lic` covering re-issues, retired keys still
+     verifying, and identifier-free daily revocation fetches. Requested from LifeOS (see the handoff).
+   - No change to the shared contract without a coordinated version and review: any field change is a new contract
+     version, agreed by both sides.
 3. **Approval.** The founder accepts contract 1.0.0 once both sides confirm.
 
 ## Stage 3 — D15 upgrade qualification
@@ -165,3 +174,13 @@ Not prepared in this document. Each item has its own conditions and production c
 3. **The pre-order listing and its dates** (LIFEOS-PREORDER-001).
 4. **Live payments** through HCG Payments, with their own qualification.
 5. **Licensed downloads and guest commerce, with mail** ([ACCESS.md](ACCESS.md)).
+6. **Founding campaign opening.** Recorded once by HCG Payments after the founder's authorisation; the Store follows
+   it without a deploy ([LIFEOS-FOUNDING-CAMPAIGN.md](LIFEOS-FOUNDING-CAMPAIGN.md)). Before it: confirm how the
+   30 days are counted. HCG Payments ends at 24:00 on opening day + 30; the Store's withdrawn proposal ended one day
+   earlier.
+7. **Transactional email.** Founder actions F-E1–F-E6 in [EMAIL.md](EMAIL.md): DNS lookup, provider and domain
+   choice (recommended: Amazon SES `eu-north-1`, `transactional.hakmicapitalgroup.com`), account, DNS records,
+   adapter and inbox qualification. No purchase, DNS change or send without that approval.
+8. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
+   mode. Its statutory calculation (`next-working-day`) and the 60-minute operational margin remain subject to legal
+   review.

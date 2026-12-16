@@ -41,7 +41,12 @@ export interface OrderView {
   licence: { id: string; format: string; keyId: string; token: string; issuedAt: string } | null;
   downloads: { artifactId: string; fileName: string; sha256: string }[];
   downloadsAvailable: boolean; access: "purchase" | "recovery" | "claimed"; claimed: boolean; recoveryAvailable: boolean;
-  delivery?: { mode: "immediate" | "after-withdrawal-period" | "at-release"; deliverAfter: string | null; withdrawalUntil: string | null; withdrawalRequested: string | null };
+  /**
+   * The withdrawal period is HCG Payments' (hcg.withdrawal-period/1): `withdrawalUntil` is its statutory end (last
+   * instant), `withdrawalLastDay` its last day, `deliverAfter` when a held delivery can happen. All null until HCG
+   * Payments has given them. `deliveryConfirming`: the delivery is held while the Store confirms it with HCG Payments.
+   */
+  delivery?: { mode: "immediate" | "after-withdrawal-period" | "at-release"; deliverAfter: string | null; withdrawalUntil: string | null; withdrawalRequested: string | null; withdrawalLastDay?: string | null; deliveryConfirming?: boolean };
   seller?: { lines: string[] } | null;
   documents?: { id: string; language: string; version: string; sha256: string; status: string; role: string; href: string }[];
   confirmationAvailable?: boolean;

@@ -28,7 +28,7 @@ import { deliverableArtifacts } from "./access";
 import type { StoreConfig } from "./config";
 import { randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
-import { WITHDRAWAL_PERIOD_DAYS, withdrawalPeriod } from "./withdrawal-period";
+import { WITHDRAWAL_PERIOD_DAYS, checkWithdrawalRecord, withdrawalPeriod } from "./withdrawal-period";
 import { revokedCanaryIds } from "./licence-ceremony";
 import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
@@ -36,11 +36,14 @@ import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type Le
 import { assertSameOrigin, errorJson, escapeHtml, html, json, parseCookies, readBody, readJson, redirect, send } from "./http";
 import { keyDocument, licenseSigner, reissueLicense, signLicense, signRevocations, storedLicensePayload, LICENSE_FORMAT, type LicenseSigner } from "./licensing";
 import { createMailer, type Mailer } from "./mailer";
+import { deliveryFailedText, deliveryPendingText } from "./mail-templates";
 import {
   GatewayError, HcgPaymentsStoreOrders, PaymentEventSchema, RETURN_DESTINATIONS, SimulatedPayments, STORE_PAYMENTS_CONTRACT, verifyServiceRequest,
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
 } from "./payments-contract";
-import { findArtifact, findEdition, findProduct, includedTax, offerOnSale, offerWindow, productReleased, type Offer, type Registry } from "./registry";
+import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerOnSale, offerWindow, productReleased, type Offer, type Registry } from "./registry";
+import { existsSync, readFileSync } from "node:fs";
+import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
 import type { Session } from "./sessions";
 
@@ -105,6 +108,8 @@ interface OrderRow {
   created_at: number; expires_at: number; updated_at: number;
   delivery_mode: "immediate" | "after-withdrawal-period" | "at-release"; deliver_after: number | null; language: string | null; legal_set: string | null;
   confirmed_at: number | null; withdrawal_requested_at: number | null;
+  withdrawal_record: string | null; withdrawal_recorded_at: number | null; withdrawal_ends_at: number | null; withdrawal_last_day: string | null;
+  withdrawal_deliver_after: number | null; delivery_hold_reason: string | null;
   paid_at: number | null; paid_at_source: string | null; licence_entitlements: string | null;
   founding_late_refund: "requested" | "completed" | "failed" | null; founding_late_refund_requested_at: number | null;
   founding_late_refund_updated_at: number | null; founding_late_refund_ref: string | null;
@@ -114,6 +119,10 @@ interface OrderRow {
   preorder_cancel_requested_at: number | null; preorder_cancel_updated_at: number | null; preorder_cancel_ref: string | null;
   preorder_released_at: number | null;
 }
+type OrderMailTemplate = "receipt" | "licence-revoked" | "licence-delivered" | "delivery-pending" | "delivery-failed" | "withdrawal-received" | "refund-confirmed" | "founding-late-refund" | "preorder-cancelled" | "interest-confirm";
+/** Notices an order gets at most once (docs/EMAIL.md, idempotency). */
+const ONCE_PER_ORDER: ReadonlySet<OrderMailTemplate> = new Set(["receipt", "licence-delivered", "delivery-pending", "delivery-failed", "withdrawal-received", "founding-late-refund", "preorder-cancelled"]);
+
 /**
  * The licence entitlements an order receives (claim `ent`). Since migration 22 they are decided once, when the payment
  * is confirmed, and recorded on the order (`licence_entitlements`): the offer's entitlements, because a founding order
@@ -264,6 +273,23 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       gateway = simulated;
     } else if (cfg.hcgPayments) gateway = new HcgPaymentsStoreOrders(cfg.hcgPayments, now, deps.paymentsFetch);
   }
+  // Campaign authority (offer-windows.ts): HCG Payments' offer windows, or (test mode, simulated gateway) its stand-in.
+  let offerWindows: OfferWindows | null = null;
+  if (gateway instanceof HcgPaymentsStoreOrders) {
+    const payments = gateway;
+    offerWindows = new OfferWindows(() => payments.offers(), now);
+  } else if (simulated && cfg.mode === "test") {
+    const f = cfg.simulatedPaymentsOffersFile;
+    const file = existsSync(f) ? SimulatedOffersFileSchema.parse(JSON.parse(readFileSync(f, "utf8"))) : { offers: [] };
+    offerWindows = new OfferWindows(async () => simulatedOffersWire(file, registry.offers, now()), now);
+  }
+  if (offerWindows) {
+    registry.windows = offerWindows.windowOf;
+    void offerWindows.refresh();
+  }
+  /** Before reading offer windows for a page or a checkout: HCG Payments' view no older than `maxAge`. */
+  const freshWindows = (maxAge?: number) => offerWindows?.ensureFresh(maxAge) ?? Promise.resolve();
+
   const legal = deps.legal ?? null;
   const legalMode: "test" | "live" = cfg.mode === "test" ? "test" : "live";
   const seller = legal?.seller ?? null;
@@ -364,13 +390,17 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    * licence are unique per order, and nothing here can charge the customer. A failure leaves the order in
    * fulfillment_pending (payment success is kept apart from fulfilment success) for a later retry.
    */
-  function fulfil(orderId: string, releasedAt?: number): OrderRow {
+  function fulfil(orderId: string, releasedAt?: number, authorized = false): OrderRow {
     let o = getOrder(orderId)!;
     // A founding payment confirmed after its reservation is refunded, never fulfilled (B6); one whose payment time is
     // not established is held for reconciliation.
     if (o.founding_late_refund !== null || o.payment_timing_hold === "held") return o;
-    // Deferred delivery: nothing is delivered before the withdrawal period has ended, or while a withdrawal is pending.
-    if (o.status === "payment_confirmed" && o.delivery_mode === "after-withdrawal-period" && (o.withdrawal_requested_at !== null || o.deliver_after === null || now() < o.deliver_after)) return o;
+    // A paid order is delivered only through the delivery gate (authorize: HCG Payments' fresh authorization and the
+    // authoritative withdrawal period). A retry of a fulfilment that already passed the gate starts from fulfillment_pending.
+    if (o.status === "payment_confirmed" && (!authorized || o.delivery_hold_reason !== null)) return o;
+    // Defence in depth: whoever calls, nothing held for the withdrawal period is delivered before HCG Payments' recorded
+    // deliver_after, or while a withdrawal notice is pending.
+    if (o.status === "payment_confirmed" && withdrawalHeld(o) && (!heldTimeReached(o) || (o.delivery_mode === "after-withdrawal-period" && o.withdrawal_requested_at !== null))) return o;
     // Pre-orders: nothing is delivered before the release, or once a cancellation (customer or long-stop) began.
     if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o, releasedAt)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
@@ -404,7 +434,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const msg = e instanceof Error ? e.message.slice(0, 200) : "fulfilment_failed";
       db.prepare("UPDATE orders SET fulfilment_error = ?, updated_at = ? WHERE id = ?").run(msg, now(), orderId);
       db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, 'fulfillment_pending', 'fulfillment_pending', 'fulfilment_failed', ?)").run(orderId, now(), JSON.stringify({ error: msg }));
-      return getOrder(orderId)!;
+      const failed = getOrder(orderId)!;
+      // At payment confirmation the notice follows the order confirmation (afterDecision); later failures notify here.
+      if (db.prepare("SELECT 1 FROM order_events WHERE order_id = ? AND cause = 'notice' AND json_extract(detail, '$.template') = 'receipt'").get(orderId))
+        notify(failed, "delivery-failed", deliveryFailedText(langOf(failed), failed.reference));
+      return failed;
     }
   }
 
@@ -464,8 +498,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    */
   function preorderDeliverable(o: OrderRow, releasedAt?: number): boolean {
     if (!preorderReleasable(o)) return false;
-    // Kept withdrawal right (no consent to delivery inside the period): held until the day after the period ends.
-    if (o.deliver_after !== null && now() < o.deliver_after) return false;
+    // Kept withdrawal right (no consent to delivery inside the period): held until HCG Payments' recorded deliver_after.
+    if (withdrawalHeld(o) && !heldTimeReached(o)) return false;
     const rel = releasedAt ?? o.preorder_released_at ?? undefined;
     if (o.preorder_long_stop === null) return true;
     return rel !== undefined ? rel <= o.preorder_long_stop : now() < o.preorder_long_stop;
@@ -494,14 +528,146 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   /** Retries fulfilment of a paid, unfulfilled order (operator, completion page, or event redelivery). Never charges. */
+  /** The licence-delivered notice, separate from the order confirmation; at most once per order. */
+  function deliveredNotice(done: OrderRow) {
+    const nb = langOf(done) === "nb";
+    notify(done, "licence-delivered", done.delivery_mode === "immediate"
+      ? (nb ? `Lisensen for ordre ${done.reference} er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.` : `The licence for order ${done.reference} has been delivered. Find it with “Recover purchases” and the email address you bought with.`)
+      : done.delivery_mode === "at-release"
+      ? (nb ? `${findProduct(registry, done.product_id)?.name ?? done.product_id} er utgitt, og lisensen for forhåndsbestillingen ${done.reference} er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
+        : `${findProduct(registry, done.product_id)?.name ?? done.product_id} is released and the licence for pre-order ${done.reference} has been delivered. Find it with “Recover purchases” and the email address you bought with.`)
+      : nb
+        ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
+        : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
+  }
+
   function retryFulfilment(orderId: string): OrderRow | null {
     const o = getOrder(orderId);
     if (!o) return null;
     if (o.status !== "fulfillment_pending" && o.status !== "payment_confirmed") return o;
     if (o.founding_late_refund !== null || o.payment_timing_hold === "held" || o.preorder_cancel !== null) return o;
-    if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o)) return o;
     if (o.fulfilment_attempts >= MAX_FULFILMENT_ATTEMPTS) return o;
-    return fulfil(orderId);
+    // Not yet through the delivery gate: only with a fresh read-back (simulated gateway: synchronous). With HCG Payments
+    // the periodic poll (preorderRelease) reads it back and delivers.
+    if (o.status === "payment_confirmed") {
+      if (o.delivery_mode === "at-release" && !preorderDeliverable(o)) return o;
+      const view = simulatedView(o);
+      if (!view) return o;
+      return deliverDue(o, view, undefined, "retry") ? getOrder(orderId)! : getOrder(orderId)!;
+    }
+    const done = fulfil(orderId);
+    if (done.status === "fulfilled") deliveredNotice(done);
+    return done;
+  }
+
+  // ------------------------------------------------------------ delivery gate (hcg.withdrawal-period/1)
+
+  /** The customer kept the right of withdrawal at checkout: nothing is delivered before the period has ended. */
+  function withdrawalHeld(o: OrderRow): boolean {
+    return o.delivery_mode === "after-withdrawal-period" || (o.delivery_mode === "at-release" && o.delivery_consent_at === 0);
+  }
+  /**
+   * HCG Payments' recorded deliver_after is reached on the Store's clock; an order confirmed before the contract also
+   * keeps the deliver_after it recorded then (never rewritten, never earlier).
+   */
+  function heldTimeReached(o: OrderRow): boolean {
+    const t = now();
+    return o.withdrawal_deliver_after !== null && t >= o.withdrawal_deliver_after && (o.deliver_after === null || t >= o.deliver_after);
+  }
+  /** The earliest delivery instant to tell a customer whose delivery is held (null until HCG Payments' record exists). */
+  function heldDeliverFrom(o: OrderRow): number | null {
+    if (!withdrawalHeld(o) || o.withdrawal_deliver_after === null) return null;
+    return Math.max(o.withdrawal_deliver_after, o.deliver_after ?? 0);
+  }
+  /** Record-class holds stay until a valid record is adopted; "withdrawal_record_changed" stays until staff resolve it. */
+  const isRecordHold = (r: string | null) => r !== null && r.startsWith("withdrawal_");
+
+  /** Sets (or clears, with null) the order's delivery hold reason, once per change, with an order event. */
+  function setHold(o: OrderRow, reason: string | null, via: string, detail?: Record<string, unknown>): OrderRow {
+    if (o.delivery_hold_reason === reason) return o;
+    // A diagnostic (HCG Payments not authorizing, unreachable) never hides a record problem.
+    if (reason !== null && reason.startsWith("payments_") && isRecordHold(o.delivery_hold_reason)) return o;
+    const t = now();
+    db.prepare("UPDATE orders SET delivery_hold_reason = ?, updated_at = ? WHERE id = ?").run(reason, t, o.id);
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, ?, ?)").run(
+      o.id, t, o.status, o.status, reason === null ? "delivery_hold_cleared" : "delivery_held", JSON.stringify({ reason: reason ?? o.delivery_hold_reason, via, ...(detail ?? {}) }));
+    const cur = getOrder(o.id)!;
+    // The customer hears once if delivery is held past the moment they were told (never for a dispute or a refund).
+    const blockedBy = Array.isArray(detail?.blockedBy) ? (detail.blockedBy as string[]) : [];
+    const promised = cur.delivery_mode === "at-release" ? cur.preorder_released_at !== null : !withdrawalHeld(cur) || heldTimeReached(cur);
+    if (reason !== null && promised && (cur.status === "payment_confirmed" || cur.status === "fulfillment_pending") && !blockedBy.some((b) => b === "dispute" || b === "ended_by_refund"))
+      notify(cur, "delivery-pending", deliveryPendingText(langOf(cur), cur.reference));
+    return cur;
+  }
+
+  /**
+   * Records HCG Payments' authoritative withdrawal period on the order, once (S-2, S-7: the contract time is HCG
+   * Payments' `contract_at`, the provider's payment time). Validated by checkWithdrawalRecord, including the Store's
+   * defensive calculation, which only detects discrepancies. A held order without a valid record is held with the
+   * reason; a later read-back that differs from the fixed record holds it as "withdrawal_record_changed". Never
+   * recomputes or rewrites a recorded period.
+   */
+  function adoptWithdrawal(o: OrderRow, view: PaymentRequestView, via: string): OrderRow {
+    const held = withdrawalHeld(o);
+    const raw = view.delivery?.withdrawal;
+    // An HCG Payments client without deferred delivery gives no period; an immediate delivery needs only may_deliver.
+    if ((raw === undefined || raw === null) && !held && o.withdrawal_record === null) return o;
+    const succeeded = view.succeeded_at ? Date.parse(view.succeeded_at) : NaN;
+    const c = checkWithdrawalRecord(raw, { held, succeededAt: Number.isFinite(succeeded) ? succeeded : null, orderCreatedAt: o.created_at, receivedAt: o.confirmed_at ?? now() });
+    if (o.withdrawal_record !== null) {
+      const fixed = JSON.parse(o.withdrawal_record) as { contract_at: string };
+      if (c.ok && c.record.endsAt === o.withdrawal_ends_at && c.record.deliverAfter === o.withdrawal_deliver_after && c.record.lastDay === o.withdrawal_last_day && c.record.contractAt === Date.parse(fixed.contract_at)) return o;
+      return setHold(o, "withdrawal_record_changed", via, c.ok
+        ? { recorded: { lastDay: o.withdrawal_last_day, endsAt: new Date(o.withdrawal_ends_at!).toISOString(), deliverAfter: new Date(o.withdrawal_deliver_after!).toISOString() },
+            received: { lastDay: c.record.lastDay, endsAt: new Date(c.record.endsAt).toISOString(), deliverAfter: new Date(c.record.deliverAfter).toISOString() } }
+        : { received: c.reason });
+    }
+    if (!c.ok) {
+      if (held) return setHold(o, c.reason, via, { detail: c.detail });
+      // Not gating delivery: noted once (at confirmation) for staff; the withdrawal-notice deadline then stays unknown.
+      if (via === "payment.confirmed") db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'withdrawal_record_rejected', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ reason: c.reason, detail: c.detail }));
+      return o;
+    }
+    const r = c.record;
+    const wire = {
+      calculation: r.calculation, rule: r.rule, delivery_held: r.deliveryHeld, contract_at_source: "provider_payment_time", contract_at: new Date(r.contractAt).toISOString(),
+      contract_date: r.contractDate, last_day: r.lastDay, extended_from: r.extendedFrom, ends_at: new Date(r.endsAt).toISOString(), margin_minutes: r.marginMinutes, deliver_after: new Date(r.deliverAfter).toISOString(),
+    };
+    const t = now();
+    db.prepare(`UPDATE orders SET withdrawal_record = ?, withdrawal_recorded_at = ?, withdrawal_ends_at = ?, withdrawal_last_day = ?, withdrawal_deliver_after = ?,
+      deliver_after = CASE WHEN ? = 1 AND deliver_after IS NULL THEN ? ELSE deliver_after END, updated_at = ? WHERE id = ? AND withdrawal_record IS NULL`)
+      .run(JSON.stringify(wire), t, r.endsAt, r.lastDay, r.deliverAfter, held ? 1 : 0, r.deliverAfter, t, o.id);
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'withdrawal_recorded', ?)").run(o.id, t, o.status, o.status, JSON.stringify({
+      via, calculation: r.calculation, rule: r.rule, lastDay: r.lastDay, endsAt: wire.ends_at, deliverAfter: wire.deliver_after, held,
+      // Confirmed before the contract: the Store's own earlier date stays as an additional floor (never rewritten).
+      ...(held && o.deliver_after !== null && o.deliver_after !== r.deliverAfter ? { keptStoreDeliverAfter: new Date(o.deliver_after).toISOString() } : {}),
+    }));
+    const cur = getOrder(o.id)!;
+    return isRecordHold(cur.delivery_hold_reason) && cur.delivery_hold_reason !== "withdrawal_record_changed" ? setHold(cur, null, via) : cur;
+  }
+
+  /**
+   * The delivery gate (founder direction, 16 Dec 2026). A delivery needs BOTH HCG Payments' authorization in a fresh
+   * read-back (`may_deliver`) AND, when the customer kept the right of withdrawal, the Store's clock at or past HCG
+   * Payments' recorded `deliver_after`. Missing, invalid, inconsistent or unavailable → held, with the reason recorded.
+   */
+  function authorize(o0: OrderRow, view: PaymentRequestView | null, via: string): { ok: boolean; o: OrderRow } {
+    if (!view) return { ok: false, o: setHold(o0, "payments_unavailable", via) };
+    const o = adoptWithdrawal(o0, view, via);
+    if (isRecordHold(o.delivery_hold_reason)) return { ok: false, o };
+    if (withdrawalHeld(o) && !heldTimeReached(o)) return { ok: false, o };
+    if (view.may_deliver !== true) {
+      const blocked = view.delivery?.eligibility?.blocked_by ?? [];
+      // Awaiting the product's release is the normal state of a pre-order, not a hold.
+      if (blocked.length === 1 && blocked[0] === "awaiting_release") return { ok: false, o };
+      return { ok: false, o: setHold(o, "payments_not_authorized", via, { blockedBy: blocked, mayDeliver: view.may_deliver ?? null }) };
+    }
+    return { ok: true, o: o.delivery_hold_reason !== null ? setHold(o, null, via) : o };
+  }
+
+  /** The simulated gateway's read-back, synchronously (test mode only). */
+  function simulatedView(o: OrderRow): PaymentRequestView | null {
+    return simulated && o.payment_request_id ? simulated.peek(o.payment_request_id) : null;
   }
 
   // ------------------------------------------------------------ ownership
@@ -551,14 +717,16 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return {
       id: o.id, title: o.title, productId: o.productId, productName: product?.name ?? o.productId, editionId: o.editionId, editionName: edition?.name ?? null,
       currency: o.currency, amount: o.unitAmount, taxAmount: o.tax ? includedTax(o.unitAmount, o.tax.rateBasisPoints) : null, taxRateBasisPoints: o.tax?.rateBasisPoints ?? null,
-      taxLabel: o.tax?.label ?? null, taxJurisdiction: o.tax?.jurisdiction ?? null, licence: o.licence, availableUntil: o.availableUntil, window: offerWindow(o, now()),
+      taxLabel: o.tax?.label ?? null, taxJurisdiction: o.tax?.jurisdiction ?? null, licence: o.licence, availableUntil: offerDates(o, now(), registry.windows).availableUntil, window: offerWindow(o, now(), registry.windows),
+      // The temporary Founding offer (HCG Payments' campaign) is shown apart from the permanent entitlements it grants.
+      campaign: o.windowAuthority === "hcg-payments" ? (registry.windows?.(o, now()).campaign ?? null) : null,
       summary: product?.summary ?? null, systemRequirements: o.systemRequirements, compatibility: o.compatibility,
       preorder: isPreorder(o) && o.preorder ? {
         expectedDelivery: o.preorder.expectedDelivery, longStop: o.preorder.longStop, platforms: o.preorder.platforms, includedAtDelivery: o.preorder.includedAtDelivery,
         available: preordersAvailable,
       } : null,
       licenceEntitlements: o.licence?.entitlements ?? [],
-      purchasable: ready && guestEligible(o) && offerOnSale(o, now()) && (!isPreorder(o) || preordersAvailable),
+      purchasable: ready && guestEligible(o) && offerOnSale(o, now(), registry.windows) && (!isPreorder(o) || preordersAvailable),
     };
   }
   const guestEligible = (o: Offer) => o.customerTypes.includes("guest") && o.kind === "one-time" && !!o.tax && !!o.licence && taxConsistent(o) && (!legal || o.systemRequirements.length > 0 || legalMode === "test");
@@ -575,8 +743,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const t = now();
     const offer = registry.offers.find((o) => o.id === body.offerId);
     if (!offer || offer.status !== "approved-for-sale" || !guestEligible(offer)) return errorJson(res, 404, "not_for_sale", "This product cannot be bought without an HCG account.");
-    // The server's clock decides the offer window, whatever the page shows.
-    const w = offerWindow(offer, t);
+    // The offer window is HCG Payments' for a campaign offer (read again if older than 30 s, so a purchase at a boundary
+    // uses a recent view), the offer file's otherwise; the server's clock decides where now lies, whatever the page shows.
+    if (offer.windowAuthority === "hcg-payments") await freshWindows();
+    const w = offerWindow(offer, t, registry.windows);
+    if (w === "unavailable") return errorJson(res, 503, "offer_unavailable", "This offer cannot be bought right now. Try again in a few minutes. Nothing was charged.");
     if (w === "ended") return errorJson(res, 410, "offer_ended", "This offer has ended. Nothing was charged.");
     if (w === "upcoming") return errorJson(res, 409, "offer_not_open", "This offer is not open yet. Nothing was charged.");
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
@@ -753,8 +924,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       downloadsAvailable: downloads.length > 0,
       access: owner.via, claimed: !!c?.claimed_sub, recoveryAvailable: mailer.transport !== "none",
       delivery: {
-        mode: o.delivery_mode, deliverAfter: o.deliver_after ? new Date(o.deliver_after).toISOString() : null,
-        withdrawalUntil: o.confirmed_at ? new Date(withdrawalDeadline(o)).toISOString() : null,
+        // S-6: HCG Payments' recorded period only (never a Store date, never the margin as a deadline). The page shows
+        // dates; `deliverAfter` is when a held delivery can happen, `withdrawalUntil` the last instant to withdraw.
+        mode: o.delivery_mode, deliverAfter: heldDeliverFrom(o) !== null ? new Date(heldDeliverFrom(o)!).toISOString() : null,
+        withdrawalUntil: withdrawalDeadline(o) !== null ? new Date(withdrawalDeadline(o)!).toISOString() : null,
+        withdrawalLastDay: o.withdrawal_last_day,
+        // Held beyond HCG Payments' record (staff see the reason); the customer only sees that delivery is being confirmed.
+        deliveryConfirming: o.status === "payment_confirmed" && o.delivery_hold_reason !== null,
         withdrawalRequested: o.withdrawal_requested_at ? new Date(o.withdrawal_requested_at).toISOString() : null,
       },
       preorder: o.delivery_mode === "at-release" ? {
@@ -805,7 +981,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       return json(res, 202, { orderId: cur.id, cancellation: cur.preorder_cancel, status: cur.status });
     }
     const t = now();
-    const within = t <= withdrawalDeadline(o);
+    // S-1: HCG Payments' ends_at (exclusive). Without its record (not yet known), classified in the customer's favour.
+    const deadline = withdrawalDeadline(o);
+    const within = t <= (deadline ?? withdrawalDeadlineEstimate(o));
     // The right lapses only when delivery began with consent and acknowledgement (immediate mode, or a pre-order whose
     // customer asked for delivery at release inside the period), and the licence was delivered.
     const lapsed = (o.delivery_mode === "immediate" || (o.delivery_mode === "at-release" && o.delivery_consent_at !== 0)) && !!entitlementOf(o.id);
@@ -815,7 +993,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       if (cur.withdrawal_requested_at !== null) return false;
       db.prepare("INSERT INTO withdrawal_requests (id, order_id, at, within_period, right_status, channel) VALUES (?, ?, ?, ?, ?, 'store-order-page')").run(`wdr_${randomToken(12)}`, o.id, t, within ? 1 : 0, rightStatus);
       db.prepare("UPDATE orders SET withdrawal_requested_at = ?, updated_at = ? WHERE id = ?").run(t, t, o.id);
-      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'withdrawal_requested', ?)").run(o.id, t, cur.status, cur.status, JSON.stringify({ rightStatus }));
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'withdrawal_requested', ?)").run(o.id, t, cur.status, cur.status, JSON.stringify({ rightStatus, basis: deadline !== null ? "hcg-payments" : "store-estimate-favouring-customer" }));
       return true;
     });
     const cur = getOrder(o.id)!;
@@ -1006,31 +1184,37 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
             db.prepare("DELETE FROM payment_event_receipts WHERE event_id = ?").run(e.event_id);
             return "retry";
           }
-          if (o.payment_timing_hold === "held") return outcome(decideHeld(o, view, e.type));
+          if (o.payment_timing_hold === "held") {
+            const d = decideHeld(o, view, e.type);
+            adoptWithdrawal(getOrder(o.id)!, view, e.type);
+            return outcome(d);
+          }
           if (PAID.includes(o.status)) return outcome("already_confirmed");
           const t = now();
           const paid = paidAt(o, view, t);
           const offer = offerOf(o);
-          // The contract is formed now (digital-purchase-terms 7.1), so the withdrawal period runs from now. Without consent to
-          // delivery inside it (deferred orders, and pre-orders without the optional consent) nothing is delivered before
-          // the day after it ends, even if the release comes sooner.
-          const deliverAfter = o.delivery_mode === "after-withdrawal-period" || (o.delivery_mode === "at-release" && o.delivery_consent_at === 0) ? withdrawalPeriod(t).endsAt : null;
+          // S-2/S-7: the withdrawal period is HCG Payments' (hcg.withdrawal-period/1, from the provider's payment time),
+          // recorded from this read-back below (adoptWithdrawal); the Store computes none of its own. Without consent to
+          // delivery inside it, nothing is delivered before its deliver_after, even if the release comes sooner.
+          const deliverAfter = null;
           if (offer?.licence?.entitlements?.length && paid.source.startsWith("receipt")) {
             // Founder ruling (relayed by HCG Payments, 14 Dec 2026): if the authoritative payment time cannot be
             // established, hold fulfilment for reconciliation rather than guess from the Store's receipt time.
-            transition(o, "payment_confirmed", e.type, { event: e.event_id, deliverAfter, timingHeld: paid.source }, {
+            transition(o, "payment_confirmed", e.type, { event: e.event_id, timingHeld: paid.source }, {
               verified_payment_event_id: e.event_id, late_payment: o.status === "cancelled" ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter, payment_timing_hold: "held",
             });
+            adoptWithdrawal(getOrder(o.id)!, view, e.type);
             return outcome("confirmed_timing_held");
           }
           const late = o.status === "cancelled" || paid.at > o.expires_at;
           const held = foundingLate(o, offer, paid.at);
           const ent = held || !offer ? [] : [...(offer.licence?.entitlements ?? [])];
-          transition(o, "payment_confirmed", e.type, { event: e.event_id, late, deliverAfter, paidAt: paid.at, paidAtSource: paid.source, ...(held ? { foundingLate: true } : {}) }, {
+          transition(o, "payment_confirmed", e.type, { event: e.event_id, late, paidAt: paid.at, paidAtSource: paid.source, ...(held ? { foundingLate: true } : {}) }, {
             verified_payment_event_id: e.event_id, late_payment: late ? 1 : 0, confirmed_at: t, deliver_after: deliverAfter,
             paid_at: paid.at, paid_at_source: paid.source, licence_entitlements: JSON.stringify(ent),
             ...(held ? { founding_late_refund: "requested", founding_late_refund_requested_at: t, founding_late_refund_updated_at: t } : {}),
           });
+          adoptWithdrawal(getOrder(o.id)!, view, e.type);
           return outcome(held ? "confirmed_founding_late" : "confirmed");
         }
         case "payment.failed":
@@ -1092,7 +1276,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         case "fulfilment.due":
           // HCG Payments: a delivery held for the withdrawal period may now be made (its read-back says may_deliver).
           if (o.delivery_mode === "after-withdrawal-period") {
-            if (o.status !== "payment_confirmed" || view.may_deliver !== true || o.deliver_after === null || now() < o.deliver_after) return outcome("ignored");
+            // S-3: HCG Payments' authorization and its recorded deliver_after on the Store's clock (authorize).
+            if (o.status !== "payment_confirmed" || o.withdrawal_requested_at !== null || !authorize(o, view, e.type).ok) return outcome("ignored");
             return outcome("release_due");
           }
         // falls through: a pre-order is handled as its release
@@ -1102,8 +1287,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           // Delivery itself runs after this transaction commits (fulfilment opens its own transactions).
           if (o.delivery_mode !== "at-release" || o.status !== "payment_confirmed") return outcome("ignored");
           // The release time is recorded even while delivery is held, so the long-stop never refunds a release in time.
-          const rel = noteRelease(o, paymentsReleasedAt(view));
-          const held = rel.deliver_after !== null && now() < rel.deliver_after;
+          const rel = noteRelease(adoptWithdrawal(o, view, e.type), paymentsReleasedAt(view));
+          const held = withdrawalHeld(rel) && !heldTimeReached(rel);
           if (view.may_deliver !== true) return outcome(view.delivery?.state === "released" && held ? "release_noted_withdrawal_period" : "release_noted");
           if (!preorderDeliverable(rel, paymentsReleasedAt(view))) return outcome(held ? "release_noted_withdrawal_period" : "release_noted");
           return outcome("release_due");
@@ -1130,23 +1315,28 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     });
     if (confirmedNow === "release_due") {
       // fulfilment.released: delivered after the event is recorded, in its own step (as the release poll does).
-      const r = deliverDue(getOrder(o0.id)!, paymentsReleasedAt(view)) ? "delivered" : "delivery_pending";
+      const r = deliverDue(getOrder(o0.id)!, view, paymentsReleasedAt(view), e.type) ? "delivered" : "delivery_pending";
       db.prepare("UPDATE payment_event_receipts SET outcome = ? WHERE event_id = ?").run(r, e.event_id);
       return r;
     }
     // Fulfilment runs after the payment is recorded, in its own step: its failure never undoes the payment.
-    afterDecision(o0.id, confirmedNow);
+    afterDecision(o0.id, confirmedNow, view);
     return confirmedNow;
   }
 
   /** Fulfilment and notices after a payment decision, outside its transaction (a failure never undoes the payment). */
-  function afterDecision(orderId: string, decision: string) {
+  function afterDecision(orderId: string, decision: string, view: PaymentRequestView) {
     if (decision === "confirmed_founding_late") {
       notify(getOrder(orderId)!, "founding-late-refund", foundingLateText(getOrder(orderId)!));
     } else if (decision === "confirmed") {
-      const done = fulfil(orderId);
+      // Held orders (withdrawal period) pass the gate later; an immediate one now, if HCG Payments authorizes it.
+      const gate = transaction(db, () => authorize(getOrder(orderId)!, view, "payment.confirmed"));
+      const done = gate.ok ? fulfil(orderId, undefined, true) : getOrder(orderId)!;
       // The durable purchase confirmation (angrerettloven: confirmation on a durable medium), in the buyer's language.
       notify(done, "receipt", confirmationText(done));
+      // Licence delivery is its own message, after the order confirmation; so is a failed first delivery.
+      if (done.status === "fulfilled") deliveredNotice(done);
+      else if (done.status === "fulfillment_pending" && done.fulfilment_error) notify(done, "delivery-failed", deliveryFailedText(langOf(done), done.reference));
     }
   }
 
@@ -1177,8 +1367,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!gateway) return "payments_not_configured";
     const view = await gateway.get(o.payment_request_id);
     if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency) return "payment_mismatch";
-    const decision = transaction(db, () => decideHeld(getOrder(orderId)!, view, "operator"));
-    afterDecision(orderId, decision);
+    const decision = transaction(db, () => {
+      const d = decideHeld(getOrder(orderId)!, view, "operator");
+      adoptWithdrawal(getOrder(orderId)!, view, "operator");
+      return d;
+    });
+    afterDecision(orderId, decision, view);
     return decision;
   }
 
@@ -1204,10 +1398,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const money = (minor: number, currency: string, lang: LegalLanguage) => new Intl.NumberFormat(lang === "nb" ? "nb-NO" : "en-GB", { style: "currency", currency }).format(minor / 100);
 
   /** Sends a notice to the order's email address and records that it was sent (never the content). */
-  function notify(o: OrderRow, template: "receipt" | "licence-revoked" | "licence-delivered" | "withdrawal-received" | "refund-confirmed" | "founding-late-refund" | "preorder-cancelled" | "interest-confirm", body: string) {
+  function notify(o: OrderRow, template: OrderMailTemplate, body: string) {
     const c = o.guest_customer_id ? getCustomer(o.guest_customer_id) : undefined;
     const email = c ? unseal(cfg.secretKey, c.email_sealed, `guest-email:${c.id}`) : null;
-    const sent = email ? mailer.send(email, template, body) : false;
+    // One message per order for the once-only notices, however often the event that causes it is processed.
+    const key = ONCE_PER_ORDER.has(template) ? `order:${o.id}:${template}` : undefined;
+    if (key && db.prepare("SELECT 1 FROM order_events WHERE order_id = ? AND cause = 'notice' AND json_extract(detail, '$.template') = ? AND json_extract(detail, '$.sent') = 1").get(o.id, template)) return;
+    const sent = email ? mailer.send(email, template, body, { key, lang: langOf(o), reference: o.reference }) : false;
     db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'notice', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ template, sent }));
   }
 
@@ -1218,12 +1415,16 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return db.prepare("SELECT consent_id, text_version, language, text_sha256, at FROM order_consents WHERE order_id = ? ORDER BY at, consent_id").all(orderId) as { consent_id: keyof typeof CONSENT_TEXTS; text_version: string; language: LegalLanguage; text_sha256: string; at: number }[];
   }
   /**
-   * The last instant of the withdrawal period: the end (24:00 Oslo) of its last day, counted from the contract date
-   * (the Store's order confirmation, digital-purchase-terms 7.1). HCG Payments counts from Stripe's payment time with
-   * the same calendar rule; the Store also waits for its `may_deliver`, so the later of the two is what is enforced,
-   * and the Store's date shown to the customer is never earlier than HCG Payments'.
+   * S-1: the last instant of the withdrawal period, from HCG Payments' recorded record (hcg.withdrawal-period/1):
+   * `ends_at` (24:00 Oslo after the last day, exclusive) − 1 ms. Null until HCG Payments has given it.
    */
-  const withdrawalDeadline = (o: OrderRow) => withdrawalPeriod(o.confirmed_at ?? o.created_at).endsAt - 1;
+  const withdrawalDeadline = (o: OrderRow): number | null => (o.withdrawal_ends_at !== null ? o.withdrawal_ends_at - 1 : null);
+  /**
+   * Without HCG Payments' record only: classifies a withdrawal notice in the customer's favour (the later of the
+   * Store's estimates from its confirmation and from the payment time). Never shown, never enforced against a customer.
+   */
+  const withdrawalDeadlineEstimate = (o: OrderRow): number =>
+    Math.max(withdrawalPeriod(o.confirmed_at ?? o.created_at).endsAt, o.paid_at !== null ? withdrawalPeriod(o.paid_at).endsAt : 0) - 1;
 
   /** B6: the payment came after the reservation ended, so no licence is issued and the full amount is refunded. */
   function foundingLateText(o: OrderRow): string {
@@ -1280,7 +1481,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         `${nb ? "Forventet levering" : "Expected delivery"}: ${o.preorder_expected_delivery ? oslo(o.preorder_expected_delivery, lang, false) : "—"}`,
         `${nb ? "Siste leveringsfrist" : "Long-stop date"}: ${o.preorder_long_stop ? oslo(o.preorder_long_stop, lang, false) : "—"}. ${nb ? "Er den ikke utgitt innen da, får du hele beløpet tilbake automatisk." : "If it has not been released by then, you are refunded in full automatically."}`,
         nb ? "Du kan avbestille og få hele beløpet tilbake når som helst før levering, på ordresiden eller ved å kontakte kundeservice." : "You can cancel for a full refund at any time before delivery, on the order page or by contacting customer support.",
-        `${nb ? "Angrerett: 14 dager fra avtalen ble inngått, til og med" : "Right of withdrawal: 14 days from the contract date, until the end of"} ${oslo(withdrawalDeadline(o), lang, false)}.`,
+        withdrawalLine(o, lang),
       );
       if (o.delivery_consent_at !== 0) {
         const c = consentsOf(o.id).find((x) => x.consent_id === "preorder-early-delivery");
@@ -1289,8 +1490,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
           : `You expressly asked for delivery at release even if it comes before the withdrawal period ends, and acknowledged that the right of withdrawal is lost once delivery begins${c ? ` (${oslo(c.at, lang)})` : ""}.`);
       } else {
         lines.push(nb
-          ? `Du har beholdt angreretten. Kommer utgivelsen før angrefristen er ute, leveres lisensen ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "dagen etter at angrefristen er ute"}.`
-          : `You kept your right of withdrawal. If the release comes before the withdrawal period ends, the licence is delivered on ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "the day after the withdrawal period ends"}.`);
+          ? `Du har beholdt angreretten. Kommer utgivelsen før angrefristen er ute, leveres lisensen ${heldDeliverFrom(o) !== null ? oslo(heldDeliverFrom(o)!, lang, false) : "dagen etter at angrefristen er ute"}.`
+          : `You kept your right of withdrawal. If the release comes before the withdrawal period ends, the licence is delivered on ${heldDeliverFrom(o) !== null ? oslo(heldDeliverFrom(o)!, lang, false) : "the day after the withdrawal period ends"}.`);
       }
       lines.push(nb ? "Rettighetene dine ved mangler gjelder uansett." : "Your rights if the product is faulty apply in any case.");
       const ent = o.licence_entitlements ? (JSON.parse(o.licence_entitlements) as string[]) : [];
@@ -1298,8 +1499,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     } else if (o.delivery_mode === "after-withdrawal-period") {
       lines.push(
         nb ? "Levering: etter angrefristen. Du har beholdt angreretten." : "Delivery: after the withdrawal period. You have kept your right of withdrawal.",
-        `${nb ? "Du kan gå fra avtalen til og med" : "You may withdraw until the end of"} ${oslo(withdrawalDeadline(o), lang, false)}.`,
-        `${nb ? "Lisensen leveres" : "The licence will be delivered on"} ${o.deliver_after ? oslo(o.deliver_after, lang, false) : "—"}.`,
+        withdrawalDeadline(o) !== null
+          ? `${nb ? "Du kan gå fra avtalen til og med" : "You may withdraw until the end of"} ${oslo(withdrawalDeadline(o)!, lang, false)}.`
+          : (nb ? "Du kan gå fra avtalen i 14 dager fra avtalen ble inngått (dagen betalingen ble bekreftet). Den nøyaktige siste dagen står på ordresiden." : "You may withdraw for 14 days from the contract date (the day your payment was confirmed). The exact last day is shown on your order page."),
+        heldDeliverFrom(o) !== null
+          ? `${nb ? "Lisensen leveres" : "The licence will be delivered on"} ${oslo(heldDeliverFrom(o)!, lang, false)}.`
+          : (nb ? "Lisensen leveres når angrefristen er ute." : "The licence will be delivered once the withdrawal period has ended."),
       );
     } else {
       const c = consentsOf(o.id).find((x) => x.consent_id === "immediate-delivery");
@@ -1333,6 +1538,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return lines.join("\n");
   }
 
+  /** The pre-order receipt's withdrawal line: HCG Payments' recorded last day, or the rule while it is not known yet. */
+  function withdrawalLine(o: OrderRow, lang: LegalLanguage): string {
+    const nb = lang === "nb";
+    const d = withdrawalDeadline(o);
+    if (d !== null) return `${nb ? "Angrerett: 14 dager fra avtalen ble inngått, til og med" : "Right of withdrawal: 14 days from the contract date, until the end of"} ${oslo(d, lang, false)}.`;
+    return nb ? "Angrerett: 14 dager fra avtalen ble inngått (dagen betalingen ble bekreftet). Den nøyaktige siste dagen står på ordresiden." : "Right of withdrawal: 14 days from the contract date (the day your payment was confirmed). The exact last day is shown on your order page.";
+  }
+
   function revocationText(o: OrderRow, reason: "refund" | "chargeback"): string {
     const nb = langOf(o) === "nb";
     const product = findProduct(registry, o.product_id)?.name ?? o.product_id;
@@ -1353,15 +1566,29 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    * periodically and before order reads).
    */
   function releaseDue(): number {
-    // With HCG Payments, deferred orders also wait for its may_deliver (preorderRelease, the fulfilment.due event).
-    const due = gateway?.kind === "hcg-payments" ? [] : deferredDue();
-    // With HCG Payments, a pre-order is delivered only after its release signal (fulfilment.released / may_deliver,
-    // preorderRelease); the simulator has no release of its own, so the Store's approved release decides in test mode.
-    const pre = gateway?.kind === "hcg-payments" ? [] : preorderCandidates();
+    // With HCG Payments, every delivery waits for a fresh read-back (preorderRelease, the fulfilment.* events).
+    if (gateway?.kind === "hcg-payments") return 0;
+    // Simulated gateway (test mode): its read-back is synchronous. Records periods not yet recorded, then delivers what
+    // the gate allows. The simulator has no release of its own, so the Store's approved release decides in test mode.
+    for (const o of awaitingRecord()) transaction(db, () => { const v = simulatedView(o); if (v) adoptWithdrawal(getOrder(o.id)!, v, "poll"); });
     let n = 0;
-    for (const o of [...due, ...pre]) if (deliverDue(o)) n++;
+    const seen = new Set<string>();
+    for (const o of [...deferredDue(), ...preorderCandidates(), ...heldImmediate()]) {
+      if (seen.has(o.id)) continue;
+      seen.add(o.id);
+      if (deliverDue(getOrder(o.id)!, simulatedView(o), undefined, "poll")) n++;
+    }
     return n;
   }
+
+  const notRecordHeld = "(delivery_hold_reason IS NULL OR delivery_hold_reason NOT LIKE 'withdrawal\\_%' ESCAPE '\\')";
+  /** Held orders (the customer kept the right of withdrawal) whose period HCG Payments has not given yet. */
+  const awaitingRecord = () =>
+    db.prepare(`SELECT * FROM orders WHERE status = 'payment_confirmed' AND withdrawal_record IS NULL AND preorder_cancel IS NULL AND founding_late_refund IS NULL
+      AND (delivery_mode = 'after-withdrawal-period' OR (delivery_mode = 'at-release' AND delivery_consent_at = 0))`).all() as unknown as OrderRow[];
+  /** Immediate orders HCG Payments did not authorize at confirmation (or could not be asked): retried by the polls. */
+  const heldImmediate = () =>
+    db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'immediate' AND delivery_hold_reason IS NOT NULL AND founding_late_refund IS NULL AND payment_timing_hold IS NOT 'held'").all() as unknown as OrderRow[];
 
   const preorderRows = () =>
     db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'at-release' AND preorder_cancel IS NULL AND founding_late_refund IS NULL").all() as unknown as OrderRow[];
@@ -1369,8 +1596,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const preorderCandidates = () =>
     preorderRows().map((o) => (o.preorder_long_stop === null || now() < o.preorder_long_stop ? noteRelease(o, now()) : o)).filter((o) => preorderDeliverable(o));
 
+  /** S-2: due by HCG Payments' recorded deliver_after (and an older recorded Store floor), never by a Store calculation. */
   const deferredDue = () =>
-    db.prepare("SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL AND deliver_after IS NOT NULL AND deliver_after <= ?").all(now()) as unknown as OrderRow[];
+    db.prepare(`SELECT * FROM orders WHERE status = 'payment_confirmed' AND delivery_mode = 'after-withdrawal-period' AND withdrawal_requested_at IS NULL
+      AND withdrawal_deliver_after IS NOT NULL AND withdrawal_deliver_after <= ? AND (deliver_after IS NULL OR deliver_after <= ?) AND ${notRecordHeld}`).all(now(), now()) as unknown as OrderRow[];
 
   /**
    * HCG Payments only (called periodically): delivers released pre-orders, and deferred orders whose withdrawal period
@@ -1379,32 +1608,36 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   async function preorderRelease(): Promise<number> {
     if (!gateway || gateway.kind !== "hcg-payments") return 0;
     let n = 0;
-    for (const o of deferredDue()) {
-      if (!o.payment_request_id) continue;
+    const seen = new Set<string>();
+    // S-3: periods not yet recorded, due deferred orders and held immediate ones: each through a fresh read-back.
+    for (const o of [...awaitingRecord().filter((r) => r.delivery_mode === "after-withdrawal-period"), ...deferredDue(), ...heldImmediate()]) {
+      if (!o.payment_request_id || seen.has(o.id)) continue;
+      seen.add(o.id);
       const view = await gateway.get(o.payment_request_id).catch(() => null);
-      if (view?.may_deliver === true && deliverDue(getOrder(o.id)!)) n++;
+      if (deliverDue(getOrder(o.id)!, view, undefined, "poll")) n++;
     }
     // Past the long-stop too: HCG Payments' release time decides (preorderDeliverable).
     for (const o of preorderRows().filter((r) => preorderReleasable(r))) {
       if (!o.payment_request_id) continue;
       const view = await gateway.get(o.payment_request_id).catch(() => null);
       if (!view) continue;
-      const rel = noteRelease(getOrder(o.id)!, paymentsReleasedAt(view));
-      if (view.may_deliver === true && deliverDue(rel, paymentsReleasedAt(view))) n++;
+      const rel = noteRelease(transaction(db, () => adoptWithdrawal(getOrder(o.id)!, view, "poll")), paymentsReleasedAt(view));
+      if (preorderDeliverable(rel, paymentsReleasedAt(view)) && deliverDue(rel, view, paymentsReleasedAt(view), "poll")) n++;
     }
     return n;
   }
 
-  function deliverDue(o: OrderRow, releasedAt?: number): boolean {
-      const done = fulfil(o.id, releasedAt);
+  /** Delivers one order through the gate (authorize) with the read-back the caller just took. */
+  function deliverDue(o: OrderRow, view: PaymentRequestView | null, releasedAt: number | undefined, via: string): boolean {
+      if (o.status === "payment_confirmed") {
+        // A deferred order is never delivered while its withdrawal notice is pending.
+        if (o.delivery_mode === "after-withdrawal-period" && o.withdrawal_requested_at !== null) return false;
+        const gate = transaction(db, () => authorize(getOrder(o.id)!, view, via));
+        if (!gate.ok) return false;
+      }
+      const done = fulfil(o.id, releasedAt, true);
       if (done.status === "fulfilled") {
-        const nb = langOf(done) === "nb";
-        notify(done, "licence-delivered", done.delivery_mode === "at-release"
-          ? (nb ? `${findProduct(registry, done.product_id)?.name ?? done.product_id} er utgitt, og lisensen for forhåndsbestillingen ${done.reference} er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
-            : `${findProduct(registry, done.product_id)?.name ?? done.product_id} is released and the licence for pre-order ${done.reference} has been delivered. Find it with “Recover purchases” and the email address you bought with.`)
-          : nb
-            ? `Angrefristen for ordre ${done.reference} er ute, og lisensen din er levert. Du finner den med «Finn kjøpene dine» og e-postadressen du kjøpte med.`
-            : `The withdrawal period for order ${done.reference} has ended and your licence has been delivered. Find it with “Recover purchases” and the email address you bought with.`);
+        deliveredNotice(done);
         return true;
       }
       return false;
@@ -1425,7 +1658,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         if (releasedAt !== undefined && o.preorder_long_stop !== null && releasedAt <= o.preorder_long_stop) {
           // Released in time: never refunded. Delivered now if may_deliver, else by preorderRelease once it is.
           const rel = noteRelease(o, releasedAt);
-          if (view.may_deliver === true) deliverDue(rel, releasedAt);
+          if (view.may_deliver === true && preorderDeliverable(rel, releasedAt)) deliverDue(rel, view, releasedAt, "long_stop");
           continue;
         }
         if (view.delivery?.state === "released") continue;
@@ -1450,13 +1683,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const t = now();
     const mine = registry.offers.filter((o) => o.productId === product.id && o.customerTypes.includes("guest"));
     const ranked = [...order.map((id) => mine.find((o) => o.id === id)).filter((o): o is Offer => !!o), ...mine.filter((o) => !order.includes(o.id))];
-    const sellable = ranked.filter((o) => o.status === "approved-for-sale" && offerWindow(o, t) === "open" && guestEligible(o));
+    const sellable = ranked.filter((o) => o.status === "approved-for-sale" && offerWindow(o, t, registry.windows) === "open" && guestEligible(o));
     const cand = sellable[0] ?? null;
     const disclosure = (o: Offer) => (isPreorder(o) && o.preorder ? { expectedDelivery: o.preorder.expectedDelivery, longStop: o.preorder.longStop, platforms: o.preorder.platforms, includedAtDelivery: o.preorder.includedAtDelivery } : null);
     const interest = interestAvailable();
     // The Founding offer ended for everyone (the page says so even when the standard licence has taken its place).
     const foundingId = product.showcase?.founding?.offerId ?? null;
-    const foundingEnded = ranked.some((o) => (o.id === foundingId || (o.licence?.entitlements?.length ?? 0) > 0) && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, t) === "ended");
+    const foundingEnded = ranked.some((o) => (o.id === foundingId || (o.licence?.entitlements?.length ?? 0) > 0) && (o.status === "announced" || o.status === "approved-for-sale") && offerWindow(o, t, registry.windows) === "ended");
     const extra = { foundingEnded, interestConsent: interest ? { version: INTEREST_CONSENT.version, text: INTEREST_CONSENT.en } : null };
     if (cand) {
       const pre = isPreorder(cand);
@@ -1685,8 +1918,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const m = req.method ?? "GET";
     let match: RegExpExecArray | null;
     if (p === "/api/v1/guest-checkout/offers" && m === "GET") {
+      await freshWindows(60_000);
       const product = url.searchParams.get("product");
-      const offers = registry.offers.filter((o) => (!product || o.productId === product) && o.customerTypes.includes("guest") && (o.status === "approved-for-sale" || o.status === "announced") && offerWindow(o, now()) !== "ended");
+      const offers = registry.offers.filter((o) => (!product || o.productId === product) && o.customerTypes.includes("guest") && (o.status === "approved-for-sale" || o.status === "announced") && offerWindow(o, now(), registry.windows) !== "ended");
       const lang: LegalLanguage = url.searchParams.get("lang") === "nb" ? "nb" : "en";
       const first = offers[0];
       const set = legal && first ? legalSetFor(first, lang) : null;
@@ -1752,7 +1986,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
+    route, ready, simulated, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */

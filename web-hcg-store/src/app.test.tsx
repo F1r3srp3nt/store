@@ -1061,8 +1061,10 @@ describe("LifeOS showcase (announced product, no release)", () => {
     const offer = container.querySelector(".showcase-offer") as HTMLElement;
     await within(offer).findByText("Founding Player Edition");
     expect(offer).toHaveTextContent("699 NOK");
-    expect(offer).toHaveTextContent("Introductory price through 31 December 2026 (ends 00:00 Oslo time).");
-    expect(offer).toHaveTextContent("Planned regular price from 1 January 2027: 999 NOK");
+    // The campaign's timing is HCG Payments' (set at the commercial opening): a static host shows no date at all.
+    expect(offer).toHaveTextContent("Limited-time introductory price. Its end date appears here once HCG confirms it.");
+    expect(offer).toHaveTextContent("Planned regular price after the introductory offer: 999 NOK");
+    expect(container.textContent).not.toMatch(/2027|31 December 2026|ends 00:00/);
     // Static host: no server, so the state is "coming soon" and the button cannot start anything.
     expect(offer).toHaveAttribute("data-commerce-state", "coming-soon");
     expect(within(offer).getByRole("button", { name: "Pre-order LifeOS — 699 NOK · coming soon" })).toBeDisabled();
@@ -1076,20 +1078,21 @@ describe("LifeOS showcase (announced product, no release)", () => {
     // Licences: both perpetual offers, subscriptions and organisations without prices.
     const licences = container.querySelector(".showcase-licences") as HTMLElement;
     expect(licences.querySelector("[data-offer='lifeos-founding-player']")).toHaveTextContent("699 NOK");
-    expect(licences.querySelector("[data-offer='lifeos-standalone']")).toHaveTextContent(/Planned from 1 January 2027.*999 NOK/);
+    expect(licences.querySelector("[data-offer='lifeos-standalone']")).toHaveTextContent(/After the Founding campaign.*999 NOK/);
     expect(within(licences).getByText("Monthly and annual subscriptions").closest("article")).toHaveTextContent("Price pending approval");
     expect(screen.getByText(/planned regular price after the introductory period\. It is not a previous selling price\./)).toBeInTheDocument();
     expect(screen.getByText(/offer registry/)).toBeInTheDocument();
     expectHonestPricing(container);
   });
 
-  it("shows only the regular licence once the introductory offer has ended (1 January 2027, 00:00 Oslo)", async () => {
-    at(OSLO_MIDNIGHT);
+  it("never ends or starts an offer by the browser's clock: without HCG Store's server the window stays unconfirmed", async () => {
+    at(OSLO_MIDNIGHT); // HCG Payments' current test fixture end; the page must not act on it by itself
     const { container } = renderAt("/apps/hcg-lifeos");
     const offer = await waitForOffer(container);
-    await within(offer).findByText("Lifetime License");
-    expect(offer).toHaveTextContent("999 NOK");
-    expect(container.textContent).not.toMatch(/Founding Player Edition|Introductory price/);
+    await within(offer).findByText("Founding Player Edition");
+    expect(offer).toHaveTextContent("699 NOK");
+    expect(offer).toHaveAttribute("data-commerce-state", "coming-soon");
+    expect(offer).not.toHaveTextContent(/ends 00:00|has ended/);
     expectHonestPricing(container);
   });
 

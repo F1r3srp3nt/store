@@ -63,7 +63,7 @@ Each step needs the founder's go-ahead. Steps U0 and U1 change nothing.
 deploy workflow builds from `main` and stamps the commit into `hcg-build.json`; U5 checks it with
 `node scripts/smoke-deployment.mjs https://store.hakmicapitalgroup.com/ --expect-commit <sha>`.
 
-**Migrations 17–25** (all additive: new tables, new columns with defaults, triggers only on the new tables):
+**Migrations 17–27** (all additive: new tables, new columns with defaults, triggers only on the new tables):
 
 | # | Adds |
 | --- | --- |
@@ -76,9 +76,11 @@ deploy workflow builds from `main` and stamps the commit into `hcg-build.json`; 
 | 23 | Interest registrations; pre-order columns on `orders` |
 | 24 | `orders.preorder_released_at` |
 | 25 | Licence canaries and the ceremony audit (append-only) |
+| 26 | HCG Payments' withdrawal record on `orders` (`withdrawal_record`, `withdrawal_ends_at`, `withdrawal_last_day`, `withdrawal_deliver_after`, `withdrawal_recorded_at`, `delivery_hold_reason`), recorded once (trigger) |
+| 27 | Mail delivery queue on `mail_outbox` (idempotency key, status, retries, sealed subject) and append-only `mail_attempts` diagnostics without content |
 
 **Dry run** (`server/src/migration-check-cli.ts`, the tool `mode=migration-dry-run` uploads): a database created by
-the deployed build (version 16) upgrades to 25 with `ok: true`, integrity `ok`, 0 foreign-key problems, and the
+the deployed build (version 16) upgrades to 25 with `ok: true` (rehearsed before migrations 26–27; they change only `orders` and `mail_outbox`, tables the deployed build does not use, and `server/test/migration.test.ts` covers 16 → 27), integrity `ok`, 0 foreign-key problems, and the
 publishing audit chain intact. This database was **empty**; the result on a copy of the live data needs U1 on the
 Machine.
 
@@ -173,13 +175,13 @@ Whole suites at the qualified state: `npm run check` and `npm run test:e2e` (118
 ## 4. Commercial migrations still required (each separately approved)
 
 1. Licence key ceremony (docs/LICENCE-KEY-CEREMONY.md): key in a Fly secret, `next` published, canary.
-2. A mail service for receipts, recovery codes and the interest notice. Not chosen yet.
+2. A mail service for receipts, recovery codes and the interest notice. Not chosen yet; the transport, templates and the recommendation (SES `eu-north-1`, `transactional.hakmicapitalgroup.com`) are in docs/EMAIL.md.
 3. Guest commerce in production: today config refuses it outside test mode ("Live purchases need the founder's
    explicit approval"). It needs a code change after approval, the HCG Payments client settings and the event secret.
 4. HCG Payments live activation: their own Gate A, then the founder's approval.
 5. Protected paid downloads: ACCESS.md conditions 1–5.
-6. Founding Player campaign window: `npm run offers:founding-campaign -- --opening <instant>` at the authorised
-   opening (docs/LIFEOS-FOUNDING-CAMPAIGN.md).
+6. Founding Player campaign window: recorded by HCG Payments at the authorised opening. The Store reads it from
+   `GET /v1/store-orders/offers` and needs no deploy for it (docs/LIFEOS-FOUNDING-CAMPAIGN.md).
 
 ## 5. Founder self-approval: physical verification (no local override)
 

@@ -1,0 +1,7 @@
+{
+  "$comment": "TEST MODE ONLY. The simulated HCG Payments' offer windows (server/src/offer-windows.ts), used only with the simulated gateway, never with HCG Payments and never in live mode. It mirrors HCG Payments' reviewed catalogue (data/catalog.json, 16 Dec 2026): the Founding Player price until 1 January 2027 00:00 Oslo time, the standard price from then. With HCG Payments configured, the Store reads GET /v1/store-orders/offers instead and keeps no window of its own.",
+  "offers": [
+    { "offerId": "lifeos-founding-player", "priceId": "price_lifeos_founding_player_nok", "validFrom": null, "validUntil": "2027-01-01T00:00:00+01:00", "campaign": null, "afterCampaign": null },
+    { "offerId": "lifeos-standalone", "priceId": "price_lifeos_lifetime_nok", "validFrom": "2027-01-01T00:00:00+01:00", "validUntil": null, "campaign": null, "afterCampaign": null }
+  ]
+}

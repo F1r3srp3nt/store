@@ -10,14 +10,18 @@ artwork:
   promo.png         the artwork with three corrections and nothing else changed:
                       1. the "SUBSCRIPTION From 79 NOK/month" tile: subscription pricing is not approved and must stay
                          unpublished, so the tile now shows the platform ("PLATFORM / macOS / Native Mac app");
-                      2. "LIFETIME LICENSE 999 NOK": its line "One-time license" now reads "From 1 Jan 2027", because
-                         999 NOK is the planned regular price after the introductory offer, not a price on offer today;
+                      2. "LIFETIME LICENSE 999 NOK": its line "One-time license" now reads "After Founding offer",
+                         because 999 NOK is the planned regular price after the introductory offer, not a price on offer
+                         today. No date: the campaign's timing is HCG Payments' (founder direction, 16 Dec 2026: the
+                         Store keeps no deadline of its own), and it is set only when the founder opens the campaign;
                       3. the footer line "Prices and offer details may be updated before the final commercial
                          release …" (a reservation that would undercut the stated prices) now states the product's real
                          status: "HCG LifeOS is in final qualification and not yet available. Prices in Norwegian
                          kroner (NOK)."
-                    The characters, logo, the Founding Player tile (699 NOK, one-time licence), the offer end date and
-                    the four feature icons are left exactly as supplied.
+                      4. the banner "Introductory offer ends January 1, 2027" now reads "Introductory offer · limited
+                         time", for the same reason as 2: the end follows from the recorded opening, never from artwork.
+                    The characters, logo, the Founding Player tile (699 NOK, one-time licence) and the four feature
+                    icons are left exactly as supplied.
   founding-pip.png  a square crop of the Founding PIP character as shown in the same artwork (white PIP in the black
                     HCG hoodie, cyan goggles and the golden die). It is a crop only: nothing is drawn or changed.
 
@@ -86,13 +90,21 @@ def main() -> int:
     centred(draw, cx, 590, "macOS", font_bold(54), white)
     centred(draw, cx, 652, "Native Mac app", font_medium(24), soft)
 
-    # 2. Lifetime licence: "One-time license" → "From 1 Jan 2027".
+    # 2. Lifetime licence: "One-time license" → "After Founding offer" (no date: HCG Payments sets the campaign's end).
     erase(img, (392, 644, 608, 684))
-    centred(draw, (376 + 623) // 2, 650, "From 1 Jan 2027", font_medium(24), soft)
+    centred(draw, (376 + 623) // 2, 650, "After Founding offer", font_medium(22), soft)
 
     # 3. Footer reservation → the product's real status (inside the same gold-outlined pill).
     erase(img, (228, 879, 1484, 912))
     draw.text((234, 881), "HCG LifeOS is in final qualification and not yet available. Prices in Norwegian kroner (NOK).", font=font_medium(22), fill=(246, 204, 98))
+
+    # 4. Banner (pill x 157–818, y 719–789): "Introductory offer ends January 1, 2027" → "Introductory offer · limited
+    #    time", white and gold as in the original; the clock icon and the pill stay.
+    erase(img, (240, 733, 790, 779))
+    lead = "Introductory offer · "
+    f = font_medium(31)
+    draw.text((245, 738), lead, font=f, fill=(240, 240, 240))
+    draw.text((245 + draw.textlength(lead, font=f), 738), "limited time", font=font_bold(31), fill=(246, 204, 98))
 
     img.save(SRC_DIR / "promo.png", optimize=True)
     Image.open(src).convert("RGB").crop((900, 40, 1672, 812)).save(SRC_DIR / "founding-pip.png", optimize=True)

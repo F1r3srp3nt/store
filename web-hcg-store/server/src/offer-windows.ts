@@ -1,0 +1,201 @@
+/**
+ * Commercial campaign authority (founder direction "Shared Commercial Contracts & Gate Consolidation", 16 Dec 2026):
+ * HCG Payments is authoritative for campaign timing and offer availability. The Store consumes HCG Payments'
+ * `GET /v1/store-orders/offers` (HCG Payments docs/STORE-ORDERS.md; src/campaign.ts `offers`) and keeps NO campaign
+ * deadline of its own: an offer marked `windowAuthority: "hcg-payments"` in server/data/offers.json carries no
+ * availableFrom/availableUntil, and its window is HCG Payments' alone.
+ *
+ * Fail closed: when HCG Payments' offers are unavailable, stale, unlisted, or disagree with the Store's offer (price,
+ * currency, HCG Payments price id, campaign end, the standard price starting exactly at the campaign end), the offer
+ * is "unavailable": not sold, and no deadline is shown. The Store's clock decides only where now lies inside HCG
+ * Payments' window; it never moves a boundary.
+ *
+ * What stays fixed (founder decisions, enforced by HCG Payments' reviewed catalogue, checked here): Founding Player
+ * 699 NOK, Standard Player 999 NOK from the campaign end, a 30-calendar-day campaign on the Europe/Oslo calendar from
+ * the commercial opening that HCG Payments records once after the founder's authorization; the end may be extended,
+ * never shortened. Nothing here opens a campaign or changes a price.
+ */
+import { z } from "zod";
+import type { Offer } from "./registry";
+
+export const PaymentsOfferSchema = z.object({
+  store_product_id: z.string().max(100).nullable(),
+  offer_id: z.string().max(100),
+  price_id: z.string().max(120),
+  amount: z.number().int().min(0),
+  currency: z.string().max(10),
+  valid_from: z.string().max(40).nullable(),
+  valid_until: z.string().max(40).nullable(),
+  sellable_now: z.boolean(),
+  campaign: z.object({
+    starts: z.literal("commercial_opening"),
+    duration_calendar_days: z.number().int().min(1).max(366),
+    opened_at: z.string().max(40).nullable(),
+    ends_at: z.string().max(40).nullable(),
+  }).nullable(),
+  after_campaign: z.string().max(120).nullable().optional(),
+  commercial_status: z.string().max(40).optional(),
+});
+export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
+export const PaymentsOffersListSchema = z.object({ object: z.literal("list"), data: z.array(PaymentsOfferSchema).max(500) });
+
+export type WindowState = "upcoming" | "open" | "ended" | "unavailable";
+export interface EffectiveWindow {
+  state: WindowState;
+  /** HCG Payments' bounds (ISO), shown to customers; null when unbounded or unavailable. */
+  validFrom: string | null;
+  validUntil: string | null;
+  /** The campaign, when the offer is a campaign price: its end is HCG Payments' (null before the opening). */
+  campaign: { durationCalendarDays: number; openedAt: string | null; endsAt: string | null } | null;
+  /** Why the offer is unavailable (staff diagnostics; customers see only that it cannot be bought right now). */
+  reason?: UnavailableReason;
+}
+export type UnavailableReason =
+  | "offers_not_loaded" | "offers_stale" | "offer_not_listed" | "price_mismatch" | "price_id_mismatch" | "window_invalid"
+  | "campaign_inconsistent" | "campaign_shortened" | "transition_inconsistent" | "sellable_inconsistent";
+
+export type OfferWindowResolver = (o: Offer, now: number) => EffectiveWindow;
+
+/** How old a snapshot may be before the Store stops selling authority offers. */
+export const OFFERS_MAX_AGE_MS = 5 * 60_000;
+/** Order creation refreshes a snapshot older than this first (purchases near a boundary use a recent view). */
+export const OFFERS_CHECKOUT_FRESHNESS_MS = 30_000;
+
+const ms = (v: string | null) => (v === null ? null : Date.parse(v));
+
+export class OfferWindows {
+  private snapshot: { at: number; byOffer: Map<string, PaymentsOffer[]>; byPrice: Map<string, PaymentsOffer> } | null = null;
+  private inflight: Promise<void> | null = null;
+  /** The latest campaign end seen per HCG Payments price: an end may be extended, never shortened. */
+  private readonly endsSeen = new Map<string, number>();
+  lastError: string | null = null;
+
+  constructor(
+    private readonly fetchOffers: () => Promise<unknown>,
+    private readonly now: () => number,
+    private readonly maxAgeMs = OFFERS_MAX_AGE_MS,
+  ) {}
+
+  /** Loads HCG Payments' offers. A failed or malformed answer keeps the previous snapshot (which then ages out). */
+  refresh(): Promise<void> {
+    if (this.inflight) return this.inflight;
+    this.inflight = (async () => {
+      try {
+        const parsed = PaymentsOffersListSchema.safeParse(await this.fetchOffers());
+        if (!parsed.success) throw new Error("HCG Payments' offers are not in the expected form.");
+        const byOffer = new Map<string, PaymentsOffer[]>();
+        const byPrice = new Map<string, PaymentsOffer>();
+        for (const x of parsed.data.data) {
+          byOffer.set(x.offer_id, [...(byOffer.get(x.offer_id) ?? []), x]);
+          byPrice.set(x.price_id, x);
+        }
+        // A campaign end earlier than one already seen is refused (the snapshot is still taken; those offers fail closed).
+        for (const x of parsed.data.data) {
+          const e = x.campaign?.ends_at ? Date.parse(x.campaign.ends_at) : NaN;
+          if (Number.isFinite(e)) this.endsSeen.set(x.price_id, Math.max(this.endsSeen.get(x.price_id) ?? e, e));
+        }
+        this.snapshot = { at: this.now(), byOffer, byPrice };
+        this.lastError = null;
+      } catch (e) {
+        this.lastError = e instanceof Error ? e.message.slice(0, 200) : "offers_unavailable";
+      } finally {
+        this.inflight = null;
+      }
+    })();
+    return this.inflight;
+  }
+
+  /** Refreshes when the snapshot is older than `maxAge` (checkout and page reads). */
+  async ensureFresh(maxAge = OFFERS_CHECKOUT_FRESHNESS_MS): Promise<void> {
+    if (!this.snapshot || this.now() - this.snapshot.at > maxAge) await this.refresh();
+  }
+
+  snapshotAge(): number | null {
+    return this.snapshot ? this.now() - this.snapshot.at : null;
+  }
+
+  /** HCG Payments' window for an authority offer at `now`, checked against the Store's own offer. */
+  windowOf: OfferWindowResolver = (o, now) => {
+    const none = (reason: UnavailableReason): EffectiveWindow => ({ state: "unavailable", validFrom: null, validUntil: null, campaign: null, reason });
+    if (!this.snapshot) return none("offers_not_loaded");
+    if (now - this.snapshot.at > this.maxAgeMs) return none("offers_stale");
+    const entries = this.snapshot.byOffer.get(o.id) ?? [];
+    if (!entries.length) return none("offer_not_listed");
+    for (const x of entries) {
+      if (x.amount !== o.unitAmount || x.currency.toUpperCase() !== o.currency.toUpperCase()) return none("price_mismatch");
+      if (o.payments?.priceId && x.price_id !== o.payments.priceId) return none("price_id_mismatch");
+      const f = ms(x.valid_from), u = ms(x.valid_until);
+      if ((f !== null && !Number.isFinite(f)) || (u !== null && !Number.isFinite(u)) || (f !== null && u !== null && f >= u)) return none("window_invalid");
+      if (x.campaign) {
+        // A campaign price ends exactly when HCG Payments says its campaign ends; it does not end before the opening.
+        const ends = ms(x.campaign.ends_at);
+        if (x.campaign.opened_at === null ? x.valid_until !== null || x.campaign.ends_at !== null : ends === null || !Number.isFinite(ends) || ends !== u) return none("campaign_inconsistent");
+        if (ends !== null && ends < (this.endsSeen.get(x.price_id) ?? ends)) return none("campaign_shortened");
+      }
+      if (x.after_campaign) {
+        // The standard price starts exactly at its campaign's end (never a gap, never an overlap); before the opening
+        // HCG Payments gives it no start (valid_from null) and does not sell it.
+        const c = this.snapshot.byPrice.get(x.after_campaign);
+        if (!c || !c.campaign) return none("transition_inconsistent");
+        if (c.campaign.opened_at === null) {
+          if (x.valid_from !== null || x.sellable_now) return none("transition_inconsistent");
+          continue;
+        }
+        if ((c.valid_until ?? null) !== (x.valid_from ?? null)) return none("transition_inconsistent");
+      }
+      // HCG Payments' own sellable_now must agree with its window at the time it answered.
+      // (HCG Payments answered slightly before the Store received it: a boundary in the last 5 s is not a disagreement.)
+      const inside = (at: number) => (f === null || f <= at) && (u === null || at < u);
+      if (inside(this.snapshot.at) !== x.sellable_now && inside(this.snapshot.at - 5_000) !== x.sellable_now) return none("sellable_inconsistent");
+    }
+    // A standard price waiting for a campaign that has not opened: it follows the campaign, date not known yet.
+    const waiting = (x: PaymentsOffer) => !!x.after_campaign && this.snapshot!.byPrice.get(x.after_campaign)?.campaign?.opened_at === null;
+    const w0 = entries.find(waiting);
+    if (w0) return { state: "upcoming", validFrom: null, validUntil: w0.valid_until, campaign: null };
+    // The entry whose window holds now; else the next one; else the offer has ended.
+    const holds = (x: PaymentsOffer) => (ms(x.valid_from) === null || ms(x.valid_from)! <= now) && (ms(x.valid_until) === null || now < ms(x.valid_until)!);
+    const current = entries.find(holds);
+    const next = entries.filter((x) => ms(x.valid_from) !== null && ms(x.valid_from)! > now).sort((a, b) => ms(a.valid_from)! - ms(b.valid_from)!)[0];
+    const pick = current ?? next ?? entries.reduce((a, b) => ((ms(a.valid_until) ?? 0) >= (ms(b.valid_until) ?? 0) ? a : b));
+    return {
+      state: current ? "open" : next ? "upcoming" : "ended",
+      validFrom: pick.valid_from, validUntil: pick.valid_until,
+      campaign: pick.campaign ? { durationCalendarDays: pick.campaign.duration_calendar_days, openedAt: pick.campaign.opened_at, endsAt: pick.campaign.ends_at } : null,
+    };
+  };
+}
+
+// ------------------------------------------------------------------ simulated HCG Payments (TEST MODE ONLY)
+
+/**
+ * The simulated gateway's stand-in for HCG Payments' offers (test mode only): windows from a fixture file
+ * (server/data/simulated-payments-offers.json) that mirrors HCG Payments' reviewed catalogue for tests. It is never
+ * read with HCG Payments configured, and never in live mode.
+ */
+export const SimulatedOffersFileSchema = z.strictObject({
+  $comment: z.string().optional(),
+  offers: z.array(z.strictObject({
+    offerId: z.string(), priceId: z.string(), validFrom: z.string().datetime({ offset: true }).nullable(), validUntil: z.string().datetime({ offset: true }).nullable(),
+    campaign: z.strictObject({ durationCalendarDays: z.number().int(), openedAt: z.string().datetime({ offset: true }).nullable() }).nullable().default(null),
+    afterCampaign: z.string().nullable().default(null),
+  })),
+});
+
+export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSchema>, storeOffers: Offer[], now: number) {
+  return {
+    object: "list" as const,
+    data: file.offers.flatMap((f) => {
+      const o = storeOffers.find((x) => x.id === f.offerId);
+      if (!o) return [];
+      const iso = (v: string | null) => (v === null ? null : new Date(Date.parse(v)).toISOString());
+      const from = iso(f.validFrom), until = iso(f.validUntil);
+      return [{
+        store_product_id: o.productId, offer_id: o.id, price_id: f.priceId, amount: o.unitAmount, currency: o.currency.toUpperCase(),
+        valid_from: from, valid_until: until,
+        sellable_now: (from === null || Date.parse(from) <= now) && (until === null || now < Date.parse(until)),
+        campaign: f.campaign ? { starts: "commercial_opening" as const, duration_calendar_days: f.campaign.durationCalendarDays, opened_at: iso(f.campaign.openedAt), ends_at: f.campaign.openedAt ? until : null } : null,
+        after_campaign: f.afterCampaign, commercial_status: o.status,
+      }];
+    }),
+  };
+}

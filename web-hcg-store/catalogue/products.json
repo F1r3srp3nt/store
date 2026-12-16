@@ -115,8 +115,8 @@
           "src": "media/products/hcg-lifeos/promo-1672.webp",
           "width": 1672,
           "height": 941,
-          "alt": "HCG LifeOS promotional artwork: the LifeOS wordmark with the line “Your Life. Your Quests. Your Progress.”, tiles for quests, organisation and progression, the Founding Player and lifetime licence price tiles, a macOS platform tile, the introductory offer end date, and the Founding PIP, a white fox in a black HCG hoodie and cyan goggles, holding a glowing golden die.",
-          "provenance": "Corrected derivative of the promotional artwork supplied by the founder on 13 December 2026 (original 1672×941 PNG kept losslessly at assets/products/hcg-lifeos/showcase.png, SHA-256 9f790fb6…, never published). scripts/lifeos-promo-correction.py replaced the unapproved subscription price tile with the platform, dated the regular price and replaced the footer with the qualification notice (LIFEOS-PREORDER-001); the character artwork is untouched. Resized and re-encoded only by scripts/product-art.py.",
+          "alt": "HCG LifeOS promotional artwork: the LifeOS wordmark with the line “Your Life. Your Quests. Your Progress.”, tiles for quests, organisation and progression, the Founding Player and lifetime licence price tiles, a macOS platform tile, a limited-time introductory offer banner, and the Founding PIP, a white fox in a black HCG hoodie and cyan goggles, holding a glowing golden die.",
+          "provenance": "Corrected derivative of the promotional artwork supplied by the founder on 13 December 2026 (original 1672×941 PNG kept losslessly at assets/products/hcg-lifeos/showcase.png, SHA-256 9f790fb6…, never published). scripts/lifeos-promo-correction.py replaced the unapproved subscription price tile with the platform and the footer with the qualification notice (LIFEOS-PREORDER-001), and removed the campaign dates from the regular-price tile and the offer banner (their timing is HCG Payments', set at the commercial opening); the character artwork is untouched. Resized and re-encoded only by scripts/product-art.py.",
           "kind": "official",
           "variants": [
             {

@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ConfigError, parseStoreConfig } from "../src/config";
-import { buildRegistry, loadRegistry, RegistryError, type Offer } from "../src/registry";
+import { buildRegistry, loadRegistry, offerWindow, RegistryError, type Offer } from "../src/registry";
 import { validateCatalogue } from "../../src/domain/catalogue";
 import { readFileSync } from "node:fs";
 import { FIXTURE_CATALOGUE, ROOT, TEST_OFFERS } from "./harness";
@@ -78,20 +78,21 @@ describe("offers and protected artifacts", () => {
     expect(reg.artifacts).toEqual([]);
   });
 
-  it("ends the LifeOS Founding Player offer at 1 January 2027 00:00 Europe/Oslo, and starts the regular licence then", () => {
+  it("leaves the LifeOS Founding campaign window to HCG Payments: no Store deadline, never on sale without it", () => {
     const reg = loadRegistry({
       catalogueDir: join(ROOT, "catalogue"),
       offersFile: join(ROOT, "server/data/offers.json"),
       artifactsFile: join(ROOT, "server/data/artifacts.json"),
       testMode: false,
     });
-    const osloMidnight = Date.parse("2026-12-31T23:00:00Z"); // CET, UTC+1, in winter
     const founding = reg.offers.find((o) => o.id === "lifeos-founding-player")!;
     const regular = reg.offers.find((o) => o.id === "lifeos-standalone")!;
     expect(founding).toMatchObject({ currency: "NOK", unitAmount: 69900, status: "announced" });
     expect(regular).toMatchObject({ currency: "NOK", unitAmount: 99900, status: "announced" });
-    expect(Date.parse(founding.availableUntil!)).toBe(osloMidnight);
-    expect(Date.parse(regular.availableFrom!)).toBe(osloMidnight);
+    for (const o of [founding, regular]) {
+      expect(o).toMatchObject({ windowAuthority: "hcg-payments", availableFrom: null, availableUntil: null });
+      expect(offerWindow(o, Date.parse("2027-02-01T12:00:00Z"))).toBe("unavailable"); // no HCG Payments answer: not sold
+    }
     expect(reg.offers.some((o) => o.productId === "hcg-lifeos" && o.kind === "subscription")).toBe(false); // not approved
   });
 

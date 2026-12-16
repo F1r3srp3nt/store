@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { HcgPaymentsSettings } from "./config";
 import { randomToken, safeEqual } from "./crypto";
 import type { Db } from "./db";
+import { withdrawalWire } from "./withdrawal-period";
 
 export const STORE_PAYMENTS_CONTRACT = "hcg.store-payments/1";
 export const EVENT_SKEW_SECONDS = 300;
@@ -100,6 +101,17 @@ export const PaymentRequestViewSchema = z.object({
   delivery: z.object({
     mode: z.string().max(40).optional(), consent_to_immediate_delivery: z.boolean().optional(),
     state: z.string().max(40).optional(), long_stop_at: z.string().nullable().optional(), released_at: z.string().nullable().optional(),
+    /**
+     * hcg.withdrawal-period/1 (HCG Payments docs/contracts/WITHDRAWAL-PERIOD-1.md; founder direction of 16 Dec 2026):
+     * the AUTHORITATIVE withdrawal period of this order. Kept as received here and validated field by field by
+     * checkWithdrawalRecord (withdrawal-period.ts), so a malformed record holds delivery with a recorded reason instead
+     * of failing the whole read-back (which would also block refunds and disputes).
+     */
+    withdrawal: z.unknown().optional(),
+    /** The product's release, separate from this order's eligibility. */
+    release: z.object({ state: z.string().max(40), released_at: z.string().nullable().optional() }).nullable().optional(),
+    /** This order's delivery eligibility; `may_deliver` equals the top-level `may_deliver`. */
+    eligibility: z.object({ may_deliver: z.boolean(), blocked_by: z.array(z.string().max(40)).max(20), deliverable_from: z.string().nullable().optional() }).nullable().optional(),
   }).nullable().optional(),
 });
 export type PaymentRequestView = z.infer<typeof PaymentRequestViewSchema>;
@@ -225,6 +237,25 @@ export class HcgPaymentsStoreOrders implements PaymentGateway {
     return this.call("GET", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}`);
   }
 
+  /**
+   * HCG Payments' authoritative offer windows (campaign timing and availability), signed like every call. Returned
+   * unparsed: offer-windows.ts validates it and fails closed.
+   */
+  async offers(): Promise<unknown> {
+    const path = "/v1/store-orders/offers";
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.s.url + path, {
+        method: "GET", headers: { accept: "application/json", "x-hcg-contract": STORE_PAYMENTS_CONTRACT, ...signServiceRequest(this.s.secret, this.s.clientId, "GET", path, "", this.now()) },
+        redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new GatewayError(503, "payments_unreachable", "HCG Payments could not be reached.");
+    }
+    if (!res.ok) throw new GatewayError(res.status, "payments_error", `HCG Payments answered ${res.status}.`);
+    return res.json();
+  }
+
   /** HCG Payments docs/STORE-ORDERS.md "Pre-orders" §5: 202 first, 200 on repeat; 409/422/403 as GatewayError. */
   cancelPreorder(id: string, storeOrderId: string) {
     return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/cancellation`, undefined, { "idempotency-key": `preorder-cancel:${storeOrderId}` });
@@ -257,7 +288,48 @@ export class SimulatedPayments implements PaymentGateway {
       refunded_amount: row.refunded_amount, dispute_status: row.dispute_status as PaymentRequestView["dispute_status"],
       ...(row.succeeded_at ? { succeeded_at: new Date(row.succeeded_at).toISOString(), succeeded_at_source: "charge" as const } : {}),
       refunds: JSON.parse(row.refunds ?? "[]") as NonNullable<PaymentRequestView["refunds"]>,
+      ...this.deliveryOf(r, row),
     };
+  }
+
+  /**
+   * HCG Payments' delivery decision as the simulator stands in for it: the hcg.withdrawal-period/1 record (contract time
+   * = the provider payment time, default rule, 60-minute margin), the eligibility blocks and `may_deliver`. The
+   * simulator knows no release of its own: in test mode the Store's approved release decides, so "awaiting_release"
+   * is never a block here. `withdrawalOverride` (tests) replaces the record to exercise the Store's holds.
+   */
+  withdrawalOverride: ((storeOrderId: string, wire: ReturnType<typeof withdrawalWire>) => unknown) | null = null;
+  private deliveryOf(r: PaymentRequestInput, row: { status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null; refunds?: string }) {
+    const mode = r.terms.delivery_mode ?? "immediate";
+    const held = !r.terms.delivery_consent;
+    const t = this.now();
+    const paidAt = row.status === "succeeded" ? (row.succeeded_at ?? null) : null;
+    const wire = withdrawalWire(paidAt, { held, now: t });
+    const withdrawal = this.withdrawalOverride ? this.withdrawalOverride(r.store_order_id, wire) : wire;
+    const blocked: string[] = [];
+    if (row.status !== "succeeded") blocked.push("not_paid");
+    if (r.late_payment_policy === "refund" && paidAt !== null && paidAt > Date.parse(r.expires_at)) blocked.push("reservation");
+    if (held && (wire.deliver_after === null || t < Date.parse(wire.deliver_after))) blocked.push("withdrawal_period");
+    if (row.dispute_status === "open" || row.dispute_status === "lost") blocked.push("dispute");
+    const refunds = JSON.parse(row.refunds ?? "[]") as { status: string; reason?: string | null }[];
+    if (row.refunded_amount >= r.amount || refunds.some((x) => x.status !== "failed" && ["founding_late", "preorder_cancelled", "preorder_long_stop"].includes(x.reason ?? ""))) blocked.push("ended_by_refund");
+    const mayDeliver = blocked.length === 0;
+    return {
+      may_deliver: mayDeliver,
+      delivery: {
+        mode, consent_to_immediate_delivery: !held,
+        state: mode === "immediate" ? "immediate" : mode === "after-withdrawal-period" ? (blocked.includes("withdrawal_period") ? "awaiting_withdrawal_period" : "after_withdrawal_period") : "awaiting_release",
+        long_stop_at: null, released_at: null, withdrawal,
+        release: { state: mode === "at-release" ? "not_released" : "not_applicable", released_at: null },
+        eligibility: { may_deliver: mayDeliver, blocked_by: blocked, deliverable_from: blocked.length === 1 && blocked[0] === "withdrawal_period" ? wire.deliver_after : null },
+      },
+    };
+  }
+
+  /** The current read-back, synchronously (the simulator lives in the Store's database). */
+  peek(id: string): PaymentRequestView | null {
+    const r = this.row(id);
+    return r ? this.view(r) : null;
   }
 
   private row(id: string) {

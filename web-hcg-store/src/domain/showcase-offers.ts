@@ -69,6 +69,8 @@ interface RegistryOffer {
   status: string;
   availableFrom?: string | null;
   availableUntil?: string | null;
+  /** "hcg-payments": the window is HCG Payments' (campaigns); the bundled snapshot never shows a date for it. */
+  windowAuthority?: "catalogue" | "hcg-payments";
   testOnly?: boolean;
   licence?: { entitlements?: string[] } | null;
 }
@@ -80,12 +82,14 @@ export function offerWindowAt(o: { availableFrom: string | null; availableUntil:
 }
 
 /** The bundled registry's public view of a product's offers at `now` (never purchasable: no server, no checkout). */
-export function snapshotOffers(productId: string, now: number, source: { offers: RegistryOffer[] } = registry as { offers: RegistryOffer[] }): ShowcaseOffer[] {
+export function snapshotOffers(productId: string, now: number, foundingOfferId: string | null = null, source: { offers: RegistryOffer[] } = registry as { offers: RegistryOffer[] }): ShowcaseOffer[] {
   const out: ShowcaseOffer[] = [];
   for (const o of source.offers) {
     if (o.productId !== productId || o.testOnly || (o.status !== "announced" && o.status !== "approved-for-sale")) continue;
     const w = { availableFrom: o.availableFrom ?? null, availableUntil: o.availableUntil ?? null };
-    const window = offerWindowAt(w, now);
+    // A campaign offer's window is HCG Payments'; without the server the page knows no date: the product's Founding offer
+    // (catalogue showcase.founding.offerId) is the current announced price, the standard one follows it.
+    const window = o.windowAuthority === "hcg-payments" ? (o.id === foundingOfferId ? "open" : "upcoming") : offerWindowAt(w, now);
     if (window === "ended") continue;
     out.push({ id: o.id, title: o.title, editionId: o.editionId, kind: o.kind, interval: o.interval, currency: o.currency, unitAmount: o.unitAmount, status: o.status, ...w, window, purchasable: false });
   }

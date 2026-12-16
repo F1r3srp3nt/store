@@ -347,7 +347,10 @@ describe("HCG Payments events (hcg.store-payments/1)", () => {
     expect(count(h, "licences", orderId)).toBe(1);
     expect((h.db.prepare("SELECT COUNT(*) AS n FROM simulated_payment_requests").get() as { n: number }).n).toBe(1);
     const history = (h.db.prepare("SELECT to_status, cause FROM order_events WHERE order_id = ? AND cause != 'notice' ORDER BY id").all(orderId) as Json[]).map((e) => `${e.to_status}:${e.cause}`);
-    expect(history).toEqual(["created:guest_checkout", "awaiting_payment:payment_request_created", "payment_confirmed:payment.confirmed", "fulfillment_pending:payment_confirmed", "fulfillment_pending:fulfilment_failed", "fulfilled:fulfilment_succeeded"]);
+    expect(history).toEqual(["created:guest_checkout", "awaiting_payment:payment_request_created", "payment_confirmed:payment.confirmed", "payment_confirmed:withdrawal_recorded", "fulfillment_pending:payment_confirmed", "fulfillment_pending:fulfilment_failed", "fulfilled:fulfilment_succeeded"]);
+    // The customer got the order confirmation, one delivery-failure notice, and then the separate delivery notice.
+    const notices = (h.db.prepare("SELECT json_extract(detail, '$.template') AS t FROM order_events WHERE order_id = ? AND cause = 'notice' ORDER BY id").all(orderId) as Json[]).map((e) => e.t);
+    expect(notices).toEqual(["receipt", "delivery-failed", "licence-delivered"]);
     // Order history is append-only.
     expect(() => h!.db.prepare("UPDATE order_events SET cause = 'x'").run()).toThrow();
   });
@@ -407,7 +410,7 @@ describe("guest purchase recovery", () => {
     expect(u.message).toBe(k.message);
     expect(capturedMail(h.cfg, h.db, "nobody@example.test")).toEqual([]);
     const all = capturedMail(h.cfg, h.db, "known@example.test");
-    expect(all.map((m) => m.template).sort()).toEqual(["receipt", "recovery-code"]);
+    expect(all.map((m) => m.template).sort()).toEqual(["licence-delivered", "receipt", "recovery-code"]);
     const mail = all.filter((m) => m.template === "recovery-code");
     // Receipts and recovery mail carry no download link or lasting credential.
     for (const m of all) expect(m.body).not.toContain("/api/v1/guest-downloads/");
