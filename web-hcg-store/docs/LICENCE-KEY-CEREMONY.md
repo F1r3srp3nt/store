@@ -28,6 +28,24 @@ Tooling (this branch):
 With option A, the deploy token and Fly organisation membership **are** access to the signing key. Restrict both: an
 app-scoped deploy token, and the founder as the only organisation member able to deploy.
 
+**SSH reads the running key, whatever the storage.** Fly gives the secret to the Machine's first process; it stays in
+`/proc/1/environ` for the Machine's lifetime. The Store's operator helper (`server/src/with-machine-env.ts`) reads it
+there for `fly ssh console` commands, and that is how `licence-canary` gets the key. Removing the variable from the
+server's own `process.env` only keeps it away from child processes. Therefore:
+- Fly organisation membership should be **founder-only**.
+- The repository secret `FLY_API_TOKEN` used by the deploy workflow can open SSH sessions too. Anyone who can run that
+  workflow (repository write access) can therefore read the key. Keep repository write access founder-only, or give
+  the workflow a token that cannot SSH (Fly's deploy-scoped tokens; to be confirmed with Fly before the ceremony).
+
+### LifeOS's custody proposal (16 Dec 2026), assessed
+
+| Step | LifeOS proposal | Store answer |
+| --- | --- | --- |
+| (a) | Generate both pairs offline on the founder's Mac, inside an encrypted disk image on a removable drive; only public JWKs printed | **Agreed.** Point `--private-out` and `--backup-out` into the mounted image (§2). The CLI writes private material only to those files (mode 0400, never overwriting) and prints only `kid`, fingerprint, public JWK and the `next` entry. Tested: `server/test/licence-ceremony.test.ts` checks the output has no PEM and no `d` |
+| (b) | `fly secrets import --stage` with a multi-line value | **Works.** The server takes the PEM with real line breaks or with literal `\n` (both tested). Import reads stdin, so the key never appears on a command line: `fly secrets import --stage --app hcg-store < secret.env`, where `secret.env` sits in the encrypted image and holds `HCG_STORE_LICENSE_SIGNING_KEY="""…PEM…"""`. `--stage` applies it at the next deploy. Confirm the multi-line quoting with `fly secrets import --help` on the Mac first, and rehearse it with a `test-` key on a throwaway app. `HCG_STORE_LICENSE_KEY_ID` is not secret: it goes in `fly.toml` |
+| (c) | At start-up, copy the secret to a 0400 file outside `/data` (e.g. `/run`) and use `HCG_STORE_LICENSE_SIGNING_KEY_FILE` | **Not needed, and it adds no protection.** The server reads the env value directly and drops it from its own environment after start. A copy under `/run` would be outside `/data`, so outside volume snapshots and the Store's backup sets (database and `/data/artifacts` only). But the secret stays in `/proc/1/environ` anyway, so a file copy would only be a second place to leak from. The two sources are mutually exclusive in config (both set: refused) |
+| (d) | `next` stays only in the encrypted image, listed as `next` in `HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE` | **Agreed.** The verification-keys file holds public keys only (config refuses a private key or a second `next`). Ship it in the image (e.g. `server/data/licence-verification-keys.json`, reviewed in the commit) rather than on `/data`, so it is versioned with the deploy |
+
 ## 2. Ceremony procedure (production; needs explicit founder approval)
 
 Participants: the founder (authorises and performs), and optionally a witness. Use the founder's Mac, offline (network
@@ -36,7 +54,8 @@ off) for steps 1–4.
 1. **Prepare.** A clean checkout of the approved commit, `npm ci`, network off. Two encrypted removable media for the
    offline backup copies.
 2. **Generate the current key:**
-   `HCG_STORE_LICENCE_CEREMONY=founder-approved npm run licence:keys -- generate --kid hcg-store-lic-2027-1 --private-out ./lic-1.pem --production-ceremony`.
+   `HCG_STORE_LICENCE_CEREMONY=founder-approved npm run licence:keys -- generate --kid hcg-store-lic-2027-1 --private-out /Volumes/LIC-CEREMONY/lic-1.pem --production-ceremony`, with
+   `/Volumes/LIC-CEREMONY` the mounted encrypted disk image on the removable drive.
    - The private key is written once, mode 0400, never overwriting a file.
    - Only public material is printed: the JWK and a fingerprint. Read the fingerprint aloud and write it down.
 3. **Generate the next key**, with an encrypted backup only:
@@ -49,10 +68,13 @@ off) for steps 1–4.
    `npm run licence:keys -- check --kid hcg-store-lic-2027-1 --private ./lic-1.pem --verification-keys ./verification-keys.json`.
    It expects exactly one `next`, no duplicates, no private material, and no `test-` key.
 6. **Install** (network on):
-   - `fly secrets set HCG_STORE_LICENSE_SIGNING_KEY="$(cat lic-1.pem)" HCG_STORE_LICENSE_KEY_ID=hcg-store-lic-2027-1 --app hcg-store`.
+   - `fly secrets import --stage --app hcg-store < /Volumes/LIC-CEREMONY/secret.env` (the PEM in a triple-quoted
+     multi-line value; stdin, so never on a command line). `HCG_STORE_LICENSE_KEY_ID = "hcg-store-lic-2027-1"` goes in
+     `fly.toml`.
    - Ship `verification-keys.json` (public keys only) with the deploy, and point `HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE`
      at it.
-   - Then securely delete `lic-1.pem` from the Mac. Only the Fly secret and the encrypted offline copies remain.
+   - Then eject the image. The plain `lic-1.pem` and `secret.env` exist only inside it; delete them from the image
+     once the encrypted copies are verified. Only the Fly secret and the encrypted offline copies remain.
 7. **Record:** `licence-canary record-keys` on the server writes both fingerprints to the ceremony audit, with who
    authorised and who performed the step.
 8. **Publish and pin:**
@@ -104,6 +126,14 @@ Ceremony use:
    (`wrong_product`, not `bad_signature` or `unknown_key`).
 3. `licence-canary revoke --id …`.
 4. Confirm the id appears in `/api/public/v1/licences/revocations`.
+5. LifeOS's `ProductionCanaryTests` with `LIFEOS_CANARY_EXPECT_REVOKED=1` must run **before the canary expires**
+   (it lives 1 hour by default, 24 hours at most). Otherwise an expiry check may answer first. Note the order in the
+   Store's reference verifier (`verifyLicense`): `expired` and `wrong_product` are checked before `revoked`. LifeOS
+   expects "revoked" for this canary, so its own order must put revocation first, or the test must check revocation-list
+   membership directly.
+
+The canary product id is `canary.<name>`, not `hcg-canary`: the `canary.` prefix is the reserved namespace the
+database enforces. `canary.lifeos-ceremony` is in no catalogue, so LifeOS reports it as "another HCG product".
 
 ## 6. Operator authorisation
 

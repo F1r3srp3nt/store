@@ -131,6 +131,10 @@ and link a LifeOS workspace; then the quests you sync are stored by HCG.*
 
 ## 7. Draft product privacy declaration (`hcg.privacy-declaration` v1)
 
+> **Release 1.0 (16 Dec 2026):** this 0.2.0 draft is superseded for LifeOS 1.0.0 by
+> `docs/privacy/drafts/hcg-lifeos-macos-1.0.0.json`. In 1.0 the HCG Connect panes are hidden, and the app adds the
+> Store price and revocation requests (`docs/privacy/LIFEOS-NETWORK-FLOWS.md`).
+
 Shape: `src/domain/privacy-declaration.ts` and `docs/privacy/CONTRACTS.md` §1. It is **prepared, unreviewed** content
 for HCG Store's review workflow; it is not added to `catalogue/privacy-declarations.json` (only an approval in HCG Store
 puts a declaration there). Open points for the reviewer, kept out of the JSON so it stays valid:

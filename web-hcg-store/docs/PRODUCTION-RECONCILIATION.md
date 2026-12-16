@@ -51,11 +51,72 @@ Each step needs the founder's go-ahead. Steps U0 and U1 change nothing.
 | --- | --- | --- | --- |
 | U0 | Read the baseline | Actions → Deploy Store server to Fly.io → `mode=status` (machines, image, certificate, DNS, health). On the Mac: `fly releases --app hcg-store --image`, `fly secrets list --app hcg-store` (names only), `fly volumes list` and `fly volumes show <id>` (snapshot retention) | No |
 | U1 | Migration rehearsal on a copy | `mode=migration-dry-run`: copies the database **on the Machine**, applies migrations 17–25 to the copy, reports integrity, foreign keys and the publishing audit chain, and stops if anything would be lost | No (copy only) |
-| U2 | Rollback rehearsal (local) | Run the `1768176` image against a database migrated to 25 (the old code skips migrations when the version is higher, and ignores the new tables and columns). Confirm health, the HCG Mail download, sign-in and Control Center | No |
+| U2 | Rollback rehearsal (local) | Run the `1768176` image against a database migrated to 25 (the old code skips migrations when the version is higher, and ignores the new tables and columns). Confirm health, the HCG Mail download, sign-in and Control Center. **Schema part rehearsed 16 Dec 2026, see §3.1**; the image run with production configuration remains | No |
 | U3 | Decide behaviour that changes even with commerce off | See "What the upgrade changes" below | — |
 | U4 | Deploy | `mode=deploy`: test suite, migration dry run, a consistent pre-deploy backup (`/data/backups/hcg-store-predeploy-…`), then deploy. `fly.toml` keeps `HCG_STORE_PAYMENT_PROVIDER=none`; guest commerce, mail and the canary stay at their defaults (off) | **Yes** (founder approval) |
 | U5 | Production health checks | `/api/v1/health` unchanged except new keys (`guestCommerce: disabled`, `licenceKeyId: null`). `/api/public/v1/published` unchanged. HCG Mail download (anonymous) works. Sign-in, Control Center and the readiness panel work. `/api/public/v1/offers/hcg-lifeos` answers with `purchasable: false`. `/api/public/v1/licences/keys` answers 404 (no key yet) | Read-only |
 | U6 | Roll back if U5 fails | `fly deploy --image hcg-store:deployment-01M8P4J8595P2XA0G74NMNPQCT` (rehearsed in U2). For damaged data: restore the pre-deploy backup (PRODUCTION-DEPLOY, Backups) | Yes |
+
+### 3.1 Rehearsal results (16 Dec 2026, local, no production access)
+
+**Commit to deploy:** the head of `claude/store-legal-readiness` once the founder approves the merge into `main`. The
+deploy workflow builds from `main` and stamps the commit into `hcg-build.json`; U5 checks it with
+`node scripts/smoke-deployment.mjs https://store.hakmicapitalgroup.com/ --expect-commit <sha>`.
+
+**Migrations 17–25** (all additive: new tables, new columns with defaults, triggers only on the new tables):
+
+| # | Adds |
+| --- | --- |
+| 17 | Privacy declarations, events, release manifests, rights requests |
+| 18 | Guest commerce: customers, orders, order events, Store entitlements, licences, payment-event receipts, server-to-server nonces, download grants, purchase sessions, recovery challenges, mail outbox, claims, simulated payments |
+| 19 | Order agreements, consents, withdrawal requests; delivery and legal-set columns on `orders` |
+| 20 | Licence reissues, revocation clock |
+| 21 | `central_grants.entitlements` (default `[]`): the **only** change to a table the deployed build already uses; immutability triggers on `orders` and `licences` |
+| 22 | Payment-time and Founding late-refund columns on `orders` |
+| 23 | Interest registrations; pre-order columns on `orders` |
+| 24 | `orders.preorder_released_at` |
+| 25 | Licence canaries and the ceremony audit (append-only) |
+
+**Dry run** (`server/src/migration-check-cli.ts`, the tool `mode=migration-dry-run` uploads): a database created by
+the deployed build (version 16) upgrades to 25 with `ok: true`, integrity `ok`, 0 foreign-key problems, and the
+publishing audit chain intact. This database was **empty**; the result on a copy of the live data needs U1 on the
+Machine.
+
+**Image rollback needs no restore:**
+- The deployed build's own test suite (`1768176`, 419 tests) passes on a schema built with all 25 migrations. The one
+  failure is its assertion that the migration count is 16.
+- The deployed build, started on a real database file migrated from 16 to 25, starts, answers health and
+  `/api/public/v1/published`, and stops cleanly.
+- What a rollback loses, without corrupting anything: everything written in the new tables is ignored. The privacy
+  gate, licences, canary, keys and revocation endpoints disappear (404). LifeOS must treat a missing revocation list as
+  "unavailable", never as "nothing revoked". `central_grants` rows rewritten by the old build fall back to
+  `entitlements = []` until the new build refreshes them from HCG.
+
+**Flags that stay off at U4** (unchanged `fly.toml` unless noted):
+
+| Setting | Value at upgrade | Effect |
+| --- | --- | --- |
+| `HCG_STORE_PAYMENT_PROVIDER` | `none` | No checkout of any kind |
+| `HCG_STORE_GUEST_COMMERCE` | unset (off) | Production refuses any other value today; it waits for mail and approval |
+| `HCG_STORE_GUEST_PAYMENTS`, `HCG_STORE_PAYMENTS_*` | unset | No HCG Payments client or event secret |
+| `HCG_STORE_MAIL` | unset | No mail; interest registration stays closed |
+| `HCG_STORE_LAUNCH_APPROVED` | unset | Licensed and paid downloads stay closed (ACCESS.md) |
+| `HCG_STORE_PROTECTED_DOWNLOADS` | `free-testing-only` (as today) | Free HCG Mail only |
+| `HCG_STORE_PUBLICATION_PRODUCTS` | `hcg-mail` (as today) | Nothing of LifeOS can be approved or published |
+| `HCG_STORE_LICENSE_SIGNING_KEY`, `HCG_STORE_LICENSE_KEY_ID`, `HCG_STORE_LICENCE_CANARY` | unset | No key, no licence, no canary; keys and revocation endpoints 404 |
+| Offers (`server/data/offers.json`) | `lifeos-founding-player`, `lifeos-standalone`: `announced` (none `approved-for-sale`) | Shown, not purchasable; set them to `draft` if the listing must stay hidden (U3) |
+| `HCG_STORE_PRIVACY_GATE` | default `enforce` | See U3 item 1 |
+
+**Smoke checks at U5** (in this order; any failure → U6):
+1. `smoke-deployment.mjs … --expect-commit <sha>`: built storefront, assets, no source or server data reachable, http→https.
+2. `GET /api/v1/health`: `mode: production`, `payments: disabled`, `protectedDownloads: free-testing-only`,
+   `anonymousFreeProducts: ["hcg-mail"]`, `publishing: enabled`, `guestCommerce: disabled`, `licenceKeyId: null`.
+3. `GET /api/public/v1/published`: the same HCG Mail release as before.
+4. Anonymous HCG Mail download completes and its SHA-256 matches the approved file.
+5. Sign-in with HCG Connect, the account page ("My HCG apps"), the Control Center and a release readiness panel.
+6. `GET /api/public/v1/offers/hcg-lifeos`: `checkoutAvailable: false` and `purchasable: false` for every listed offer (offers set to `draft` are not listed).
+7. `GET /api/public/v1/licences/keys` and `/revocations`: 404.
+8. `mode=status`: one Machine, the new image, certificate valid; the daily backup appears in `/data/backups` the next day.
 
 **What the upgrade changes even with commerce off** (decide in U3):
 1. **The privacy release gate is enforced by default.** The next public approval of an HCG Mail release is refused

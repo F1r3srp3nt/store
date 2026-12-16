@@ -47,6 +47,8 @@ describe("key generation (offline)", () => {
     const pass = "rehearsal passphrase 0123456789";
     const r = run(["generate", "--kid", "test-lic-2027-2", "--status", "next", "--private-out", join(dir, "next.pem"), "--backup-out", join(dir, "next.enc.pem")], { HCG_LICENCE_BACKUP_PASSPHRASE: pass });
     expect(JSON.stringify(r)).not.toContain("PRIVATE KEY");
+    expect(r.publicJwk).not.toHaveProperty("d");
+    expect(r.verificationEntry).not.toHaveProperty("d");
     expect(r.verificationEntry).toMatchObject({ kid: "test-lic-2027-2", status: "next" });
     expect(statSync(join(dir, "next.pem")).mode & 0o777).toBe(0o400);
     expect(readFileSync(join(dir, "next.enc.pem"), "utf8")).toContain("ENCRYPTED PRIVATE KEY");
@@ -83,6 +85,9 @@ describe("configuration", () => {
     const cfg = parseStoreConfig({ HCG_STORE_MODE: "test", HCG_STORE_LICENSE_SIGNING_KEY: pem.replace(/\n/g, "\\n"), HCG_STORE_LICENSE_KEY_ID: "test-lic-env" });
     expect(cfg.guestCommerce.licenseKey?.kid).toBe("test-lic-env");
     expect(createPrivateKey(cfg.guestCommerce.licenseKey!.privateKeyPem).asymmetricKeyType).toBe("ed25519");
+    // A multi-line secret (e.g. `fly secrets import`) works as it is.
+    const multi = parseStoreConfig({ HCG_STORE_MODE: "test", HCG_STORE_LICENSE_SIGNING_KEY: pem, HCG_STORE_LICENSE_KEY_ID: "test-lic-env" });
+    expect(createPrivateKey(multi.guestCommerce.licenseKey!.privateKeyPem).asymmetricKeyType).toBe("ed25519");
     const both = () => parseStoreConfig({ HCG_STORE_MODE: "test", HCG_STORE_LICENSE_SIGNING_KEY: pem, HCG_STORE_LICENSE_SIGNING_KEY_FILE: "/nonexistent", HCG_STORE_LICENSE_KEY_ID: "test-lic-env" });
     expect(both).toThrow(ConfigError);
     const enc = privateKey.export({ type: "pkcs8", format: "pem", cipher: "aes-256-cbc", passphrase: "x".repeat(16) }).toString();

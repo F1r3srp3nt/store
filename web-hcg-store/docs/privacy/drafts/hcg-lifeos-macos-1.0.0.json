@@ -1,0 +1,188 @@
+{
+  "$comment": "DRAFT for the founder's review: hcg.privacy-declaration v1 for HCG LifeOS for macOS 1.0.0. Body for POST /api/v1/privacy/products/hcg-lifeos/declarations (docs/privacy/CONTRACTS.md). Not approved, not in catalogue/privacy-declarations.json. Prepared from the LifeOS 1.0 RC facts reported by the LifeOS session (docs/release/PRIVACY-FACTS-1.0.md on its RC branch, not yet pushed) and the Store's own code and Fly.io facts (docs/privacy/LIFEOS-NETWORK-FLOWS.md). Open points: docs/privacy/drafts/README.md.",
+  "preparedBy": { "origin": "ai-assisted", "note": "Prepared by HCG Store's Claude session from LifeOS's reported release facts and the Store's code. Every answer needs a person's review; nothing here was verified on a built LifeOS binary by the Store." },
+  "content": {
+    "format": "hcg.privacy-declaration",
+    "formatVersion": 1,
+    "productId": "hcg-lifeos",
+    "declarationVersion": "1.0",
+    "appliesTo": {
+      "platforms": [{ "platform": "macos", "versions": { "from": "1.0.0", "to": "1.0.0" } }],
+      "channels": ["stable"],
+      "releaseIds": []
+    },
+    "controller": { "kind": "hcg" },
+    "privacyPolicy": { "noticeId": "hcg-lifeos", "version": null },
+    "topics": {
+      "accountRequirements": {
+        "classification": "no",
+        "summary": "LifeOS 1.0 needs no account. The HCG Connect sign-in and sync code is in the app but cannot be reached: the Account and Integrations panes are hidden in Release 1.0. A licence is entered without signing in.",
+        "items": [],
+        "evidence": [
+          { "kind": "source", "ref": "HCG LifeOS @8e69195 (Account and Integrations panes hidden in Release 1.0)", "origin": "ai-assisted" },
+          { "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }
+        ]
+      },
+      "personalData": {
+        "classification": "yes",
+        "summary": "What the user writes in LifeOS, kept on the Mac; the licence the user enters; and, when LifeOS goes online, the Mac's IP address.",
+        "items": [
+          { "label": "Quests and notes", "detail": "Titles, details, notes, evidence, categories (including Health), dates, projects, dependencies and XP. Free text can contain anything the user writes about themselves, including health information.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Models/Quest.swift:33,51", "origin": "ai-assisted" }, { "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Models/QuestCategory.swift:12", "origin": "ai-assisted" }] },
+          { "label": "Licence", "detail": "The hcg.license/1 licence the user enters: a licence ID and an order reference, product, edition and times. It holds no name, e-mail, account or device identifier, but HCG Store can link the licence ID and order reference to the order. Kept on the Mac; never sent.", "evidence": [{ "kind": "documentation", "ref": "HCG Store docs/contracts/hcg-license-v1.md (claims; no personal data in the licence)", "origin": "ai-assisted" }] },
+          { "label": "IP address", "detail": "Visible to HCG Store and its hosting provider when LifeOS fetches prices or the revocation list (see networkConnections).", "evidence": [{ "kind": "documentation", "ref": "HCG Store docs/privacy/LIFEOS-NETWORK-FLOWS.md §1", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "dataSources": {
+        "classification": "yes",
+        "summary": "The user (typing, importing files they choose, entering a licence). HCG Store's public offers and revocation list contain no personal data.",
+        "items": [
+          { "label": "The user", "detail": "Typed quests, imported JSON or ZIP files chosen in Open panels, and the licence they enter.", "evidence": [{ "kind": "configuration", "ref": "HCG LifeOS @3ea9df7 App/LifeOS/LifeOS-Release.entitlements (files.user-selected.read-write)", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "localProcessing": {
+        "classification": "yes",
+        "summary": "All quest data and the licence are stored and processed on the Mac, in the app's sandbox container.",
+        "items": [
+          { "label": "Data folder", "detail": "lifeos.json, Backups (newest 30), Checkpoints and Sharing.json in the app's container.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Persistence/JSONFileRepository.swift:12-32", "origin": "ai-assisted" }, { "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Persistence/BackupService.swift:16,27", "origin": "ai-assisted" }] },
+          { "label": "Licence verification", "detail": "Offline: the signature is checked on the Mac against keys built into the app.", "evidence": [{ "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }, { "kind": "documentation", "ref": "HCG Store docs/contracts/hcg-license-v1.md", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "serverProcessing": {
+        "classification": "yes",
+        "summary": "Only the technical data of two public requests to HCG Store: the IP address, time, path and the User-Agent \"LifeOS\". The Store application keeps no request log and links these requests to no person, licence or order.",
+        "items": [
+          { "label": "HCG Store (store.hakmicapitalgroup.com)", "detail": "Receives the offers and revocation-list requests. The Store writes no request log for them and does not rate-limit them by address.", "evidence": [{ "kind": "source", "ref": "HCG Store server/src/app.ts and server/src/guest-commerce.ts (no access log; these routes read no identifier)", "origin": "ai-assisted" }] },
+          { "label": "Hosting provider (Fly.io)", "detail": "Terminates TLS at its edge and passes the IP address to the Store. Whether its edge keeps per-request logs, and for how long, is not stated by Fly.io.", "classification": "unverified", "evidence": [{ "kind": "vendor", "ref": "docs.fly.io/networking/services; fly.io/legal/privacy-policy (read 2026-12-16)", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "purposes": {
+        "classification": "yes",
+        "summary": "Running the app for the user; showing LifeOS prices and the purchase state; checking whether a licence has been revoked.",
+        "items": [
+          { "label": "Prices", "detail": "GET /api/public/v1/offers/hcg-lifeos.", "evidence": [{ "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md (flow L1)", "origin": "ai-assisted" }] },
+          { "label": "Revocation check", "detail": "GET /api/public/v1/licences/revocations, verified on the Mac.", "evidence": [{ "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md (flow L2)", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "legalBases": {
+        "classification": "unverified",
+        "summary": "Proposed: legitimate interests (GDPR art. 6(1)(f)) for the technical data of the price and revocation requests, and contract (art. 6(1)(b)) for licence enforcement. Local processing on the user's own Mac is not HCG's processing. Needs the controller's decision and counsel's view.",
+        "items": [],
+        "evidence": []
+      },
+      "permissions": {
+        "classification": "yes",
+        "summary": "App Sandbox with user-selected file access, outgoing network connections and incoming local connections (sharing, off by default). No camera, microphone, location, contacts, calendars, photos or iCloud.",
+        "items": [
+          { "label": "Entitlements", "detail": "app-sandbox, files.user-selected.read-write, network.client, network.server.", "evidence": [{ "kind": "configuration", "ref": "HCG LifeOS @3ea9df7 App/LifeOS/LifeOS-Release.entitlements (to be reconfirmed on the signed 1.0 binary)", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "networkConnections": {
+        "classification": "yes",
+        "summary": "Only to store.hakmicapitalgroup.com over HTTPS, from an ephemeral session with no cookies, cache or credentials, with the User-Agent \"LifeOS\" (no version or OS). No account, licence, order or device identifier is sent. Local sharing listens on 127.0.0.1 only after the user switches it on. The HCG main site and the HCG Connect identity host appear in the binary but cannot be reached in Release 1.0.",
+        "items": [
+          { "label": "L1 prices", "detail": "GET https://store.hakmicapitalgroup.com/api/public/v1/offers/hcg-lifeos.", "evidence": [{ "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }] },
+          { "label": "L2 revocation list", "detail": "GET https://store.hakmicapitalgroup.com/api/public/v1/licences/revocations; the signed list is verified on the Mac.", "evidence": [{ "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }] },
+          { "label": "N8 local sharing (off by default)", "detail": "Loopback listener for apps on the same Mac that the user approves; notes and evidence off by default.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSUI/Share/LocalShareServer.swift:166-175", "origin": "ai-assisted" }] },
+          { "label": "HCG Connect sign-in and sync (not reachable)", "detail": "Code for HCG Connect (N1-N7) is present but its panes are hidden in Release 1.0, so these hosts are never contacted.", "classification": "no", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @8e69195", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "thirdPartyRecipients": {
+        "classification": "yes",
+        "summary": "No third party receives data from the app's code. HCG's hosting provider processes the IP address of the two Store requests on HCG's behalf. Apps the user approves for local sharing receive what the user allows.",
+        "items": [
+          { "label": "Fly.io (processor)", "detail": "Hosting, edge and TLS for store.hakmicapitalgroup.com. Data processing agreement not yet obtained.", "classification": "unverified", "evidence": [{ "kind": "vendor", "ref": "fly.io/legal/privacy-policy (effective 2026-10-24); docs.fly.io/security/security-at-fly-io", "origin": "ai-assisted" }] },
+          { "label": "DNS provider for hakmicapitalgroup.com", "detail": "Sees DNS lookups for the Store host, not the requests. Provider to be confirmed by the founder.", "classification": "unverified", "evidence": [] }
+        ],
+        "evidence": []
+      },
+      "analyticsTelemetry": {
+        "classification": "no",
+        "summary": "No analytics, telemetry or crash-reporting code or dependency; the package has no third-party dependencies.",
+        "items": [],
+        "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Package.swift (no .package dependencies); keyword search of Sources/ and App/", "origin": "ai-assisted" }, { "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }]
+      },
+      "advertisingTracking": {
+        "classification": "no",
+        "summary": "No advertising, advertising identifiers or cross-app tracking. The Store requests carry no identifier.",
+        "items": [],
+        "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 keyword search of Sources/ and App/", "origin": "ai-assisted" }, { "kind": "documentation", "ref": "HCG LifeOS @5fdc0b3 docs/release/PRIVACY-FACTS-1.0.md", "origin": "ai-assisted" }]
+      },
+      "aiProcessing": {
+        "classification": "no",
+        "summary": "AI features are placeholders that always report unavailable; no AI model or provider is called.",
+        "items": [],
+        "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Integrations/HCGIntegrations.swift:115-135", "origin": "ai-assisted" }]
+      },
+      "internationalTransfers": {
+        "classification": "unverified",
+        "summary": "The Store runs in Stockholm, but Fly.io terminates TLS at the edge nearest the user and states that account and service information is stored in the United States (EU-U.S. Data Privacy Framework). Whether request data such as IP addresses leaves the EEA is not confirmed.",
+        "items": [],
+        "evidence": [{ "kind": "vendor", "ref": "fly.io/legal/privacy-policy; fly.io/legal/data-privacy-framework (read 2026-12-16)", "origin": "ai-assisted" }]
+      },
+      "retention": {
+        "classification": "yes",
+        "summary": "On the Mac until the user deletes it (backups: newest 30). HCG Store keeps nothing about the two requests. Fly.io's own edge-log retention is not stated.",
+        "items": [
+          { "label": "On the Mac", "detail": "Until the user deletes it; backups keep the newest 30.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Persistence/BackupService.swift:16,72-75", "origin": "ai-assisted" }] },
+          { "label": "Fly.io edge", "detail": "Not stated by Fly.io; asked of compliance@fly.io.", "classification": "unverified", "evidence": [] }
+        ],
+        "evidence": []
+      },
+      "deletion": {
+        "classification": "yes",
+        "summary": "The user deletes quests in the app, or removes the app's container and backups. HCG holds nothing from the app to delete.",
+        "items": [
+          { "label": "Local data", "detail": "Deleted in the app or by removing the container.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Persistence/BackupService.swift", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "userControls": {
+        "classification": "yes",
+        "summary": "Export of all data; sharing off by default, with per-app approval and per-category choices (notes off by default); LifeOS works offline.",
+        "items": [
+          { "label": "Export and sharing", "detail": "Export of all data; sharing on/off, per-app approval and per-category choices.", "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Interchange/ImportExportService.swift:24", "origin": "ai-assisted" }, { "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Share/ShareContract.swift:34-50", "origin": "ai-assisted" }] }
+        ],
+        "evidence": []
+      },
+      "automatedDecisions": {
+        "classification": "no",
+        "summary": "Levels, XP and suggestions are game mechanics for the user only. A licence's state follows its signature and HCG's own revocations; nothing profiles the user.",
+        "items": [],
+        "evidence": [{ "kind": "source", "ref": "HCG LifeOS @3ea9df7 Sources/LifeOSCore/Progression/, Sources/LifeOSCore/Randomizer/", "origin": "ai-assisted" }, { "kind": "documentation", "ref": "HCG Store docs/contracts/hcg-license-v1.md (revocation)", "origin": "ai-assisted" }]
+      },
+      "children": {
+        "classification": "unverified",
+        "summary": "No age-specific measures exist; the intended audience and minimum age are not decided.",
+        "items": [],
+        "evidence": []
+      }
+    },
+    "inventory": {
+      "permissions": [
+        "com.apple.security.app-sandbox",
+        "com.apple.security.files.user-selected.read-write",
+        "com.apple.security.network.client",
+        "com.apple.security.network.server"
+      ],
+      "networkHosts": [
+        "store.hakmicapitalgroup.com",
+        "beta.hakmicapitalgroup.com",
+        "qggdyzoydveafkmjgkpq.supabase.co",
+        "127.0.0.1"
+      ],
+      "dependencies": []
+    },
+    "verification": {
+      "lastVerified": "2026-12-16",
+      "method": "Facts reported by the LifeOS session for the 1.0 RC (commits 8e69195 and 5fdc0b3, docs/release/PRIVACY-FACTS-1.0.md, hosts from strings on its build), the earlier static audit at 3ea9df7 (legal/privacy/LIFEOS-DATA-FLOWS.md), and HCG Store's own code and Fly.io's published pages. The Store has not inspected a signed 1.0 binary or captured its traffic.",
+      "origin": "ai-assisted"
+    }
+  }
+}

@@ -14,13 +14,14 @@ approved declaration.
 | --- | --- | --- |
 | `GET /api/public/v1/offers/hcg-lifeos` (prices, purchase-button state) | No cookie, no sign-in, no account, licence, order or device identifier | Code (`server/src/app.ts`). Not in the deployed build yet |
 | `GET /api/public/v1/licences/revocations` (signed list, checked on the Mac) | Nothing identifying; the server reads no identifier | Code, and hcg-license-v1 §Revocation |
-| `GET /api/public/v1/licences/keys` (optional; keys are embedded) | Nothing identifying | Code |
+| `GET /api/public/v1/licences/keys` (optional; keys are embedded) | Nothing identifying. Not among LifeOS 1.0's reported flows (only L1 and L2): LifeOS pins the document in the app and compares it with the endpoint when it is built | Code; LifeOS report (a735e6d) |
 
 What every request still reveals, as any HTTPS request does:
 - **IP address.** Fly.io's proxy accepts the connection and passes the client address to the Store as `Fly-Client-IP`
   and `X-Forwarded-For` ([docs.fly.io/networking/services](https://docs.fly.io/networking/services)).
-- **User-Agent and app version.** Apple's URLSession sends a default User-Agent with the app's name and version and
-  the OS/Darwin version, unless LifeOS sets its own. The declaration should state what LifeOS actually sends.
+- **User-Agent.** LifeOS 1.0 sends exactly `User-Agent: LifeOS`, with no app version, OS or Darwin version, from an
+  ephemeral URLSession with no cookies, cache or credentials (reported by LifeOS for its 1.0 RC, commit 5fdc0b3; to be
+  reconfirmed on the signed binary). No app version is transmitted.
 - Request metadata: time, path, TLS parameters.
 
 Licence verification itself is offline: no activation, licence, order, account or device identifier is ever sent.
@@ -60,12 +61,16 @@ repository. Its provider sees DNS lookups, not HTTP requests; to be confirmed by
 1. **Ask Fly.io** (compliance@fly.io) whether the Fly Proxy keeps per-request logs with client IP or User-Agent, and
    for how long. Until it answers, the declaration must not say that no infrastructure logging occurs.
 2. **Obtain and sign Fly.io's DPA.** Record the transfer mechanism (DPF) in the Store's records of processing.
-3. **Decide the LifeOS User-Agent:** the default (app name, version, OS version), or a minimal one such as
-   `LifeOS/1.0`. Then state it.
+3. ~~Decide the LifeOS User-Agent.~~ Settled: `LifeOS`, without a version (LifeOS 5fdc0b3).
+4. LifeOS confirms the identity host in the 1.0 binary (`strings`), for the declaration's `networkHosts`
+   (docs/privacy/drafts/README.md).
 
 ## 5. Wording that is accurate today (proposal)
 
 > LifeOS keeps your data on this Mac. It has no accounts and no cloud sync. When online, it fetches LifeOS prices and
 > HCG Store's public licence revocation list from store.hakmicapitalgroup.com. These requests contain no account,
-> licence, order or device identifier. Like any web request, they show your IP address and the app's version to HCG
-> Store and its hosting provider, Fly.io (USA; EU-U.S. Data Privacy Framework), which may keep technical logs.
+> licence, order or device identifier, and name the app only as "LifeOS", without a version. Like any web request,
+> they show your IP address to HCG Store and its hosting provider, Fly.io (USA; EU-U.S. Data Privacy Framework), which
+> may keep technical logs.
+
+The draft declaration built from these facts: docs/privacy/drafts/hcg-lifeos-macos-1.0.0.json.
