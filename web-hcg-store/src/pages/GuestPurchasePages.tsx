@@ -11,6 +11,7 @@ import { signInUrl, StoreServerUnavailable } from "../account/api";
 import { GuestApiError, guestApi, money, type DeliveryChoice, type GuestOffer, type GuestOffersDoc, type OrderView } from "../account/guest-api";
 import { PageMeta } from "../components/PageMeta";
 import { useLang, type Lang } from "../privacy/i18n";
+import { purchaseStatus, purchaseStatusLabel } from "../domain/purchase-status";
 
 /** Checkout and order-page text (STORE-LEGAL-001). The legal statements themselves come from the server, versioned. */
 const CT = {
@@ -633,6 +634,7 @@ export function PurchaseCompletePage() {
           {state === "ok" && order && (
             <>
               <dl className="purchase__summary">
+                <div><dt>Status</dt><dd data-testid="purchase-status" data-status={purchaseStatus(order)}>{purchaseStatusLabel(purchaseStatus(order), order.documents?.[0]?.language === "nb" ? "nb" : "en")}</dd></div>
                 <div><dt>Order reference</dt><dd><code>{order.reference}</code></dd></div>
                 <div><dt>Product</dt><dd>{order.product.name}{order.edition ? ` — ${order.edition.name}` : ""}</dd></div>
                 <div><dt>Amount</dt><dd>{money(order.amount, order.currency)}{order.seller ? "" : ` (including ${money(order.taxAmount, order.currency)} tax)`}</dd></div>

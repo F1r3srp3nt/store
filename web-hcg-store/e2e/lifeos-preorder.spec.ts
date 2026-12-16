@@ -137,6 +137,7 @@ test("mobile guest pre-order: pay, verified confirmation, reserved Founding enti
   await expect(page.getByText("TEST MODE — simulated HCG Payments.")).toBeVisible();
   await page.getByRole("button", { name: "Simulate successful payment" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Pre-order confirmed" })).toBeVisible();
+  await expect(page.getByTestId("purchase-status")).toHaveText("Awaiting product release");
   const status = page.getByTestId("preorder-status");
   await expect(status).toContainText("Your pre-order is paid and confirmed. HCG LifeOS is not available yet. Expected delivery: 1 March 2027.");
   await expect(status).toContainText("Founding PIP cosmetic entitlement");
@@ -164,6 +165,7 @@ test("mobile guest pre-order: pay, verified confirmation, reserved Founding enti
   await page.getByTestId("preorder-cancel-confirm").click();
   await expect(page.getByTestId("preorder-status")).toContainText("This pre-order was cancelled and refunded in full.");
   await expect(page.getByRole("heading", { level: 1, name: "Pre-order refunded" })).toBeVisible();
+  await expect(page.getByTestId("purchase-status")).toHaveText("Cancelled and refunded in full");
   await shot(page, "15-mobile-cancelled-refunded-390");
   // The only failed request is the refused duplicate (409 already_purchased), by design.
   expect(errors.filter((e) => !/409/.test(e))).toEqual([]);
@@ -277,6 +279,7 @@ test("at release: the kept pre-order is delivered (licence with the Founding ent
   await shot(page, "50-recovery-and-optional-claim-1440");
   await page.getByRole("link", { name: "HCG LifeOS" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Purchase complete" })).toBeVisible();
+  await expect(page.getByTestId("purchase-status")).toHaveText("Licence available");
   await expect(page.getByLabel("Licence key")).toHaveValue(/^HCGL1\./);
   await expect(page.getByTestId("preorder-status")).toContainText("Founding PIP cosmetic entitlement");
   await shot(page, "51-delivered-at-release-1440");
