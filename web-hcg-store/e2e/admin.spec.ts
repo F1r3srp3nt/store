@@ -375,6 +375,11 @@ test("the Founder submits their own release; the inspector explains why approval
   for (const p of ["store.publish", "store.release.approve", "store.release.publish", "store.admin"]) await control(`/__e2e/grant/${FOUNDER}/${p}`);
   await control(`/__e2e/founder/${FOUNDER}`);
   const page = await signInAs(browser, FOUNDER);
+  // The Overview's read-only founder indicator: HCG confirms the Founder before anything is uploaded.
+  const founderLine = page.getByTestId("founder-status");
+  await expect(founderLine.getByTestId("founder-status-value")).toHaveText("Yes");
+  await expect(founderLine.getByTestId("founder-status-detail")).toContainText("You can record a founder exception");
+  await shotOf(page, "10b-founder-status-confirmed", founderLine);
   await createDraft(page, "7.0.0", "700", rxExe("Quasar-7.0.0-x64.exe"));
   const card = page.getByTestId("release-7.0.0-700");
   const inspector = card.getByTestId("readiness");
@@ -568,6 +573,9 @@ test("administration entry: the account menu and mobile Account menu (administra
   await page.screenshot({ path: join(SHOTS, "24b-admin-activity.png"), fullPage: true });
   await page.getByTestId("nav-overview").click();
   await expect(page.getByTestId("admin-overview")).toBeVisible();
+  // An administrator HCG does not confirm as Founder sees "No" and what is missing; nothing is granted locally.
+  await expect(page.getByTestId("founder-status-value")).toHaveText("No");
+  await expect(page.getByTestId("founder-status-missing")).toContainText("founder_owner_all_products");
   await page.screenshot({ path: join(SHOTS, "24c-admin-overview.png"), fullPage: true });
 
   // Phone width: the sidebar becomes a drawer; nothing scrolls sideways; the storefront menu has no administration link.

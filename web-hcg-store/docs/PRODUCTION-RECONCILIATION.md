@@ -170,3 +170,13 @@ The Store has no override, and none is being added. To verify, with the founder 
 
 The deployed build (`1768176`) already contains this check (`server/src/publishing.ts`, founder exception), so the
 verification does not need the upgrade.
+
+**Earlier, without a release (from the upgrade on):** the Control Center Overview shows a read-only line, "HCG
+confirms you as Founder for HCG Store: Yes / No / Unavailable", with "Check again".
+- It calls `GET /api/v1/publishing/founder-status`, which runs the same check as step 3 (`centralFounder`). It lists
+  exactly what is missing (the Founder policy, HCG Store founder-owned, the three permissions, or the Store's
+  `HCG_STORE_FOUNDER_WEB_EXCEPTIONS` setting).
+- Store administration only; it records nothing and grants nothing. When HCG cannot answer it says "Unavailable",
+  never "Yes".
+- Tests: `server/test/founder-status.test.ts` and the Control Center end-to-end tests (`e2e/admin.spec.ts`). It is not
+  in the deployed build, so before the upgrade use steps 1–3 or the account page's "My HCG apps".

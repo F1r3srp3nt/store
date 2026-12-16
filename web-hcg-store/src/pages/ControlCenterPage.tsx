@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { useAccount } from "../account/account-context";
 import { signInUrl } from "../account/api";
 import { DevelopersPanel } from "../admin/DevelopersPanel";
+import { FounderStatusPanel } from "../admin/FounderStatusPanel";
 import { PaymentProviderStudio } from "../admin/PaymentProviderStudio";
 import { RepoIntegrationPanel } from "../admin/RepoIntegrationPanel";
 import { ProductsPanel } from "../admin/ProductsPanel";
@@ -324,6 +325,7 @@ function OverviewSection({ me }: { me: Me }) {
               ))}</ul>
             )}
           </section>
+          <FounderStatusPanel />
           <div className="adm-tiles">
             <Tile to={`${ROOT}/review`} n={o.counts.awaitingApproval} label="Awaiting approval" testid="tile-approval" />
             <Tile to={`${ROOT}/review?queue=publication`} n={o.counts.awaitingPublication} label="Approved, awaiting publication" testid="tile-publication" />

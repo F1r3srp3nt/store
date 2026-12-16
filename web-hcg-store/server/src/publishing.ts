@@ -33,6 +33,7 @@
  *   POST   /api/v1/publishing/releases/:id/requests          record a request (disable, enable, restore, supersede,
  *                                                             make current) for the people who approve and publish
  *   GET    /api/v1/publishing/me · /changes · /products/:id  permissions, change feed, product detail (PATCH: drafts)
+ *   GET    /api/v1/publishing/founder-status            read-only: does HCG confirm the caller as Founder for HCG Store
  *   Full contract: docs/ADMINISTRATION.md §5.
  *   POST   /api/v1/publishing/artifacts/:id/download-url     short-lived scoped download URL (authorised)
  *   GET    /publishing-download/v1/:token                    the file (re-authorised at use)
@@ -389,11 +390,47 @@ export function createPublishing(deps: PublishingDeps) {
    * (founder_owner_all_products) and /access reports HCG Store as founder-owned under it. Never inferred from an e-mail
    * address, a Store profile or anything the client sends.
    */
-  async function centralFounder(actor: Actor): Promise<{ confirmed: boolean; displayName: string | null; unavailable?: string }> {
+  async function centralFounder(actor: Actor): Promise<{ confirmed: boolean; displayName: string | null; unavailable?: string; founderPolicy: boolean | null; storeOwnership: string | null }> {
     const a = await authority.accountAccess({ sub: actor.sub, accessToken: actor.accessToken }, [STORE_CENTRAL_PRODUCT_ID]);
-    if (a.status !== "ok") return { confirmed: false, displayName: null, unavailable: a.reason };
+    if (a.status !== "ok") return { confirmed: false, displayName: null, unavailable: a.reason, founderPolicy: null, storeOwnership: null };
     const store = a.products.find((x) => x.centralProductId === STORE_CENTRAL_PRODUCT_ID);
-    return { confirmed: a.founderPolicy && store?.kind === "founder_owner", displayName: a.displayName };
+    return { confirmed: a.founderPolicy && store?.kind === "founder_owner", displayName: a.displayName, founderPolicy: a.founderPolicy, storeOwnership: store?.kind ?? null };
+  }
+
+  /**
+   * GET /api/v1/publishing/founder-status: read-only. Whether HCG confirms the signed-in person as the Founder for HCG
+   * Store, by the exact check the readiness panel uses for a founder exception (centralFounder), plus the other
+   * conditions for recording one. It answers about the caller only, records nothing and grants nothing; there is no
+   * local override, and an unavailable answer from HCG is reported as unavailable, never as yes.
+   */
+  async function founderStatus(actor: Actor) {
+    const f = await centralFounder(actor);
+    const permissions = {
+      submit: await permitted(actor, "publish", STORE_CENTRAL_PRODUCT_ID),
+      approve: await permitted(actor, "approve", STORE_CENTRAL_PRODUCT_ID),
+      publish: await permitted(actor, "publication", STORE_CENTRAL_PRODUCT_ID),
+    };
+    const missing: string[] = [];
+    if (f.unavailable) missing.push(`HCG could not answer right now (${f.unavailable}).`);
+    else {
+      if (!f.founderPolicy) missing.push("HCG does not report the Founder policy (founder_owner_all_products) as active on your account.");
+      if (f.storeOwnership !== "founder_owner") missing.push(`HCG does not report HCG Store (${STORE_CENTRAL_PRODUCT_ID}) as founder-owned for your account${f.storeOwnership ? ` (it reports "${f.storeOwnership}")` : ""}.`);
+    }
+    if (!permissions.submit) missing.push(`HCG has not granted you ${P.publisherCentralId} for HCG Store.`);
+    if (!permissions.approve) missing.push(`HCG has not granted you ${P.approverCentralId} for HCG Store.`);
+    if (!permissions.publish) missing.push(`HCG has not granted you ${P.publicationCentralId} for HCG Store.`);
+    if (P.founderWebExceptions === "off") missing.push("Founder exceptions on the website are switched off on this Store (HCG_STORE_FOUNDER_WEB_EXCEPTIONS=off).");
+    return {
+      format: "hcg.store.founder-status/1",
+      checkedAt: new Date(now()).toISOString(),
+      status: f.unavailable ? "unavailable" : f.confirmed ? "confirmed" : "not-confirmed",
+      founderPolicy: f.founderPolicy,
+      storeOwnership: f.storeOwnership,
+      permissions,
+      founderWebExceptions: P.founderWebExceptions,
+      canRecordFounderException: !f.unavailable && f.confirmed && permissions.submit && permissions.approve && permissions.publish && P.founderWebExceptions !== "off",
+      missing,
+    };
   }
 
   type Gate = { allowed: boolean; reasons: string[]; blockers: Blocker[]; resolution: { action: string; label: string } | null };
@@ -1330,6 +1367,7 @@ export function createPublishing(deps: PublishingDeps) {
         ...(actor.via === "web" ? { csrfToken: actor.csrf } : {}),
       }));
     }
+    if (p === "/api/v1/publishing/founder-status" && m === "GET") return send(json(res, 200, await founderStatus(actor), { "cache-control": "no-store" }));
     if (p === "/api/v1/publishing/changes" && m === "GET") {
       // Synchronisation feed for every management client (website, Executable Maker, Store Manager): audited changes
       // after `since` (an audit sequence number), oldest first. Clients refetch what changed; HCG Store stays the source.

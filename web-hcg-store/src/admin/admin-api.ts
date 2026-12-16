@@ -150,6 +150,19 @@ export interface Readiness {
   reviewNotes: { at: number; action: string; reason: string | null }[];
 }
 
+/** GET /api/v1/publishing/founder-status: whether HCG confirms the caller as Founder for HCG Store (read-only; grants nothing). */
+export interface FounderStatus {
+  format: "hcg.store.founder-status/1";
+  checkedAt: string;
+  status: "confirmed" | "not-confirmed" | "unavailable";
+  founderPolicy: boolean | null;
+  storeOwnership: string | null;
+  permissions: { submit: boolean; approve: boolean; publish: boolean };
+  founderWebExceptions: "central-founder" | "off";
+  canRecordFounderException: boolean;
+  missing: string[];
+}
+
 export const adminApi = {
   me: async () => {
     const me = await call<Me>("GET", "/api/v1/publishing/me");
@@ -157,6 +170,7 @@ export const adminApi = {
     return me;
   },
   capabilities: () => call<Capabilities>("GET", "/api/v1/publishing/capabilities"),
+  founderStatus: () => call<FounderStatus>("GET", "/api/v1/publishing/founder-status"),
   products: (scope: "publish" | "review" = "publish") => call<{ products: AdminProduct[] }>("GET", `/api/v1/publishing/products${scope === "review" ? "?scope=review" : ""}`),
   product: (id: string) => call<ProductDetail>("GET", `/api/v1/publishing/products/${enc(id)}`),
   createDraftProduct: (id: string, title: string, metadata: Partial<DraftMetadata>) => call<{ id: string }>("POST", "/api/v1/publishing/products", { id, title, metadata }),
