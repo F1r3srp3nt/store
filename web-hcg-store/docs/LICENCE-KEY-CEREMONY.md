@@ -98,6 +98,8 @@ rotation.
 - An organisation-scoped token "hcg-store github actions", valid until 17 Nov 2027.
 
 **Preconditions before the production key is provisioned** (founder actions; none can be done from here):
+The full procedure, with the credential inventory, consequences and undo steps, is in
+[PRODUCTION-ACCESS-HARDENING.md](PRODUCTION-ACCESS-HARDENING.md). The list below summarises it.
 1. **GitHub collaborators:** repository write and admin access founder-only, or reviewed by name.
 2. **`production` environment:**
    - deployment branches limited to `main`;
@@ -244,11 +246,10 @@ Ceremony use:
    (`wrong_product`, not `bad_signature` or `unknown_key`).
 3. `licence-canary revoke --id …`.
 4. Confirm the id appears in `/api/public/v1/licences/revocations`.
-5. LifeOS's `ProductionCanaryTests` with `LIFEOS_CANARY_EXPECT_REVOKED=1` must run **before the canary expires**
-   (it lives 1 hour by default, 24 hours at most). Otherwise an expiry check may answer first. Note the order in the
-   Store's reference verifier (`verifyLicense`): `expired` and `wrong_product` are checked before `revoked`. LifeOS
-   expects "revoked" for this canary, so its own order must put revocation first, or the test must check revocation-list
-   membership directly.
+5. LifeOS's `ProductionCanaryTests` with `LIFEOS_CANARY_EXPECT_REVOKED=1` then expects `revoked`. The shared contract
+   (`docs/contracts/hcg-license-v1.md` 1.0.0, "Verification order") checks revocation right after the signature and
+   test-key checks, before time, product and edition. So every app answers `revoked` for a revoked licence, also after it
+   expires. Running the test before expiry (1 hour by default) is still recommended, so the list is fresh.
 
 6. `licence-canary record --id …` prints the **sanitized audit record**: format `hcg.store.licence-canary-record/1`,
    with key id, product, state, times and the SHA-256 of the token. It never contains the token or its signature,
@@ -264,14 +265,14 @@ Ceremony use:
   payment receipt, purchase or checkout session.
 - **Identifiable.** `lic_canary…` id, `pref: "CANARY"`, product `canary.…`, no `ent`, no `pat`.
 - **Revocable through the authoritative list.** After revocation the id is in the signed revocation list, and its
-  signature verifies with the pinned key. A verifier with that list answers `revoked` for the canary product, and
-  still `wrong_product` for LifeOS. After expiry: `expired`.
+  signature verifies with the pinned key. A verifier with that list answers `revoked`, for LifeOS too and also after
+  expiry. Without the list, LifeOS answers `wrong_product`: it never activates.
 - **Sanitized record.** No token, signature or PEM; the audit holds issue and revocation.
 - **Never sellable.** The `canary.` namespace cannot be a catalogue, offer or draft product id (those are
   dot-free kebab-case).
 - **CLI end to end:** `issue`, `record`, `revoke`, `record`, `list`.
 
-The production canary needs the founder's separate approval (checklist in `docs/FOUNDER-APPROVAL-CHECKLIST.md`).
+The production canary needs the founder's separate approval (`docs/FOUNDER-APPROVAL-CHECKLIST.md`, stage 7).
 
 The canary product id is `canary.<name>`, not `hcg-canary`: the `canary.` prefix is the reserved namespace the
 database enforces. `canary.lifeos-ceremony` is in no catalogue, so LifeOS reports it as "another HCG product".

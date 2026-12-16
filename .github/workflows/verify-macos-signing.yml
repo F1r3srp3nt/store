@@ -30,7 +30,18 @@ permissions:
   contents: read
 
 jobs:
+  # Production runs only from main. A run started from any other branch never enters the production environment, so
+  # it never receives FLY_API_TOKEN (defence in depth next to the environment's own "main only" rule,
+  # web-hcg-store/docs/PRODUCTION-ACCESS-HARDENING.md).
+  refuse-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::This workflow runs only from main (started from ${GITHUB_REF}). Nothing was run against production."
+          exit 1
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 30
     environment: production

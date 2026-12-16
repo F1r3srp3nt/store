@@ -40,7 +40,7 @@ workflow was run.
   - `main` has no branch protection and no rulesets;
   - two workflows hold `FLY_API_TOKEN` in the `production` environment;
   - `workflow_dispatch` runs the workflow from any chosen branch unless `production` is limited to `main`.
-  The preconditions before provisioning are founder actions, in `docs/FOUNDER-APPROVAL-CHECKLIST.md` Phase A.
+  The preconditions before provisioning are founder actions, in `docs/FOUNDER-APPROVAL-CHECKLIST.md` stage 1.
 - **Start-up copy to `/run`: not built.** As assessed earlier, it adds no protection while the value stays in
   `/proc/1/environ`.
 
@@ -96,4 +96,4 @@ Payments stay `none`.
 ## 5. Not Store work
 
 The 16 skipped LifeOS tests, the notarization credential procedure, Developer ID signing and Apple submission are
-LifeOS's. The Store's checklist lists them as separate gates (Phase E) without describing their state.
+LifeOS's. The Store's checklist lists them as separate gates (stages 8–10) without describing their state.

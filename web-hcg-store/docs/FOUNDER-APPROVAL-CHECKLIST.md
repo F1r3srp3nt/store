@@ -1,128 +1,167 @@
-# Founder approval checklist: LifeOS 1.0 on HCG Store
+# Commercial qualification sequence and launch checklist: HCG Store and LifeOS 1.0
 
-Status: **prepared 16 Dec 2026 for the founder's review. This document authorises nothing.** Each step below happens
-only when the founder gives that step's approval. Steps marked **Hands** need the founder in person: their Mac,
-their removable media, their GitHub or Fly sign-in. Nothing in this list can be done by a Claude session.
+Status: **updated 16 Dec 2026, after the founder's Commercial Readiness Authorization. This document authorises
+nothing by itself.**
+- **Coordination:** LifeOS receives this sequence in `docs/handoffs/LIFEOS-CONTRACT-1.0.0.md`.
+- **Payments stay disabled through stages 1–10.**
+- **Each stage needs the founder's approval** wherever it is marked.
 
 Legend:
 - **Approval:** a decision only the founder makes.
-- **Hands:** a physical interaction by the founder.
-- **Check:** a reading the founder compares with a written expectation.
+- **Hands:** the founder in person, on their Mac, GitHub or Fly account.
+- **Check:** a reading compared with a written expectation.
+- **Store / LifeOS:** work done by that session, on a branch, for the founder's review.
 
-The phases are in order. Within a phase, the steps are in order. A failed check stops the phase.
+A failed check stops the stage.
 
-## Phase A — Access hardening (before any key exists)
+## Dependencies (why the order is what it is)
 
-Source: [LICENCE-KEY-CEREMONY.md §1.2](LICENCE-KEY-CEREMONY.md).
+| Stage | Needs | Because |
+| --- | --- | --- |
+| 1 Access hardening | — | The signing key will be readable by anyone who can deploy or run production workflows |
+| 2 Contract | — (runs alongside 1) | Both apps must verify the same way before any production key exists |
+| 3 D15 qualification | 1 (H3–H4: production runs need the founder's approval) | U1 runs on the production Machine |
+| 4 Deployment approval | 1 (H6 pins merged with the upgrade), 3 | The merge carries the hardened workflows |
+| 5 Upgrade | 4 | — |
+| 5a HCG Mail declaration | 5 (privacy API from migration 17) | Otherwise the next HCG Mail release is refused by the privacy gate |
+| 6 Key ceremony | 1 (H13 recorded), 2 (LifeOS confirmed 1.0.0), 5 (key endpoints exist) | — |
+| 6a LifeOS pins production keys | 6 | **Added:** the canary can only be verified by a LifeOS build that embeds the production public keys |
+| 7 Canary | 6a | — |
+| 8 Signed-binary qualification | 6a, 7 (the revoked canary is part of it) | Proves the final binary refuses it |
+| 9 Notarization | 8 | Then Gatekeeper and staple checks on the notarized build (**adjusted:** they belong after notarization) |
+| 10 Private distribution | 5, 9 | Private upload is not blocked by the privacy gate (only public eligibility is) |
+| 11 Commercial activation | 10, plus each item's own conditions | Separate approvals |
 
-1. **Hands. GitHub → Settings → Collaborators.** Write and admin access founder-only, or each person reviewed by name.
-2. **Hands. GitHub → Settings → Environments → `production`.**
-   - Deployment branches: `main` only.
-   - Required reviewer: the founder. Leave "prevent self-review" off.
-3. **Hands. GitHub → Settings → Branches.** Protect `main`: pull requests required, no force push, no deletion.
-4. **Hands. GitHub → Settings → Secrets → Actions.** Delete any repository-level `FLY_API_TOKEN`; keep only the
-   `production` environment secret.
-5. **Hands (Mac, `fly`).** Replace the Fly tokens:
-   - `fly tokens list`;
-   - revoke the organisation token "hcg-store github actions" and unused deploy tokens;
-   - create an app deploy token (`fly tokens create deploy -a hcg-store -x 720h`) and put it into the `production`
-     environment secret. Do not print it; paste it straight into GitHub.
-6. **Hands (Mac).** `fly orgs show personal`: the founder is the only member and admin.
-7. **Approval.** Pin `superfly/flyctl-actions/setup-flyctl` to a commit SHA. The founder reads the SHA from that
-   repository; the workflow change is prepared on request and merged with step 9.
-8. **Check.** Write the review result (date, who checked, what was found) in the paper ceremony record.
+## Stage 1 — Production access hardening
 
-## Phase B — D15: controlled Store upgrade (payments stay disabled)
+Full instructions, consequences and undo steps: [PRODUCTION-ACCESS-HARDENING.md](PRODUCTION-ACCESS-HARDENING.md) §4.
+1. **Hands.** H1: two-factor authentication on GitHub, Fly.io and the Apple Account. Recovery codes offline.
+2. **Hands.** H2: review the repository collaborators.
+3. **Hands.** H3: GitHub Actions settings: allowed actions, read-only default token, fork approval.
+4. **Hands.** H4: the `production` environment allows `main` only, with the founder as required reviewer.
+5. **Hands.** H5: note any repository-level `FLY_API_TOKEN`.
+6. **Hands.** H6: run `scripts/pin-github-actions.sh` on the Mac, review the SHAs, commit to the branch.
+7. **Hands.** H8: inventory the Fly tokens and who uses each.
+8. **Hands + Check.** H9: create an app-scoped deploy token and put it in `production`; `mode=status` passes.
+9. **Approval + Hands.** H10–H11: revoke the organisation token and unused deploy tokens; delete any repository-level
+   copy; `mode=status` passes again.
+10. **Hands.** H12: review `HCG_IMPORT_TOKEN`.
+11. **Hands.** H7 comes later: protect `main` right after the stage 4 merge.
+12. **Hands.** H13: write the access record. It is the gate for stage 6.
 
-Source: [PRODUCTION-RECONCILIATION.md §3](PRODUCTION-RECONCILIATION.md).
+## Stage 2 — Shared licensing contract reconciliation
 
-9. **Approval.** Merge the reviewed branch into `main`. Write down the exact commit SHA: that is the deployment commit.
-10. **Hands (GitHub Actions).** U0: run Deploy → `mode=status`. Record the machines, image, certificate and health.
-11. **Hands (GitHub Actions).** U1: run `mode=migration-dry-run`.
-    - **Check:** `ok: true`, integrity `ok`, 0 foreign-key problems, audit chain intact.
-12. **Approval.** U3 decisions:
-    - **Privacy gate:** approve HCG Mail's privacy declaration first (recommended), or deploy with
-      `HCG_STORE_PRIVACY_GATE=report` for a stated period.
-    - **LifeOS offers:** `announced` (prices shown, not purchasable) or `draft` (hidden) for the upgrade.
-13. **Approval + Hands (GitHub Actions).** U4: run `mode=deploy`.
-    - It runs the tests and the migration dry run, writes the pre-deploy backup, then deploys.
-    - `HCG_STORE_PAYMENT_PROVIDER=none` stays.
-14. **Check.** U5, the 8 smoke checks in order:
-    - `--expect-commit <SHA from step 9>`;
-    - health `payments: disabled`;
-    - the same HCG Mail release, and an anonymous download with a matching SHA-256;
-    - sign-in and Control Center; the Overview says "HCG confirms you as Founder for HCG Store: Yes";
-    - LifeOS offers not purchasable;
-    - keys and revocations answer 404.
-15. **Approval + Hands.** U6 rollback, only if step 14 fails:
-    - `fly deploy --image hcg-store:deployment-01M8P4J8595P2XA0G74NMNPQCT`;
-    - restore the pre-deploy backup only for damaged data.
-16. **Hands (browser).** Privacy & Compliance: approve HCG Mail's declaration, if not done at step 12, before the next
-    public HCG Mail release.
+Source: [contracts/hcg-license-v1.md](contracts/hcg-license-v1.md) **1.0.0**, with its conformance vectors.
+1. **Store (done).** Contract 1.0.0 covers:
+   - the verification order (revocation before time, product and edition);
+   - the `canary.` namespace;
+   - the requirements for apps;
+   - the network identity;
+   - the configuration names.
+   It comes with 23 licence vectors and 4 revocation-list vectors, which the Store passes.
+2. **LifeOS.** Run every vector in its licence tests. Pin the contract version and the vectors' SHA-256. Fix its
+   ceremony helper to use `HCG_STORE_LICENSE_SIGNING_KEY`. Confirm in a handoff.
+3. **Approval.** The founder accepts contract 1.0.0 once both sides confirm.
 
-## Phase C — D1: production licence keys (needs its own approval)
+## Stage 3 — D15 upgrade qualification
 
-Source: [LICENCE-KEY-CEREMONY.md §2](LICENCE-KEY-CEREMONY.md).
+Source: [PRODUCTION-RECONCILIATION.md](PRODUCTION-RECONCILIATION.md) §3, §3.1.
+1. **Store (done locally).** The migration 16→25 rehearsal, the old-image rollback rehearsal, and the preservation
+   matrix all pass. So do `npm run check` and the full browser suite.
+2. **Hands + Check.** U0: `mode=status`, recording the machines, image, certificate and health.
+3. **Hands + Check.** U1: `mode=migration-dry-run` on the Machine: `ok: true`, integrity `ok`, 0 foreign-key
+   problems, audit chain intact.
+4. **Approval.** U3 decisions:
+   - the privacy gate: approve the HCG Mail declaration at 5a (recommended), or use `report` for a stated period;
+   - the LifeOS offers: `announced` or `draft`.
 
-17. **Approval.** Production key generation and provisioning. Name the key ids (for example `hcg-store-lic-2027-1`
-    current, `-2` next).
-18. **Hands.** Prepare the media:
-    - one encrypted disk image on a removable drive for the ceremony;
-    - two further encrypted removable media (OFFLINE-A, OFFLINE-B) for the recovery copies;
-    - a passphrase of at least 16 characters, kept in a password manager and on sealed paper, apart from the media.
-19. **Hands (Mac, network off).** In a clean checkout of the deployed commit, with the passphrase read by
-    `read -rs` (never typed on a command line):
-    - generate the current key, with a recovery copy;
-    - generate the next key, with recovery copies only on offline media.
-    - **Check:** read each fingerprint aloud and write it on the paper record.
-20. **Hands + Check.** Copy each recovery copy to the second medium. Verify each copy with `public-entry`: the
-    fingerprint must match the paper record.
-21. **Check.** `licence:keys check`: exactly one `next`, no duplicates, no private material, no `test-` key.
-22. **Approval.** Commit the public `verification-keys.json` and `HCG_STORE_LICENSE_KEY_ID` in `fly.toml` (reviewed,
-    merged to `main`).
-23. **Hands (Mac, network on).**
-    - `fly secrets import --stage --app hcg-store < secret.env` from inside the encrypted image. The variable name is
-      `HCG_STORE_LICENSE_SIGNING_KEY`, and only the current key goes in.
-    - Delete the plain files once the recovery copies are verified, then eject the image.
-24. **Hands (GitHub Actions).** Deploy.
-    - **Check:** `/api/public/v1/licences/keys` shows `current` and `next`, with fingerprints matching the paper.
-    - Then `record-keys` over SSH.
-25. **Hands (LifeOS build).** LifeOS pins both public keys from the endpoint.
+## Stage 4 — Explicit founder deployment approval
 
-## Phase D — D16: the canary licence (needs its own approval)
+1. **Approval.** Merge `claude/store-legal-readiness`, including the H6 pins, into `main`. Write down the merge
+   commit SHA: it is the deployment commit.
+2. **Hands.** H7: protect `main`.
+3. **Approval.** Approve the deployment of exactly that SHA, with `HCG_STORE_PAYMENT_PROVIDER=none`.
 
-Source: [LICENCE-KEY-CEREMONY.md §5](LICENCE-KEY-CEREMONY.md).
+## Stage 5 — Store upgrade and health verification
 
-26. **Approval.** Issue exactly one canary for `canary.lifeos-ceremony`, the designated non-sellable test product.
-27. **Hands (GitHub Actions).** Deploy with `HCG_STORE_LICENCE_CANARY=authorized` and
-    `HCG_STORE_LICENCE_CANARY_APPROVED=founder-approved`.
-28. **Hands (SSH).** `licence-canary issue --ttl-hours 1`, with the reason and names.
-29. **Hands (Mac, LifeOS).** Enter the token. **Check:** LifeOS says "another HCG product" (`wrong_product` after the
-    signature verifies) and unlocks nothing.
-30. **Hands (SSH).** `licence-canary revoke`.
-    - **Check:** the id is in `/api/public/v1/licences/revocations`.
-    - LifeOS's revoked-state test passes before the canary expires.
-31. **Hands (SSH).** `licence-canary record` and `verify-audit`. Keep the sanitized record with the paper record.
-32. **Hands (GitHub Actions).** Deploy without the two canary settings.
+1. **Hands.** U4: `mode=deploy` from `main`; approve the run. It takes the pre-deploy backup and runs the dry run
+   first.
+2. **Check.** U5, the 8 smoke checks:
+   - `--expect-commit <SHA>`;
+   - health `payments: disabled`;
+   - the same HCG Mail release and an anonymous download with a matching SHA-256;
+   - sign-in and Control Center; the Overview shows "Founder: Yes";
+   - LifeOS offers not purchasable;
+   - keys and revocations answer 404.
+3. **Approval + Hands.** U6, only if a check fails: roll back to the recorded image.
+4. **5a. Hands.** Privacy & Compliance → HCG Mail: create, submit and approve the declaration from
+   `docs/privacy/drafts/hcg-mail-windows-1.0.0-beta.1.json`. The published release is unaffected either way;
+   approval removes its remediation flag and lets the next release be approved (after a revision covering its
+   version).
 
-## Phase E — LifeOS 1.0 release (each a separate gate)
+## Stage 6 — Production key ceremony
 
-Sources: the LifeOS release documents, and [ACCESS.md](ACCESS.md) for the Store side.
+Source: [LICENCE-KEY-CEREMONY.md](LICENCE-KEY-CEREMONY.md) §2.
+1. **Approval.** Production key generation and provisioning, with the key ids.
+2. **Hands.** Prepare the media:
+   - an encrypted ceremony image on removable storage;
+   - two further encrypted media for the recovery copies;
+   - a passphrase of at least 16 characters, kept apart from them.
+3. **Hands + Check.** Offline:
+   - generate current and next, each with a recovery copy;
+   - read the fingerprints aloud and write them on the paper record;
+   - verify the copies on the second medium;
+   - `check` the planned key set.
+4. **Approval.** Commit the public `verification-keys.json` and `HCG_STORE_LICENSE_KEY_ID`, through a reviewed pull
+   request.
+5. **Hands.** `fly secrets import --stage` of the **current** key only, as `HCG_STORE_LICENSE_SIGNING_KEY`. Delete
+   the plain files and eject the image.
+6. **Hands + Check.** Deploy. `/api/public/v1/licences/keys` shows current and next, with fingerprints matching the
+   paper. Then `record-keys`.
+7. **6a. LifeOS.** Build a release candidate that embeds both production public keys (contract, requirement 1).
 
-33. **Hands (Mac).** Set up the notarization credential, following LifeOS's procedure.
-34. **Approval + Hands.** Developer ID signing of the release build.
-35. **Approval + Hands.** Apple notarization submission.
-36. **Approval + Hands.** Private upload to HCG Store (Ship to Store, a private draft).
-37. **Hands (browser).** Privacy & Compliance: review and approve the LifeOS declaration (draft
-    `docs/privacy/drafts/hcg-lifeos-macos-1.0.0.json`). The privacy gate requires it before public approval.
-38. **Approval.** Allow LifeOS publication (`HCG_STORE_PUBLICATION_PRODUCTS` includes `hcg-lifeos`), then approve and
-    publish the release in the Control Center.
+## Stage 7 — Production canary issuance and revocation
 
-## Phase F — Commercial activation (not prepared here)
+Source: LICENCE-KEY-CEREMONY §5.
+1. **Approval.** Exactly one canary, for `canary.lifeos-ceremony`.
+2. **Hands.** Deploy with `HCG_STORE_LICENCE_CANARY=authorized` and `HCG_STORE_LICENCE_CANARY_APPROVED=founder-approved`.
+3. **Hands.** `licence-canary issue --ttl-hours 1`.
+4. **Hands + Check.** Enter it into the 6a build. LifeOS says "another HCG product" (`wrong_product`, the signature
+   verified) and unlocks nothing.
+5. **Hands + Check.** `licence-canary revoke`. The id appears in the signed revocation list. LifeOS now reports
+   `revoked`.
+6. **Hands.** `licence-canary record` and `verify-audit`. Keep the sanitized record.
+7. **Hands.** Deploy without the canary settings.
 
-The following stay off. Each needs its own approval and its own production checks: [ACCESS.md](ACCESS.md),
-`docs/handoffs/`, and the HCG Payments documents.
-- the pre-order listing and its dates;
-- live payments;
-- licensed downloads;
-- guest commerce and mail.
+## Stage 8 — LifeOS signed-binary qualification
+
+These are LifeOS's gates; the Store lists them and does not describe their state.
+1. **Approval + Hands.** Developer ID signing of the release build.
+2. **LifeOS.** On the signed binary:
+   - the contract vectors;
+   - the revoked canary is refused;
+   - the network identity (exact headers);
+   - the entitlements and hosts (`codesign -d --entitlements -`, `strings`), compared with the privacy draft;
+   - every skipped test listed and explained, never counted as passing.
+
+## Stage 9 — Apple notarization
+
+1. **Hands.** Set up the notarization credential, following LifeOS's procedure.
+2. **Approval + Hands.** Submit for notarization, then staple.
+3. **Check.** Gatekeeper (`spctl -a -vv`) and staple validation on the notarized build.
+
+## Stage 10 — Private Store distribution
+
+1. **Approval + Hands.** Ship to Store: upload the notarized build as a **private** draft.
+2. **Hands.** `verify-macos-signing.yml` from `main` records HCG Store's own notarization check of the stored bytes.
+3. **Check.** Private approval and a private download work for the founder. Public eligibility stays off.
+
+## Stage 11 — Commercial activation (each a separate founder approval)
+
+Not prepared in this document. Each item has its own conditions and production checks:
+1. **Privacy.** The LifeOS privacy declaration, reviewed and approved (draft `hcg-lifeos-macos-1.0.0.json`). Public
+   approval requires it.
+2. **Publication.** `HCG_STORE_PUBLICATION_PRODUCTS` includes `hcg-lifeos`, then public approval and publication.
+3. **The pre-order listing and its dates** (LIFEOS-PREORDER-001).
+4. **Live payments** through HCG Payments, with their own qualification.
+5. **Licensed downloads and guest commerce, with mail** ([ACCESS.md](ACCESS.md)).

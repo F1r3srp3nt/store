@@ -111,12 +111,14 @@ export function verifyLicense(
   if (!key) return { valid: false, reason: "unknown_key" };
   if (!verify(null, Buffer.from(PREFIX + body), key, Buffer.from(sig, "base64url"))) return { valid: false, reason: "bad_signature" };
   if ((payload.mode === "test" || payload.kid.startsWith("test-")) && !opts.acceptTest) return { valid: false, reason: "test_licence" };
+  // Revocation is a fact about the signed licence, not about the running app: it is reported before time, product and
+  // edition (hcg-license-v1 1.0.0, "Verification order"), so every app gives the same answer for a revoked licence.
+  if (opts.revoked?.has(payload.lic)) return { valid: false, reason: "revoked" };
   const t = Math.floor(opts.now / 1000);
   if (payload.nbf > t) return { valid: false, reason: "not_yet_valid" };
   if (payload.exp !== null && payload.exp <= t) return { valid: false, reason: "expired" };
   if (payload.prod !== opts.product) return { valid: false, reason: "wrong_product" };
   if (payload.ed !== opts.edition) return { valid: false, reason: "wrong_edition" };
-  if (opts.revoked?.has(payload.lic)) return { valid: false, reason: "revoked" };
   return { valid: true, payload };
 }
 

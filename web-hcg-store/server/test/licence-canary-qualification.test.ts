@@ -93,11 +93,13 @@ describe("D16 restricted canary: qualification (test keys)", () => {
     const { keys, revoked, listVerified } = await published();
     expect(listVerified).toBe(true);
     expect(revoked.has(c.id)).toBe(true);
-    // Signature still verifies; the licence is refused as revoked for its own product, and as another product for LifeOS.
+    // Signature still verifies; once revoked, the licence is refused as "revoked" in every app (contract 1.0.0
+    // verification order), including LifeOS, and also after it has expired.
     expect(verifyLicense(c.token, { keys, now: now + 2000, product: CANARY, edition: null, acceptTest: true, revoked })).toEqual({ valid: false, reason: "revoked" });
-    expect(verifyLicense(c.token, { keys, now: now + 2000, product: "hcg-lifeos", edition: null, acceptTest: true, revoked })).toEqual({ valid: false, reason: "wrong_product" });
-    // After expiry the Store's reference order answers "expired" first: an app's revocation test must run in time.
-    expect(verifyLicense(c.token, { keys, now: now + 3_601_000, product: CANARY, edition: null, acceptTest: true, revoked })).toEqual({ valid: false, reason: "expired" });
+    expect(verifyLicense(c.token, { keys, now: now + 2000, product: "hcg-lifeos", edition: null, acceptTest: true, revoked })).toEqual({ valid: false, reason: "revoked" });
+    expect(verifyLicense(c.token, { keys, now: now + 3_601_000, product: "hcg-lifeos", edition: null, acceptTest: true, revoked })).toEqual({ valid: false, reason: "revoked" });
+    // Without the list (an app offline since issue), LifeOS still refuses it as another product: it can never activate.
+    expect(verifyLicense(c.token, { keys, now: now + 2000, product: "hcg-lifeos", edition: null, acceptTest: true })).toEqual({ valid: false, reason: "wrong_product" });
   });
 
   it("produces a complete sanitized audit record: no token, no signature, no key; the token only as SHA-256", async () => {
