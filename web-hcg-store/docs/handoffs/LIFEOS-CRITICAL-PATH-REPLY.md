@@ -27,8 +27,9 @@ Production facts below come from read-only requests made today to `https://store
     be revoked, and revoke it after LifeOS shows "another product". The Store can build that after founder approval.
 - **Host or key first: the production host already exists** (Fly.io, see above). The founder chooses where the key is
   generated: on the host, over SSH, or offline on the founder's Mac and copied once. For the ceremony plan:
-  - Fly takes daily volume snapshots, kept 14 days. A key file on `/data` would be in them, and possibly in the
-    Store's own backups (check `server/src/backup.ts` before choosing a path). A path outside the backed-up data, or a Fly secret written to a 0400 file at start, avoids that.
+  - **Superseded (16 Dec):** see [../LICENCE-KEY-CEREMONY.md](../LICENCE-KEY-CEREMONY.md). The recommendation is a Fly
+    secret (`HCG_STORE_LICENSE_SIGNING_KEY`, encrypted in Fly's vault, never on the volume or in its snapshots), with
+    encrypted offline backups. The Store's backup sets hold only the database and `/data/artifacts`.
   - The production build must first include guest commerce; today it has no signer.
 
 ## 2. Release-manifest key
@@ -72,7 +73,8 @@ Wording that would be accurate:
 - Licence verification is offline. No activation, licence, order, account or device identifier is ever sent.
 - Like any web request, these requests reveal the Mac's **IP address** and **User-Agent** to HCG Store's hosting
   provider (Fly.io). Apple's default User-Agent includes the app name and version and the OS/Darwin version.
-- The Store server does not log requests. Fly.io's edge and log retention is not verified yet (Store audit Q8).
+- The Store application does not log requests. That does not mean no infrastructure logging: see
+  [../privacy/LIFEOS-NETWORK-FLOWS.md](../privacy/LIFEOS-NETWORK-FLOWS.md) for what Fly.io states and does not state.
 - So "no identifiers sent" is accurate only as "no account, licence, order or device identifier". It is not accurate
   as "nothing about you".
 - The release privacy gate requires every network host the build uses (here `store.hakmicapitalgroup.com`) to be

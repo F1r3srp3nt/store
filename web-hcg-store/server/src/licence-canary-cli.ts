@@ -1,0 +1,64 @@
+/**
+ * Restricted canary licence and key-installation record (licence-ceremony.ts, docs/LICENCE-KEY-CEREMONY.md). Runs on
+ * the server (operator command over SSH), never over HTTP. Text is passed base64-encoded, as in the other operator
+ * commands.
+ *
+ *   node server-dist/licence-canary.mjs issue --product canary.<name> [--edition <id>] [--ttl-hours 1]
+ *        --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs revoke --id lic_canary… --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs list
+ *   node server-dist/licence-canary.mjs record-keys --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs verify-audit
+ *
+ * The canary token is printed once, on issue, for the operator to hand to the application under test.
+ */
+import { parseStoreConfig } from "./config";
+import { openDatabase } from "./db";
+import { CeremonyError, describeCanary, issueCanary, listCanaries, recordKeyInstallation, revokeCanary, verifyCeremonyAudit } from "./licence-ceremony";
+import { licenseSigner } from "./licensing";
+import { loadRegistry } from "./registry";
+
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  const v = i > 0 ? process.argv[i + 1] : undefined;
+  return v === undefined || v.startsWith("--") ? undefined : v;
+};
+const b64 = (name: string) => Buffer.from(arg(name) ?? "", "base64").toString("utf8");
+const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
+
+const cfg = parseStoreConfig(process.env);
+delete process.env.HCG_STORE_LICENSE_SIGNING_KEY;
+const db = openDatabase(cfg.dataDir);
+const now = Date.now();
+try {
+  const who = { reason: b64("--reason-b64"), authorisedBy: b64("--authorised-by-b64"), performedBy: b64("--performed-by-b64") };
+  const key = cfg.guestCommerce.licenseKey;
+  const signer = key ? licenseSigner(key.kid, key.privateKeyPem) : null;
+  const cmd = process.argv[2];
+  if (cmd === "issue") {
+    if (!signer) throw new CeremonyError("No licence signing key is configured.");
+    const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: cfg.mode === "test" });
+    const hours = Number(arg("--ttl-hours") ?? "1");
+    const c = issueCanary(db, signer, registry, { enabled: cfg.guestCommerce.licenceCanary, mode: cfg.mode === "test" ? "test" : "live" }, { product: arg("--product") ?? "", edition: arg("--edition") ?? null, ttlSeconds: Math.round(hours * 3600), ...who }, now);
+    process.stdout.write(JSON.stringify({ issued: { id: c.id, expiresAt: iso(c.expiresAt), signerFingerprint: c.fingerprint, carries: describeCanary(c.token) }, token: c.token, note: "Non-commercial canary. Revoke it after the application has refused it." }) + "\n");
+  } else if (cmd === "revoke") {
+    const r = revokeCanary(db, arg("--id") ?? "", who, now);
+    process.stdout.write(JSON.stringify({ revoked: { id: r.id, revokedAt: iso(r.revoked_at) }, note: "Listed in /api/public/v1/licences/revocations from now on." }) + "\n");
+  } else if (cmd === "list") {
+    process.stdout.write(JSON.stringify({ canaries: listCanaries(db).map((c) => ({ ...c, issued_at: iso(c.issued_at), expires_at: iso(c.expires_at), revoked_at: iso(c.revoked_at) })) }) + "\n");
+  } else if (cmd === "record-keys") {
+    if (!signer) throw new CeremonyError("No licence signing key is configured.");
+    process.stdout.write(JSON.stringify({ recorded: recordKeyInstallation(db, signer, cfg.guestCommerce.verificationKeys, who, now) }) + "\n");
+  } else if (cmd === "verify-audit") {
+    const v = verifyCeremonyAudit(db);
+    process.stdout.write(JSON.stringify(v) + "\n");
+    if (v.brokenAt !== null) process.exitCode = 1;
+  } else {
+    throw new CeremonyError("Use: issue | revoke | list | record-keys | verify-audit");
+  }
+} catch (e) {
+  process.stdout.write(JSON.stringify({ error: (e as Error).message }) + "\n");
+  process.exitCode = 1;
+} finally {
+  db.close();
+}

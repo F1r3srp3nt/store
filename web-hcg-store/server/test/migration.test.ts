@@ -26,7 +26,7 @@ describe("migration from the deployed schema (v7)", () => {
     const r = checkMigration({ backup });
     expect(r.problems).toEqual([]);
     expect(r).toMatchObject({ ok: true, versionBefore: 7, versionAfter: MIGRATION_COUNT, integrity: "ok", foreignKeyProblems: 0, publishingAuditIntact: true });
-    expect(MIGRATION_COUNT).toBe(24);
+    expect(MIGRATION_COUNT).toBe(25);
     // 18: guest commerce tables start empty.
     expect(r.tables.orders).toEqual({ before: null, after: 0 });
     // 20: licence continuity (re-issue history, revocation-list clock) starts empty.

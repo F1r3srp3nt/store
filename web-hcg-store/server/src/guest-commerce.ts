@@ -29,6 +29,7 @@ import type { StoreConfig } from "./config";
 import { randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
 import { WITHDRAWAL_PERIOD_DAYS, withdrawalPeriod } from "./withdrawal-period";
+import { revokedCanaryIds } from "./licence-ceremony";
 import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
 import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type LegalLanguage, type LegalLibrary, type SetDocument } from "./legal";
@@ -238,7 +239,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const purchaseCookie = secure ? "__Host-hcg_purchase" : "hcg_purchase";
   const recoveryCookie = secure ? "__Host-hcg_recovery" : "hcg_recovery";
   const cookie = (name: string, value: string, maxAgeMs: number) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? "; Secure" : ""}`;
-  const signer: LicenseSigner | null = g.enabled && g.licenseKey ? licenseSigner(g.licenseKey.kid, g.licenseKey.privateKeyPem) : null;
+  /**
+   * The configured signing key. `publicSigner` publishes the public keys and the signed revocation list whenever a key
+   * is configured (the key ceremony publishes current + next before any sale); `signer` issues licences, only with guest
+   * commerce on.
+   */
+  const publicSigner: LicenseSigner | null = g.licenseKey ? licenseSigner(g.licenseKey.kid, g.licenseKey.privateKeyPem) : null;
+  const signer: LicenseSigner | null = g.enabled ? publicSigner : null;
   const mailer: Mailer = createMailer(cfg, db, now);
   const emailHash = (email: string) => sha256Hex(`guest-email\n${cfg.secretKey.toString("base64")}\n${email}`);
   const priceOf = (offerId: string) => {
@@ -1729,14 +1736,15 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (p === "/api/v1/claims/status" && m === "GET") return void (await claimStatus(req, res)), true;
     if (p === "/api/v1/claims" && m === "POST") return void (await claim(req, res)), true;
     if (p === "/api/public/v1/licences/keys" && m === "GET") {
-      if (!signer) return errorJson(res, 404, "not_found", "Not found."), true;
-      send(res, 200, JSON.stringify(keyDocument(signer, g.verificationKeys)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
+      if (!publicSigner) return errorJson(res, 404, "not_found", "Not found."), true;
+      send(res, 200, JSON.stringify(keyDocument(publicSigner, g.verificationKeys)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
     if (p === "/api/public/v1/licences/revocations" && m === "GET") {
-      if (!signer) return errorJson(res, 404, "not_found", "Not found."), true;
-      const ids = (db.prepare("SELECT id FROM licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id);
-      send(res, 200, JSON.stringify(signRevocations(signer, revocationIssuedAt(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
+      if (!publicSigner) return errorJson(res, 404, "not_found", "Not found."), true;
+      // Revoked licences and revoked ceremony canaries (licence-ceremony.ts).
+      const ids = [...(db.prepare("SELECT id FROM licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id), ...revokedCanaryIds(db)];
+      send(res, 200, JSON.stringify(signRevocations(publicSigner, revocationIssuedAt(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
     if ((match = /^\/api\/v1\/test-payments\/(spr_[A-Za-z0-9_-]{16})$/.exec(p)) && (m === "GET" || m === "POST")) return void (await testPaymentPage(req, res, match[1]!)), true;

@@ -932,6 +932,39 @@ const MIGRATIONS: string[] = [
    CREATE TRIGGER orders_preorder_released_once BEFORE UPDATE OF preorder_released_at ON orders
      WHEN OLD.preorder_released_at IS NOT NULL AND NEW.preorder_released_at IS NOT OLD.preorder_released_at
      BEGIN SELECT RAISE(ABORT, 'a pre-order release time is never rewritten'); END;`,
+  // 25: licence key ceremony (licence-ceremony.ts, docs/LICENCE-KEY-CEREMONY.md). The restricted canary licence (one at a
+  // time, short-lived, non-commercial, revoked into the public revocation list) and an append-only, hash-chained record
+  // of every ceremony step with who authorised and who performed it. Never a private key.
+  `CREATE TABLE licence_canaries (
+     id TEXT PRIMARY KEY,
+     kid TEXT NOT NULL,
+     product_id TEXT NOT NULL CHECK (product_id LIKE 'canary.%'),
+     edition_id TEXT,
+     token TEXT NOT NULL,
+     issued_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     revoked_at INTEGER,
+     revoked_reason TEXT
+   );
+   CREATE TRIGGER licence_canaries_no_delete BEFORE DELETE ON licence_canaries BEGIN SELECT RAISE(ABORT, 'canary records are kept'); END;
+   CREATE TRIGGER licence_canaries_revoke_only BEFORE UPDATE ON licence_canaries
+     WHEN OLD.revoked_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.kid IS NOT OLD.kid OR NEW.product_id IS NOT OLD.product_id
+       OR NEW.edition_id IS NOT OLD.edition_id OR NEW.token IS NOT OLD.token OR NEW.issued_at IS NOT OLD.issued_at OR NEW.expires_at IS NOT OLD.expires_at
+     BEGIN SELECT RAISE(ABORT, 'a canary can only be revoked, once'); END;
+   CREATE TABLE licence_ceremony_audit (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     at INTEGER NOT NULL,
+     action TEXT NOT NULL,
+     target TEXT,
+     authorised_by TEXT NOT NULL,
+     performed_by TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     detail TEXT NOT NULL,
+     prev_hash TEXT NOT NULL,
+     hash TEXT NOT NULL
+   );
+   CREATE TRIGGER licence_ceremony_audit_no_update BEFORE UPDATE ON licence_ceremony_audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+   CREATE TRIGGER licence_ceremony_audit_no_delete BEFORE DELETE ON licence_ceremony_audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;`,
 ];
 
 /**

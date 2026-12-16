@@ -133,8 +133,14 @@ export interface GuestCommerceSettings {
   gateway: "simulated" | "hcg-payments";
   /** HMAC key HCG Payments signs its payment events to the Store with (never a payment provider key). */
   eventsSecret: Buffer | null;
-  /** Ed25519 licence-signing key. Test mode without HCG_STORE_LICENSE_SIGNING_KEY_FILE: an ephemeral "test-" key. */
+  /**
+   * Ed25519 licence-signing key, from HCG_STORE_LICENSE_SIGNING_KEY (PEM in a platform secret, e.g. a Fly secret: kept
+   * off the data volume and its snapshots) or HCG_STORE_LICENSE_SIGNING_KEY_FILE. Test mode without either: an
+   * ephemeral "test-" key. docs/LICENCE-KEY-CEREMONY.md.
+   */
   licenseKey: { kid: string; privateKeyPem: string } | null;
+  /** The restricted canary licence (licence-ceremony.ts): operator command only, explicitly authorised. */
+  licenceCanary: boolean;
   /**
    * Public keys (no private key) still valid for verification besides the current signer, from
    * HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE: retired keys and the announced next key (docs/contracts/hcg-license-v1.md).
@@ -428,16 +434,20 @@ export function parseStoreConfig(env: Env): StoreConfig {
     if (eventsSecret.length < 32) problems.push("HCG_STORE_PAYMENTS_EVENTS_SECRET must be at least 32 bytes, base64-encoded.");
   } else if (guestMode === "test") eventsSecret = randomBytes(32);
   let licenseKey: GuestCommerceSettings["licenseKey"] = null;
-  if (env.HCG_STORE_LICENSE_SIGNING_KEY_FILE) {
+  if (env.HCG_STORE_LICENSE_SIGNING_KEY && env.HCG_STORE_LICENSE_SIGNING_KEY_FILE) {
+    problems.push("Set HCG_STORE_LICENSE_SIGNING_KEY or HCG_STORE_LICENSE_SIGNING_KEY_FILE, not both.");
+  } else if (env.HCG_STORE_LICENSE_SIGNING_KEY || env.HCG_STORE_LICENSE_SIGNING_KEY_FILE) {
     const kid = env.HCG_STORE_LICENSE_KEY_ID ?? "";
+    const source = env.HCG_STORE_LICENSE_SIGNING_KEY ? "HCG_STORE_LICENSE_SIGNING_KEY" : "HCG_STORE_LICENSE_SIGNING_KEY_FILE";
     if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(kid)) problems.push("HCG_STORE_LICENSE_KEY_ID is missing or not valid.");
     if (test === false && kid.startsWith("test-")) problems.push('A "test-" licence key cannot be used outside test mode.');
     try {
-      const pem = readFileSync(env.HCG_STORE_LICENSE_SIGNING_KEY_FILE, "utf8");
-      if (!pem.includes("PRIVATE KEY")) problems.push("HCG_STORE_LICENSE_SIGNING_KEY_FILE is not a PEM private key.");
+      // A platform secret may carry the PEM with literal "\n" sequences; restore the line breaks.
+      const pem = env.HCG_STORE_LICENSE_SIGNING_KEY ? env.HCG_STORE_LICENSE_SIGNING_KEY.replace(/\\n/g, "\n") : readFileSync(env.HCG_STORE_LICENSE_SIGNING_KEY_FILE!, "utf8");
+      if (!pem.includes("PRIVATE KEY") || pem.includes("ENCRYPTED PRIVATE KEY")) problems.push(`${source} is not an unencrypted PEM private key.`);
       else licenseKey = { kid, privateKeyPem: pem };
     } catch {
-      problems.push("HCG_STORE_LICENSE_SIGNING_KEY_FILE could not be read.");
+      problems.push(`${source} could not be read.`);
     }
   } else if (guestMode === "test") {
     const { privateKey } = generateKeyPairSync("ed25519");
@@ -459,6 +469,10 @@ export function parseStoreConfig(env: Env): StoreConfig {
       problems.push("HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE could not be read, or is not a list of public Ed25519 keys (no private keys).");
     }
   }
+  const canary = (env.HCG_STORE_LICENCE_CANARY ?? "disabled").trim();
+  if (canary !== "disabled" && canary !== "authorized") problems.push('HCG_STORE_LICENCE_CANARY must be "disabled" or "authorized".');
+  if (canary === "authorized" && !test && env.HCG_STORE_LICENCE_CANARY_APPROVED !== "founder-approved") problems.push("HCG_STORE_LICENCE_CANARY=authorized outside test mode needs HCG_STORE_LICENCE_CANARY_APPROVED=founder-approved.");
+  if (canary === "authorized" && !env.HCG_STORE_LICENSE_SIGNING_KEY && !env.HCG_STORE_LICENSE_SIGNING_KEY_FILE && !test) problems.push("HCG_STORE_LICENCE_CANARY=authorized needs a configured licence signing key.");
   const testCheckoutOrigins: string[] = [];
   for (const raw of (env.HCG_STORE_TEST_CHECKOUT_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
     if (!test) {
@@ -660,6 +674,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       gateway: guestGateway,
       eventsSecret,
       licenseKey,
+      licenceCanary: canary === "authorized",
       verificationKeys,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",

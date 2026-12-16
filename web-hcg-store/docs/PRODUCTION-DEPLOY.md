@@ -11,7 +11,17 @@ phase, only after the previous one is verified:
 | 3 | Ship to Store publishing (Executable Maker uploads, manual approval) | `HCG_STORE_PUBLISHING` and its block |
 | 4 | Customer payments and protected downloads | `HCG_STORE_PAYMENT_PROVIDER`, `HCG_STORE_PROTECTED_DOWNLOADS` (ACCESS.md launch conditions) |
 
-## Where things run today (observed 16 Nov 2026, 22:50 UTC)
+## Where things run today (observed 16 Dec 2026; see PRODUCTION-RECONCILIATION.md)
+
+| What | Where | Evidence |
+| --- | --- | --- |
+| Storefront and HCG Store server (sign-in, publishing, free HCG Mail delivery) | Fly.io app `hcg-store` (`arn`) at `store.hakmicapitalgroup.com` | `server: Fly/…`; `GET /api/v1/health` → `mode: production`, `hcgConnect: configured`, `payments: disabled`, `protectedDownloads: free-testing-only`, `publishing: enabled` |
+| Deployed commit | `main` 1768176, deploy run 46412579067 (30 Nov 2026) | GitHub Actions history |
+
+Phases 1–3 are deployed as recorded in `fly.toml`. Phase 4 (payments, paid downloads) is not. The table below is
+the earlier observation, kept for history.
+
+### Earlier observation (16 Nov 2026, 22:50 UTC)
 
 | What | Where | Evidence |
 | --- | --- | --- |
@@ -455,5 +465,5 @@ run an NTP client, and its offset is checked as part of the launch checks.
 | --- | --- |
 | Merged code | Ship to Store (publishing) is on `main`. The production packaging, sign-in evidence, product-scoped permissions, release-record generation, HCG Repo companion changes, feature-carrying grants and backups are in the open deployment PR, not merged. |
 | Built and run locally | The production image (earlier) and the built server with this `fly.toml`'s settings: health, smoke, clean stop, data kept across restart, a private backup written, publishing off by default, the development client refused for sign-in and publishing. |
-| Deployed server | **None.** Needs phases 0–1 by the founder. |
-| Verified production behaviour | **None.** Sign-in needs phase 2; publishing phase 3; payments and downloads phase 4. |
+| Deployed server | **Fly.io, `main` 1768176** (observed 16 Dec 2026; PRODUCTION-RECONCILIATION.md). This row said "None" until then. |
+| Verified production behaviour | Observed: health, the free HCG Mail download listing and publishing enabled. Not recorded here: the phase-2 sign-in verification. Payments and paid downloads (phase 4) are off. |

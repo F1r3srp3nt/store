@@ -13,6 +13,9 @@ import { loadRegistry, RegistryError } from "./registry";
 
 function start() {
   const cfg = parseStoreConfig(process.env);
+  // The licence signing key, when it comes from a platform secret, is not left in the process environment (where a
+  // child process or a diagnostic dump could see it); the parsed configuration holds it from here.
+  delete process.env.HCG_STORE_LICENSE_SIGNING_KEY;
   const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: cfg.mode === "test" });
   for (const w of registry.warnings) console.warn(`⚠ ${w}`);
   const db = openDatabase(cfg.dataDir);
