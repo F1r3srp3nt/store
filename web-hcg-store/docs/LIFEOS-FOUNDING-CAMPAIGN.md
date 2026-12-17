@@ -38,9 +38,12 @@ after it (`windowConfirmed: false`).
 | Before the opening | Founding and standard both `upcoming`: **announced, not purchasable**, no date; the page button says "Pre-order opening soon" |
 | After the opening | Founding open from the opening (`valid_from = opened_at`; null accepted from earlier HCG Payments builds) until `valid_until`, then `ended`; standard open from the same instant |
 
-Rolling campaign (17 Dec 2026, relayed by HCG Payments as a founder decision; the Store's records do not yet hold it
-first-hand): the campaign runs 30 full Oslo calendar days after the authorised opening day, whenever that is, with no
-dependency on 1 January 2027. Before the opening the Founding price is announced and cannot be bought. HCG Payments'
+Rolling campaign (confirmed directly by the founder, 17 Dec 2026): Founding Edition 699 NOK, Standard Edition 999 NOK.
+The campaign lasts 30 full calendar days following the authorised opening day, whenever that is; the opening day does
+not count towards the 30 days. Time zone Europe/Oslo. There is no fixed 1 January 2027 deadline. An extension requires
+recorded founder authorisation; shortening the campaign or reopening one that has ended is prohibited. HCG Payments
+remains the authoritative source of campaign information. Before activation, both prices are announced and cannot be
+bought. HCG Payments'
 `availability` field (`announced` / `on_sale` / `ended`) must agree with `sellable_now`. Before the opening it is
 required to be `announced`, and an order is refused with 409 `offer_not_open`.
 

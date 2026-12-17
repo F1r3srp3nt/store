@@ -193,9 +193,19 @@ Not prepared in this document. Each item has its own conditions and production c
    - 11.6 Founding window: the reviewed catalogue ends Founding at 2027-01-01 00:00 Oslo. Before any paid pre-order after that, the founder either changes the date or adopts the 30-day-from-opening proposal. Recording the opening (`commercial-opening`) is its own founder-authorised step.
    - 11.7 Separate founder approvals for the live key, the live webhook endpoint, the live smoke purchase and its live refund, and live mode. Until then payments stay test-only and the Founding campaign stays unopened.
 
-   Note on 11.6: HCG Payments has since relayed (17 Dec 2026) a founder decision to adopt the rolling 30-day
-   campaign. The Store consumes it (offer-windows.ts: before the opening, both prices are announced and not
-   purchasable). This checklist records it as relayed until the founder confirms it here.
+   Note on 11.6: the founder confirmed the rolling 30-day campaign directly to HCG Store (17 Dec 2026). This
+   settles 11.6 in favour of the rolling campaign; the fixed 2027-01-01 end no longer applies. As confirmed:
+   - Founding Edition 699 NOK, Standard Edition 999 NOK.
+   - The campaign lasts 30 full calendar days following the opening day. The opening day does not count towards
+     the 30 days. Time zone: Europe/Oslo. There is no fixed 1 January deadline.
+   - An extension requires recorded founder authorisation. Shortening the campaign, or reopening one that has
+     ended, is prohibited.
+   - HCG Payments remains the authoritative source of campaign information. Before activation, both prices
+     remain announced and unavailable for purchase.
+
+   The Store consumes this from HCG Payments (offer-windows.ts: before the opening, both prices are announced, have
+   no dates and are not purchasable; an order is refused with 409 `offer_not_open`). Recording the opening
+   (`commercial-opening`) is still its own founder-authorised step.
 10. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
    mode. Its statutory calculation (`next-working-day`) and the 60-minute operational margin remain subject to legal
    review.
@@ -206,7 +216,12 @@ Not prepared in this document. Each item has its own conditions and production c
 | --- | --- | --- | --- |
 | Baseline | `66fc376` | `claude/wonderful-wright-gh10pc` (run 1) | Real-Stripe run 1, never repeated for later Store work |
 | **A1-W1** (17 Dec 2026) | `c58f1c6` | `58bc9d1` | The A1 real-Stripe run (11.3) is locked to exactly this pair. Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox) |
+| A1-W2 candidate (17 Dec 2026) | `2392829` | `5a6f805` | **Not qualified.** Rolling-campaign consumer. Needs the joint qualification with HCG Payments (including the exact 409 `offer_not_open` response) and explicit founder approval before it replaces A1-W1 |
 
 `0ae099b` (main merged in) leaves `server/src` and the contracts unchanged. `7354685` changes `offer-windows.ts` for
 the pre-opening campaign form, so HCG Payments reruns its joint suite against it before proposing the next pair. A new
 pair is agreed with HCG Payments before it replaces A1-W1.
+
+The A1-W2 candidate is exactly Store `2392829`. Later Store commits that only change documentation (such as the
+commit recording the founder's direct confirmation above) do not change the candidate. A1-W1 remains the approved
+pair until A1-W2 passes joint qualification and the founder approves it.
