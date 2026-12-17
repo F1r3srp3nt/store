@@ -334,3 +334,59 @@ describe("approved product artwork mapping (catalogue is the single source)", ()
     expect(product("hcg-reprompter").artwork.cover).toBeNull();
   });
 });
+
+describe("showcase (product launch page) validation", () => {
+  type Doc = { products: Array<Record<string, any>> };
+  const real = () => ({ p: clone(raw.realProducts) as Doc, r: clone(raw.realReleases) });
+  const lifeos = (p: Doc) => p.products.find((x) => x.id === "hcg-lifeos")!;
+  const errorsOf = (p: unknown, r: unknown) => {
+    const v = validateCatalogue(p, r);
+    return v.ok ? "" : v.errors.join("\n");
+  };
+
+  it("the shipped LifeOS showcase is valid, unreleased and names only announced offers", () => {
+    const { p, r } = real();
+    expect(errorsOf(p, r)).toBe("");
+    const l = lifeos(p);
+    expect(l.developmentStatus).toBe("release-preparation");
+    expect(l.currentReleaseId ?? null).toBeNull();
+    expect(l.showcase.headline).toBe("Your life. Your world. Your progression.");
+    expect(l.showcase.licensing.offerIds).toEqual(["lifeos-founding-player", "lifeos-standalone"]);
+    expect(l.showcase.founding.offerId).toBe("lifeos-founding-player");
+    // Prices live only in the offer registry, never in catalogue copy.
+    expect(JSON.stringify(l.showcase)).not.toMatch(/\b(699|999)\b|NOK|kr\b/);
+    expect(l.showcase.features.every((f: { status: string }) => f.status !== "available")).toBe(true);
+  });
+
+  it("rejects an 'available' feature before there is a release", () => {
+    const { p, r } = real();
+    lifeos(p).showcase.features[0].status = "available";
+    expect(errorsOf(p, r)).toMatch(/can be "available" only when the product has an approved current release/);
+  });
+
+  it("rejects a Founding offer that is not one of the product's licensing offers", () => {
+    const { p, r } = real();
+    lifeos(p).showcase.founding.offerId = "lifeos-elsewhere";
+    expect(errorsOf(p, r)).toMatch(/founding offer "lifeos-elsewhere" is not one of its licensing offers/);
+  });
+
+  it("rejects duplicate ids, unknown chapters, unofficial character art and reserved short paths", () => {
+    const { p, r } = real();
+    const sc = lifeos(p).showcase;
+    sc.features.push({ ...sc.features[0] });
+    sc.features[1].chapter = "nowhere";
+    sc.characters[0].image.kind = "concept";
+    sc.social.shortPath = "buy";
+    const e = errorsOf(p, r);
+    expect(e).toMatch(/showcase feature id/);
+    expect(e).toMatch(/unknown chapter "nowhere"/);
+    expect(e).toMatch(/must use official artwork/);
+    expect(e).toMatch(/short path "\/buy" is a storefront route/);
+  });
+
+  it("rejects a showcase on a draft product", () => {
+    const { p, r } = real();
+    lifeos(p).visibility = "draft";
+    expect(errorsOf(p, r)).toMatch(/cannot have a showcase/);
+  });
+});

@@ -43,7 +43,16 @@ export const OfferSchema = z.strictObject({
       }),
     )
     .min(1),
-  status: z.enum(["draft", "approved-for-sale"]),
+  /**
+   * draft: not shown. announced: price shown publicly (founder-supplied), never purchasable. approved-for-sale:
+   * purchasable once payments are live.
+   */
+  status: z.enum(["draft", "announced", "approved-for-sale"]),
+  /**
+   * Who decides the offer's availability window. "catalogue" (default): no window on this branch. "hcg-payments": HCG
+   * Payments alone (commercial campaigns, founder direction of 16 Dec 2026); the offer carries no dates of its own.
+   */
+  windowAuthority: z.enum(["catalogue", "hcg-payments"]).default("catalogue"),
   /**
    * HCG Payments product and price this offer is sold as (provider "hcg-payments"). HCG Payments prices it; the Store
    * checks that the amount and currency match this offer exactly.

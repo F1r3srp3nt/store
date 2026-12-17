@@ -12,7 +12,7 @@ import { HomePage } from "./pages/HomePage";
 import { ReleaseManagerPage } from "./pages/ReleaseManagerPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { ProductPage } from "./pages/ProductPage";
+import { ProductPage, ShortLinkPage } from "./pages/ProductPage";
 import { ReleaseHistoryPage } from "./pages/ReleaseHistoryPage";
 import { selectCatalogueProvider, type CatalogueProvider } from "./providers";
 
@@ -29,6 +29,7 @@ export function AppRoutes() {
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />
         <Route path="checkout/return" element={<CheckoutReturnPage />} />
+        <Route path=":short" element={<ShortLinkPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       {/* HCG Store administration: its own layout, outside the public storefront (administrators only). */}

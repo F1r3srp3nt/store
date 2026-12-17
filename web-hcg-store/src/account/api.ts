@@ -210,7 +210,14 @@ export interface ReleaseComparison {
   files: { change: "added" | "removed" | "changed" | "identical"; platform: string; format: string; architectures: string[]; sizeDelta?: number }[];
 }
 
+export type { ShowcaseOffer, ShowcaseOffersDoc } from "../domain/showcase-offers";
+
 export const storeApi = {
+  /**
+   * HCG Store's public offer view for a product page (prices, and the server's decision for the main button). A server
+   * without this endpoint answers 404; the page then shows the bundled registry, which is never purchasable.
+   */
+  publicOffers: (slug: string) => request<import("../domain/showcase-offers").ShowcaseOffersDoc>(`/api/public/v1/offers/${encodeURIComponent(slug)}`, { credentials: "omit" }),
   session: () => request<SessionInfo>("/api/v1/session"),
   health: () => request<Health>("/api/v1/health"),
   access: (slug: string) => request<{ productId: string; signedIn: boolean; editions: EditionAccess[] }>(`/api/v1/products/${encodeURIComponent(slug)}/access`),

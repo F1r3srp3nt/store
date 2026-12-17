@@ -7,10 +7,10 @@
       "slug": "hcg-lifeos",
       "name": "HCG LifeOS",
       "monogram": "LO",
-      "summary": "Gamified, local-first productivity: quests, realms, progression and daily missions in one personal operating system.",
+      "summary": "Turn real-world ambitions into quests, missions and measurable progression. A premium, local-first Mac app.",
       "description": [
-        "HCG LifeOS turns real work into quests organised by realm, with an XP ledger, levels, daily missions and a random quest generator.",
-        "It is local-first: data stays on your Mac. The app side of HCG Connect sign-in and synchronisation is built and tested; the HCG website side is not deployed, so it is not available yet."
+        "HCG LifeOS transforms real-world ambitions into quests, missions and measurable progression. Organize your goals, develop your capabilities and build a personal operating environment designed around the life you want to create.",
+        "LifeOS is local-first: your information stays on your Mac, the app works offline and no account is needed. Sync through HCG Connect is planned as a separate, optional addition."
       ],
       "category": "productivity",
       "tags": [
@@ -20,16 +20,170 @@
         "local-first",
         "focus"
       ],
-      "developmentStatus": "in-development",
-      "developmentNote": "Version 0.2.0 is in development. The core passes its automated tests on Linux; the macOS app has not yet been compiled or tested.",
+      "developmentStatus": "release-preparation",
+      "developmentNote": "HCG LifeOS is being prepared for its first commercial release on macOS: the release build is in final qualification and the launch terms are being confirmed. No version has been released yet.",
       "platforms": [
         {
           "platform": "macos",
           "support": "in-development",
-          "note": "Native macOS app. The development target is macOS 14 or later; not confirmed for any release."
+          "note": "Native macOS app. Development target: macOS 14 Sonoma or later. Supported macOS versions and Mac hardware are confirmed against the qualified release build."
         }
       ],
-      "media": [],
+      "media": [
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-05-progression.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-05-progression-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "LifeOS Progress: 550 XP at level 4, quest statistics, unlocked achievements and progress per realm, with PIP holding the golden die.",
+          "caption": "Progression: XP and level from the ledger, achievements and progress in every realm.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/05-progression.png, SHA-256 6035e725fd810eaadf13fa339247ddf33a10e1ff322376a80532391df9b26192). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "LifeOS Quest Board in the Cyber Empire theme: cards for each quest with its realm, priority, XP reward and a Start or Resume button.",
+          "caption": "Cyber Empire theme: the Quest Board, with every quest’s realm, priority and XP reward.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/03-quest-board.png, SHA-256 a7327d06c634c70b9c55c8b059bc8619fc81ee7b3315ab2f35808fc36bcf8282). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-02-daily-missions.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-02-daily-missions-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 841,
+          "alt": "LifeOS Daily Missions for Thursday 17 December: a progress ring, level 4 progress, a quick-add field, one scheduled quest and three pinned quests in today’s plan.",
+          "caption": "Daily Missions: a realistic plan for today, with XP earned and your level.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/02-daily-missions.png, SHA-256 ca023a592fc4d55396ecf7662de4e8d8f2787865ea0b6f936b9c1c582077da2b). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-01-command-deck.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-01-command-deck-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 768,
+          "alt": "LifeOS Command Deck: today’s due quest, the current quest with a Resume button, a list of important quests and a stuck quest.",
+          "caption": "Command Deck: what is due today, the quest you are on, what is important now and what is stuck.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/01-command-deck.png, SHA-256 7d7a064e3ee538084b211f43e8ab13405805c324c6bd3685fa8e4503f225f78b). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-06-priority-planning.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-06-priority-planning-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1382,
+          "alt": "LifeOS Priority Planning: pinned quests followed by ranked recommendations, each with a reason, a date and a score.",
+          "caption": "Priority Planning: your pins first, then ranked recommendations with the reason for each.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/06-priority-planning.png, SHA-256 54baae8213e5c7f8a47b545b90fb4c638dff9a815d51b95573b5714e496b71c2). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-04-realm-map.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-04-realm-map-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 696,
+          "alt": "LifeOS Realm Map: seven realm cards such as Health & Vitality, Career & Craft and Money & Freedom, each with progress and the next quest, and a New Realm card.",
+          "caption": "Realm Map: the areas of your life, each with its progress and next quest.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/04-realm-map.png, SHA-256 7f057278d71e512e91d25b98c6c7943e7aa797a6136a2e53c9b4b679ea92861a). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-07-projects-and-goals.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-07-projects-and-goals-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 593,
+          "alt": "LifeOS project view for “Launch Portfolio Site”: 40% complete, with its epic and quests, their status, dates and XP.",
+          "caption": "Projects and Goals: a goal broken into quests, with its progress.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/07-projects-and-goals.png, SHA-256 64a9749de70494c766d668ac19c14370eb29bd81568efa50f80ec6052d2a37d9). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/fantasy-kingdom-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/fantasy-kingdom-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "The LifeOS Quest Board in the Fantasy Kingdom theme, in deep purple and bronze.",
+          "caption": "Fantasy Kingdom theme: the same quests on the Quest Board.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source fantasy-kingdom/03-quest-board.png, SHA-256 6ecfe75a17220d68bcc534cfcfc2786115303e8e9f0b11ac439d6008e0c15def). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/executive-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/executive-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "The LifeOS quest list in the light Executive Mode theme, with plain wording and no effects.",
+          "caption": "Executive Mode: the same quests as a plain task list.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source executive/03-quest-board.png, SHA-256 010ba282f75b8330402878932789a2626053edf71b29149bde9158f36fdd4ce0). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        }
+      ],
       "currentReleaseId": null,
       "registry": {
         "status": "central",
@@ -85,26 +239,350 @@
         "atmosphere": "rpg"
       },
       "currentFeatures": [
-        "Quest engine with realms, XP ledger and levels (automated tests)",
-        "Daily missions and a random quest generator (automated tests)",
-        "Local persistence"
+        "Quests organised by realm, with an XP ledger and levels",
+        "Command Deck, Quest Board, Daily Missions and Priority Planning",
+        "Realm Map, projects and goals",
+        "Achievements and progression history",
+        "Cyber Empire, Fantasy Kingdom and Executive Mode themes",
+        "Local persistence on your Mac, with export and backups"
       ],
       "plannedFeatures": [
-        "HCG Connect sign-in and sync (app side built; HCG website side not deployed)",
-        "Push-to-talk voice",
-        "macOS app build and testing"
+        "Sync through HCG Connect, optional",
+        "LifeOS Companion for iPhone (a separate app)",
+        "Full Norwegian interface"
       ],
       "requirements": [
-        "macOS 14.0 or later"
+        "macOS 14 Sonoma or later (development target; confirmed for the release build at qualification)"
       ],
       "family": "hcg-lifeos",
       "integrations": [
         {
           "with": "hcg-connect",
           "status": "planned",
-          "note": "HCG Connect sign-in and sync: the app side is built; the HCG website side is not deployed."
+          "note": "Optional HCG Connect sign-in and sync are planned. LifeOS never requires them and 1.0 does not include them."
         }
-      ]
+      ],
+      "showcase": {
+        "headline": "Your life. Your world. Your progression.",
+        "description": "HCG LifeOS transforms real-world ambitions into quests, missions and measurable progression. Organize your goals, develop your capabilities and build a personal operating environment designed around the life you want to create.",
+        "stage": {
+          "label": "Preparing for commercial release",
+          "text": "The macOS release build is in final qualification and the launch terms are being confirmed. Nothing is sold or downloaded until HCG approves the release and opens pre-orders."
+        },
+        "chapters": [
+          {
+            "id": "quests",
+            "eyebrow": "Quests",
+            "title": "Turn your ambitions into quests.",
+            "text": "Every ambition becomes a quest with a realm, a priority and a reward. Big goals break down into missions you can actually finish, and finishing them moves you forward."
+          },
+          {
+            "id": "environment",
+            "eyebrow": "Your environment",
+            "title": "Build your personal operating environment.",
+            "text": "Realms for the areas of your life, priorities that keep the important things on top, projects and goals with a visible path, and a daily plan that stays realistic."
+          },
+          {
+            "id": "progress",
+            "eyebrow": "Progression",
+            "title": "Make progress visible.",
+            "text": "Completed quests earn experience points, recorded once in a progression ledger. Levels and achievements show how far you have come, and your history keeps the record."
+          },
+          {
+            "id": "yours",
+            "eyebrow": "Your data",
+            "title": "Your data. Your control.",
+            "text": "LifeOS is local-first. It runs on your Mac, works offline and needs no account. Your data is yours to export, back up and restore. Sync is planned as a separate, optional addition."
+          }
+        ],
+        "features": [
+          {
+            "id": "quests-realms",
+            "title": "Quests and realms",
+            "text": "Responsibilities and ambitions become quests, organised into realms such as work, health or home.",
+            "status": "in-qualification",
+            "chapter": "quests"
+          },
+          {
+            "id": "missions",
+            "title": "Missions you can finish",
+            "text": "Break a large ambition into smaller quests, so the next step is always clear.",
+            "status": "in-qualification",
+            "chapter": "quests"
+          },
+          {
+            "id": "import-list",
+            "title": "Bring your list",
+            "text": "Import an existing list and review it before it becomes quests. You can also paste a list from an AI assistant; LifeOS itself calls no AI.",
+            "status": "in-qualification",
+            "chapter": "quests"
+          },
+          {
+            "id": "golden-die",
+            "title": "PIP and the golden die",
+            "text": "Cannot choose? PIP rolls the golden die and picks one of your eligible quests at random.",
+            "status": "in-qualification",
+            "chapter": "quests"
+          },
+          {
+            "id": "command-deck",
+            "title": "Command Deck",
+            "text": "Your mission control: the active mission, what is important now and today’s progress at a glance.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "daily-missions",
+            "title": "Daily Missions",
+            "text": "A short daily plan with pinned missions and a capacity that keeps the day realistic.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "quest-board",
+            "title": "Quest Board",
+            "text": "Every quest in one place, from backlog to completed, ready to pick up, organise and finish.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "realm-map",
+            "title": "Realm Map",
+            "text": "Your own realms for the areas of your life, on one map. Start from an inbox, then merge or split realms as your life changes.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "priority-planning",
+            "title": "Priority Planning",
+            "text": "A planning engine on your Mac ranks your quests and explains why, so the important ones do not get buried.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "projects-goals",
+            "title": "Projects and Goals",
+            "text": "Projects and goals with their quests and dependencies, so the path from the first step to the finish is visible.",
+            "status": "in-qualification",
+            "chapter": "environment"
+          },
+          {
+            "id": "xp-levels",
+            "title": "XP and levels",
+            "text": "XP is earned only by completing quests, and it raises your level over time.",
+            "status": "in-qualification",
+            "chapter": "progress"
+          },
+          {
+            "id": "ledger",
+            "title": "Progression ledger",
+            "text": "XP is recorded once, in an append-only ledger, so your progress is never counted twice or quietly lost.",
+            "status": "in-qualification",
+            "chapter": "progress"
+          },
+          {
+            "id": "achievements",
+            "title": "Achievements and history",
+            "text": "Achievements mark your milestones, and your history records what you completed and when.",
+            "status": "in-qualification",
+            "chapter": "progress"
+          },
+          {
+            "id": "local-first",
+            "title": "Local-first",
+            "text": "Your quests and progress are stored on your Mac. No account is required.",
+            "status": "in-qualification",
+            "chapter": "yours"
+          },
+          {
+            "id": "offline",
+            "title": "Works offline",
+            "text": "LifeOS works without an internet connection.",
+            "status": "in-qualification",
+            "chapter": "yours"
+          },
+          {
+            "id": "export",
+            "title": "Export and backups",
+            "text": "Export your data at any time. LifeOS makes a verified backup before changes such as imports.",
+            "status": "in-qualification",
+            "chapter": "yours"
+          },
+          {
+            "id": "hcg-connect",
+            "title": "Sync, when you want it",
+            "text": "Sync between your devices through HCG Connect is planned and separate. LifeOS 1.0 needs no account and keeps your data on your Mac.",
+            "status": "planned",
+            "chapter": "yours"
+          }
+        ],
+        "themes": [
+          {
+            "id": "cyber-empire",
+            "name": "Cyber Empire",
+            "text": "Dark graphite, cyan and silver, with a subtle glow."
+          },
+          {
+            "id": "fantasy-kingdom",
+            "name": "Fantasy Kingdom",
+            "text": "Deep purple and bronze, with quest boards and lore."
+          },
+          {
+            "id": "executive-mode",
+            "name": "Executive Mode",
+            "text": "Minimal and professional. Plain wording, no effects."
+          }
+        ],
+        "pendingViews": [],
+        "characters": [
+          {
+            "id": "basic-pip",
+            "name": "PIP",
+            "role": "Your companion in LifeOS",
+            "text": "The snow-white LifeOS fox with the golden die. PIP keeps you company in the app and celebrates completed quests and level-ups.",
+            "note": null,
+            "image": {
+              "src": "media/products/hcg-lifeos/pip-480.webp",
+              "width": 480,
+              "height": 480,
+              "alt": "PIP, the white LifeOS fox with blue-lined ears and a royal-blue scarf, holding a golden die",
+              "provenance": "Official PIP character frame “pip.die.hold” (matches the approved PIP character reference), from the HCG LifeOS product source at commit a04ee1f. Original 680×680 PNG kept at assets/products/hcg-lifeos/pip.png; resized and re-encoded only by scripts/product-art.py.",
+              "kind": "official",
+              "variants": [
+                {
+                  "src": "media/products/hcg-lifeos/pip-240.webp",
+                  "width": 240
+                }
+              ],
+              "avif": true
+            }
+          }
+        ],
+        "founding": {
+          "offerId": "lifeos-founding-player",
+          "headline": "The Founding Edition.",
+          "text": "The first generation of LifeOS players, at an introductory price for a limited time. One payment for a perpetual LifeOS licence for Mac, with no subscription.",
+          "includes": [
+            {
+              "title": "Perpetual LifeOS licence for Mac",
+              "text": "A one-time purchase of a lifetime standalone licence for LifeOS on macOS, activated offline in the app, on the licence terms shown before you pay."
+            },
+            {
+              "title": "Introductory price",
+              "text": "The Founding price applies only during the Founding campaign. Afterwards the Standard Edition price applies to everyone."
+            },
+            {
+              "title": "Founding Player title",
+              "text": "The FOUNDING PLAYER title and crown in LifeOS, carried by your signed licence. Your Founding purchase is recorded permanently."
+            }
+          ],
+          "pending": [
+            {
+              "title": "Campaign dates",
+              "text": "When the Founding campaign opens and closes. HCG Payments sets the dates; they appear here when confirmed."
+            },
+            {
+              "title": "Delivery and activation",
+              "text": "The expected delivery date, the long-stop date and how the licence is delivered and activated."
+            },
+            {
+              "title": "Updates",
+              "text": "Which future versions the licence includes."
+            },
+            {
+              "title": "Cancellation and refunds",
+              "text": "Your cancellation, withdrawal and refund rights, shown in full before you pay."
+            }
+          ],
+          "excludes": [
+            "The Founding Edition is a commercial licence. It is not the experimental Founders Beta and does not include it.",
+            "It does not include other HCG applications, the iPhone Companion app or other paid HCG services.",
+            "Roadmap items are not included unless HCG confirms them for delivery."
+          ]
+        },
+        "roadmap": {
+          "headline": "The future of LifeOS.",
+          "text": "What comes after the first release. None of it is part of LifeOS 1.0 or included in a licence unless HCG confirms it.",
+          "items": [
+            {
+              "id": "companion-iphone",
+              "title": "LifeOS Companion for iPhone",
+              "label": "In development · separate app",
+              "text": "Quests, realms, planning and PIP on iPhone. A development build today: not on the App Store and not part of the Mac purchase."
+            },
+            {
+              "id": "pip-wardrobe",
+              "title": "PIP wardrobe",
+              "label": "Founders Beta · experimental",
+              "text": "Skins and cosmetics for PIP, being tried in the Founders Beta. Not for sale, and cosmetics never change XP or progress."
+            },
+            {
+              "id": "pets",
+              "title": "LifeOS Pets",
+              "label": "Founders Beta · prototype",
+              "text": "PIP as a companion you look after, with gentle reminders through the day. An early prototype in the Founders Beta."
+            },
+            {
+              "id": "sync",
+              "title": "Sync across your devices",
+              "label": "Planned",
+              "text": "Optional sync between your Mac and other devices through HCG Connect."
+            },
+            {
+              "id": "intelligence",
+              "title": "Smarter quests",
+              "label": "Planned",
+              "text": "Optional help generating and assigning quests, only when it meets HCG’s privacy and security standards. LifeOS keeps working locally without it."
+            },
+            {
+              "id": "norwegian",
+              "title": "LifeOS in Norwegian",
+              "label": "Planned",
+              "text": "The full app interface in Norwegian."
+            }
+          ],
+          "notes": [
+            "Planned items have no dates and are not promises. Founders Beta features are experimental and not for sale.",
+            "LifeOS is not a medical device and makes no health claims."
+          ]
+        },
+        "licensing": {
+          "offerIds": [
+            "lifeos-founding-player",
+            "lifeos-standalone"
+          ],
+          "campaign": "The Founding Edition is offered at its introductory price for a limited period at launch. HCG Payments decides when the campaign opens and closes, and HCG Store shows and enforces those dates. When the campaign ends, the Standard Edition is the price for everyone. Until pre-orders open, both prices are announced, not on sale.",
+          "notes": [
+            "The Standard Edition price is the planned regular price after the Founding campaign. It is not a previous selling price."
+          ]
+        },
+        "platform": {
+          "statement": "LifeOS is a native macOS app. Supported macOS versions and Mac hardware are confirmed against the qualified release build before sale. The iPhone Companion is a separate app.",
+          "items": [
+            {
+              "label": "macOS",
+              "status": "Native Mac app",
+              "text": "Development target macOS 14 Sonoma or later."
+            },
+            {
+              "label": "Local-first",
+              "status": "No account needed",
+              "text": "Your data stays on your Mac."
+            },
+            {
+              "label": "One-time purchase",
+              "status": "No subscription",
+              "text": "Perpetual licence."
+            }
+          ]
+        },
+        "social": {
+          "title": "HCG LifeOS: Your life. Your world. Your progression.",
+          "description": "Turn real-world ambitions into quests, missions and measurable progression. A premium, local-first Mac app from Hakmi Capital Group.",
+          "shortPath": "lifeos"
+        },
+        "disclaimer": "Prices and offer details may be updated before pre-orders open. Only what checkout lists as included is part of a purchase."
+      }
     },
     {
       "id": "hcg-mail",

@@ -292,7 +292,6 @@ describe("store pages with the shipped catalogue", () => {
 
   it.each([
     ["hcg-clarity", "HCG Clarity"],
-    ["hcg-lifeos", "HCG LifeOS"],
     ["hcg-one-unleashed", "HCG ONE: Unleashed"],
   ])("%s shows its framed icon whole, next to an HTML heading", async (slug, name) => {
     const { container } = renderAt(`/apps/${slug}`);

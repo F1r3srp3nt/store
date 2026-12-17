@@ -7,6 +7,11 @@ import { IconClose } from "./Icons";
 export function Lightbox({ items, index, onIndex, onClose }: { items: Media[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const m = items[index]!;
+  // Keyboard users return to the thumbnail they opened the viewer from (the dialog is unmounted, not just closed).
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => opener?.focus?.({ preventScroll: true });
+  }, []);
   const go = useCallback((d: number) => onIndex((index + d + items.length) % items.length), [index, items.length, onIndex]);
   useEffect(() => {
     const dlg = ref.current;

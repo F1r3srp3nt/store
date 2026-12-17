@@ -109,7 +109,7 @@ export function recentlyUpdated(c: Catalogue): { product: Product; release: Rele
 /** Being built, tested or planned, with no approved current release. */
 export function upcomingProducts(c: Catalogue): Product[] {
   return listedProducts(c).filter(
-    (p) => !p.supersededBy && !currentRelease(c, p) && ["in-development", "testing", "planning"].includes(p.developmentStatus),
+    (p) => !p.supersededBy && !currentRelease(c, p) && ["in-development", "testing", "release-preparation", "planning"].includes(p.developmentStatus),
   );
 }
 

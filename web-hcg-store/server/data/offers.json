@@ -1,4 +1,43 @@
 {
-  "$comment": "Server-authoritative offers (prices) for HCG Store. EMPTY ON PURPOSE: HCG has not set a price for any product, no product has a confirmed central product ID, and no payment provider is approved. An offer can be approved for sale only for a product edition with an approved current release (no preorder policy exists). See docs/PAYMENTS.md.",
-  "offers": []
+  "$comment": "Server-authoritative offers (prices) for HCG Store. No offer is approved for sale: no payment provider is live. \"announced\" offers are founder-announced prices shown on a product page and are never purchasable (every sale path requires \"approved-for-sale\"). Their campaign window belongs to HCG Payments (windowAuthority), so no dates are written here. See docs/PAYMENTS.md.",
+  "offers": [
+    {
+      "id": "lifeos-founding-player",
+      "productId": "hcg-lifeos",
+      "centralProductId": "hcg.lifeos",
+      "editionId": null,
+      "title": "Founding Edition",
+      "kind": "one-time",
+      "interval": null,
+      "currency": "NOK",
+      "unitAmount": 69900,
+      "grants": [
+        {
+          "edition": "default"
+        }
+      ],
+      "status": "announced",
+      "windowAuthority": "hcg-payments",
+      "testOnly": false
+    },
+    {
+      "id": "lifeos-standalone",
+      "productId": "hcg-lifeos",
+      "centralProductId": "hcg.lifeos",
+      "editionId": null,
+      "title": "Standard Edition",
+      "kind": "one-time",
+      "interval": null,
+      "currency": "NOK",
+      "unitAmount": 99900,
+      "grants": [
+        {
+          "edition": "default"
+        }
+      ],
+      "status": "announced",
+      "windowAuthority": "hcg-payments",
+      "testOnly": false
+    }
+  ]
 }

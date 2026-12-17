@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useAdminMe } from "../admin/useAdminMe";
 import { CatalogueGate } from "../app/catalogue-context";
 import { AccessPanel } from "../components/AccessPanel";
@@ -28,6 +28,7 @@ import {
 import { assetUrl } from "../lib/format";
 import { NotFoundContent } from "./NotFoundPage";
 import { ProductLaunch } from "./ProductLaunch";
+import { ProductShowcase } from "./ProductShowcase";
 
 export function ProductPage() {
   const { slug = "" } = useParams();
@@ -38,12 +39,34 @@ export function ProductPage() {
         // Draft entries (named by HCG, not yet described) have no page.
         const product = found && found.visibility !== "draft" ? found : undefined;
         // A product with launch content and a current published release gets the launch page; release facts on it come
-        // from HCG Store. Every other product keeps the detail page.
+        // from HCG Store. An announced product with a showcase and no release yet gets the showcase. Every other product
+        // keeps the detail page.
+        const released = product ? !!currentRelease(c, product) : false;
         return product ? (
-          product.landing && currentRelease(c, product) ? <ProductLaunch catalogue={c} product={product} /> : <ProductDetail catalogue={c} product={product} />
+          product.landing && released ? (
+            <ProductLaunch catalogue={c} product={product} />
+          ) : product.showcase && !released && !product.supersededBy ? (
+            <ProductShowcase catalogue={c} product={product} />
+          ) : (
+            <ProductDetail catalogue={c} product={product} />
+          )
         ) : (
           <NotFoundContent what="product" />
         );
+      }}
+    </CatalogueGate>
+  );
+}
+
+/** /<short path> (e.g. /lifeos) → the product page. Unknown paths render the storefront's "not found" page. */
+export function ShortLinkPage() {
+  const { short = "" } = useParams();
+  const { search, hash } = useLocation();
+  return (
+    <CatalogueGate>
+      {(c) => {
+        const p = c.products.find((x) => x.visibility !== "draft" && x.showcase?.social.shortPath === short.toLowerCase());
+        return p ? <Navigate to={{ pathname: `/apps/${p.slug}`, search, hash }} replace /> : <NotFoundContent what="page" />;
       }}
     </CatalogueGate>
   );
