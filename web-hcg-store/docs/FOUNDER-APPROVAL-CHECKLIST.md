@@ -215,13 +215,29 @@ Not prepared in this document. Each item has its own conditions and production c
 | Pair | HCG Store | HCG Payments | Use |
 | --- | --- | --- | --- |
 | Baseline | `66fc376` | `claude/wonderful-wright-gh10pc` (run 1) | Real-Stripe run 1, never repeated for later Store work |
-| **A1-W1** (17 Dec 2026) | `c58f1c6` | `58bc9d1` | The A1 real-Stripe run (11.3) is locked to exactly this pair. Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox) |
-| A1-W2 candidate (17 Dec 2026) | `2392829` | `5a6f805` | **Not qualified.** Rolling-campaign consumer. Needs the joint qualification with HCG Payments (including the exact 409 `offer_not_open` response) and explicit founder approval before it replaces A1-W1 |
+| A1-W1 (17 Dec 2026) | `c58f1c6` | `58bc9d1` | **Superseded by A1-W2 for the real-Stripe A1 run; kept with all its evidence.** Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox). No real-Stripe run was made at this pair (dry runs only, stopped before payment) |
+| **A1-W2** (17 Dec 2026) | `2392829` | `5a6f805` (harness `2df18c0`) | The current commercial candidate: the A1 real-Stripe run (11.3) is locked to exactly this pair. Status below |
 
-`0ae099b` (main merged in) leaves `server/src` and the contracts unchanged. `7354685` changes `offer-windows.ts` for
-the pre-opening campaign form, so HCG Payments reruns its joint suite against it before proposing the next pair. A new
-pair is agreed with HCG Payments before it replaces A1-W1.
+### A1-W2 status (17 Dec 2026)
 
-The A1-W2 candidate is exactly Store `2392829`. Later Store commits that only change documentation (such as the
-commit recording the founder's direct confirmation above) do not change the candidate. A1-W1 remains the approved
-pair until A1-W2 passes joint qualification and the founder approves it.
+Exact executable references:
+- HCG Store `2392829d3af77f0bfe10ea3a9ac628876d9c2290`;
+- HCG Payments `5a6f805` (production code);
+- qualification harness: HCG Payments `2df18c0`. It changes only tests, test environment and docs relative to
+  `5a6f805`, and pins `a1` to Store `2392829` in `testenv/qualified-commits.json`.
+
+| Step | Status |
+| --- | --- |
+| Joint automated qualification | **Passed.** HCG Payments, at `2392829`: full suite 243 passed / 9 skipped (Stripe sandbox), `campaign-e2e` 5/5, `a1-e2e` 11/11. Reproduced independently by HCG Store (fresh clone of `2df18c0` against a Store checkout at exactly `2392829`): the same results |
+| Founder acceptance of A1-W2 as the next commercial candidate | **Approved** by the founder (17 Dec 2026), for final commercial qualification |
+| Stripe sandbox qualification (real-Stripe TEST mode, 11.3) | **Pending.** Not run at A1-W2. A dry run reached Stripe Checkout and was stopped before payment, so it qualifies nothing. A1-W2 is not Stripe-qualified |
+| Production activation | **Not authorised** |
+
+A1-W2 is not described as fully Stripe-qualified or production-ready until the real-Stripe run passes. Later Store
+commits that change only documentation or workflow settings do not change the candidate: it stays exactly `2392829`.
+A1-W1 and its evidence are kept; HCG Payments keeps it under `history` in its pins file, and the historical baseline
+pin (`66fc376`) is unchanged.
+
+Note on 11.3: the HCG Payments block above is verbatim from 17 Dec 2026 and still names `c58f1c6`. HCG Payments'
+runbook at `2df18c0` (`docs/qualification/STRIPE-REAL-QUALIFICATION.md`) now runs `qualify:stripe:both` as run 1,
+the baseline `66fc376`, then run 2, A1 at `2392829`. No real-Stripe run was ever made at A1-W1, so none is repeated.
