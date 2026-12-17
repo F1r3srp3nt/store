@@ -247,7 +247,10 @@ describe("LifeOS page: content", () => {
     expect(founding.textContent).not.toMatch(/lifetime upgrades?|exclusive skin|guaranteed/i);
     expect(founding.textContent).not.toMatch(DATE);
     const future = screen.getByRole("region", { name: /^The future of LifeOS/ });
-    for (const label of [/^Founders Beta · experimental$/, /^Founders Beta · prototype$/, /^Planned$/, /^In development · separate app$/]) expect(within(future).getAllByText(label).length).toBeGreaterThan(0);
+    for (const label of [/^Founders Beta · experimental$/, /^Prototype$/, /^Planned$/, /^In development · separate app$/]) expect(within(future).getAllByText(label).length).toBeGreaterThan(0);
+    // LifeOS review (17 Dec): Pets is an Apple Watch prototype, not installed and without reminders.
+    expect(future.textContent).not.toMatch(/reminder/i);
+    expect(within(future).getByText(/early Apple Watch prototype\. Not installed, not for sale\./)).toBeInTheDocument();
   });
 
   it("never shows fabricated stats, ratings, dollar prices or download links", async () => {

@@ -26,7 +26,7 @@
         {
           "platform": "macos",
           "support": "in-development",
-          "note": "Native macOS app. Development target: macOS 14 Sonoma or later. Supported macOS versions and Mac hardware are confirmed against the qualified release build."
+          "note": "Native macOS app for macOS 14 Sonoma or later, on Apple silicon and Intel Macs (release candidate; reconfirmed on the signed release build)."
         }
       ],
       "media": [
@@ -252,7 +252,7 @@
         "Full Norwegian interface"
       ],
       "requirements": [
-        "macOS 14 Sonoma or later (development target; confirmed for the release build at qualification)"
+        "macOS 14 Sonoma or later, on Apple silicon or Intel (release candidate; reconfirmed on the signed release build)"
       ],
       "family": "hcg-lifeos",
       "integrations": [
@@ -519,8 +519,8 @@
             {
               "id": "pets",
               "title": "LifeOS Pets",
-              "label": "Founders Beta · prototype",
-              "text": "PIP as a companion you look after, with gentle reminders through the day. An early prototype in the Founders Beta."
+              "label": "Prototype",
+              "text": "PIP as a companion you look after, explored as an early Apple Watch prototype. Not installed, not for sale."
             },
             {
               "id": "sync",
@@ -557,12 +557,12 @@
           ]
         },
         "platform": {
-          "statement": "LifeOS is a native macOS app. Supported macOS versions and Mac hardware are confirmed against the qualified release build before sale. The iPhone Companion is a separate app.",
+          "statement": "LifeOS is a native macOS app for macOS 14 Sonoma or later, built for both Apple silicon and Intel Macs. The signed release build reconfirms this before sale. The iPhone Companion is a separate app.",
           "items": [
             {
               "label": "macOS",
               "status": "Native Mac app",
-              "text": "Development target macOS 14 Sonoma or later."
+              "text": "macOS 14 Sonoma or later · Apple silicon and Intel."
             },
             {
               "label": "Local-first",
