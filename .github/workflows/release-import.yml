@@ -32,7 +32,7 @@ jobs:
     env:
       REQUEST: release-imports/${{ inputs.request || 'hcg-mail-windows-0.1.0-beta.1.json' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Read the import request
         id: req
         run: |
@@ -41,7 +41,7 @@ jobs:
           echo "files=$(jq -r .source.filesArtifact "$REQUEST")" >> "$GITHUB_OUTPUT"
           echo "draft=$(jq -r .source.draftArtifact "$REQUEST")" >> "$GITHUB_OUTPUT"
       - name: Download the built files (exact bytes from the run)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           repository: ${{ steps.req.outputs.repo }}
           run-id: ${{ steps.req.outputs.run }}
@@ -49,7 +49,7 @@ jobs:
           path: ${{ runner.temp }}/import/files
           github-token: ${{ secrets.HCG_IMPORT_TOKEN || github.token }}
       - name: Download the HCG Store draft and Release Passports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           repository: ${{ steps.req.outputs.repo }}
           run-id: ${{ steps.req.outputs.run }}
@@ -57,7 +57,7 @@ jobs:
           path: ${{ runner.temp }}/import/draft
           github-token: ${{ secrets.HCG_IMPORT_TOKEN || github.token }}
       - name: HCG Repo passport schema
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: F1r3srp3nt/hcg-repo
           # The commit HCG Mail's workflow validated its passports against.
@@ -70,7 +70,7 @@ jobs:
           python3 scripts/verify-release-import.py --request "$REQUEST" --files "$RUNNER_TEMP/import/files" \
             --draft "$RUNNER_TEMP/import/draft" --schema ../hcg-repo/docs/schemas/release-passport-v1.schema.json \
             --out "$RUNNER_TEMP/import/report.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-import-verification
           path: |
@@ -87,7 +87,7 @@ jobs:
       # longest retention GitHub allows, so the production import does not depend on the source run's artifacts
       # still existing. The production import verifies every byte again whichever copy it uses (deploy-fly.yml).
       - name: Preserved copy (exact bytes, same names)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verified-${{ steps.req.outputs.files }}
           path: |
@@ -97,7 +97,7 @@ jobs:
           compression-level: 0
 
       # ---- Rehearsal: the real files through the real Store code in TEST mode (never production) ----
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -118,7 +118,7 @@ jobs:
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:4790/api/v1/health >/dev/null && break; sleep 1; done
           mkdir -p "$RUNNER_TEMP/rehearsal/screenshots"
           node scripts/rehearsal-screenshots.cjs http://127.0.0.1:4790 http://127.0.0.1:4791 "$RUNNER_TEMP/rehearsal/screenshots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: publication-preview

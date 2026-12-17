@@ -16,8 +16,11 @@ key ceremony (founder checklist, stage 6) waits until H1–H13 below are done an
 | Branch protection on `main` | **None**; no rulesets | Observed (GitHub API, read-only) |
 | Workflows holding `FLY_API_TOKEN` | `deploy-fly.yml` (deploy plus SSH operator modes) and `verify-macos-signing.yml`, both in the `production` environment, both started by hand | Observed (repository files) |
 | Branch a production run deploys | **The branch it was started from**: the deploy job checks out the dispatched ref | Observed (`deploy-fly.yml`); fixed on the branch, §3 |
-| Third-party action | `superfly/flyctl-actions/setup-flyctl@master`, unpinned, runs with the token in its environment | Observed |
-| GitHub-owned actions | `actions/checkout@v4`, `setup-node@v4`, `download-artifact@v4`, `upload-artifact@v4`, `upload-pages-artifact@v3`, `deploy-pages@v4`: tags, not SHAs | Observed |
+| Third-party action | `superfly/flyctl-actions/setup-flyctl@master` on `main`, unpinned, runs with the token in its environment. Pinned on this branch (§3, H6); not active until merged | Observed |
+| GitHub-owned actions | `actions/checkout@v4`, `setup-node@v4`, `download-artifact@v4`, `upload-artifact@v4`, `upload-pages-artifact@v3`, `deploy-pages@v4` on `main`: tags, not SHAs. Pinned on this branch (H6); not active until merged | Observed |
+| flyctl binary | `setup-flyctl` downloads the **latest** flyctl from `api.fly.io` at each run, without a checksum, unless a `version` is given | Observed (action source at `ed8efb3`) |
+| Jobs that can read `FLY_API_TOKEN` | Only `deploy` (`deploy-fly.yml`) and `verify` (`verify-macos-signing.yml`), both `environment: production`, on `main` and on this branch. No other job references it | Observed (all six workflow files) |
+| Other workflows with secrets | `release-import.yml` (push to `main` and `claude/stoic-meitner-gqcok1`) and `hcg-mail-macos-evidence.yml` (push to `claude/hcg-mail-macos`) read `HCG_IMPORT_TOKEN` outside any environment, by design | Observed |
 | Workflow token permissions | Least privilege in every workflow: `contents: read`, plus `actions: read` where artifacts are read, plus `pages: write` and `id-token: write` for the Pages deploy job only | Observed |
 | Fly organisation `personal` | 1 member (the founder) | Reported by LifeOS, not verified |
 | Fly tokens | 5 app deploy tokens "flyctl deploy token", expiring 26 Dec 2026; organisation token "hcg-store github actions", valid until 17 Nov 2027 | Reported by LifeOS, not verified |
@@ -47,8 +50,8 @@ key ceremony (founder checklist, stage 6) waits until H1–H13 below are done an
    - `--check` lists every reference not pinned to a commit SHA.
    - Without arguments it resolves each tag with `git ls-remote` (public, no token) and rewrites the workflows as
      `owner/action@<sha> # <tag>`.
-   - It was tested here against a stand-in `git` with fake SHAs. The real SHAs must be resolved on the founder's Mac
-     (H6), because this session may not read those repositories.
+   - The reviewed SHAs are listed in H6 (resolved 17 Dec 2026 with `git ls-remote` against the public action
+     repositories; each is the commit of an exact release tag).
 3. **Key-file guards:** `npm run check:repo-secrets` (part of `npm run check`) and `.gitignore` rules for key files,
    from D1.
 
@@ -72,15 +75,25 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
 - **Consequence:** removed people lose access at once.
 - **Undo:** invite again.
 
-**H3. GitHub Actions settings.**
-- **Do:** Settings → Actions → General:
-  - **Actions permissions:** "Allow f1r3srp3nt, and select non-f1r3srp3nt, actions and reusable workflows". Allow
-    actions created by GitHub, plus `superfly/flyctl-actions/*`.
+**H3. GitHub Actions settings,** in two steps. Step 3b needs H6 on `main` first, or every workflow on `main` stops.
+- **Do now (3a):** Settings → Actions → General:
+  - **Actions permissions:** "Allow f1r3srp3nt, and select non-f1r3srp3nt, actions and reusable workflows". Tick
+    "Allow actions created by GitHub". In "Allow specified actions and reusable workflows", enter only
+    `superfly/flyctl-actions/setup-flyctl@*` for now (the workflows on `main` still use `@master`).
   - **Workflow permissions:** "Read repository contents and packages permissions". Untick "Allow GitHub Actions to
     create and approve pull requests".
   - **Fork pull request workflows:** require approval for all outside collaborators.
-- **Consequence:** any other action is refused. All workflows here already declare least-privilege permissions, so
-  nothing breaks.
+- **Do after H6 is merged to `main` (3b):**
+  - Replace the allowed entry with exactly
+    `superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1`.
+  - Tick **"Require actions to be pinned to a full-length commit SHA"**. Then a reference by tag or branch is refused,
+    for GitHub's own actions too.
+- **Verify:** on the Mac, `gh api repos/f1r3srp3nt/store/actions/permissions` shows `"allowed_actions": "selected"`
+  and, after 3b, `"sha_pinning_required": true`. Then `gh api repos/f1r3srp3nt/store/actions/permissions/selected-actions`
+  shows `github_owned_allowed: true` and the one pattern above. `gh api repos/f1r3srp3nt/store/actions/permissions/workflow`
+  shows `"default_workflow_permissions": "read"` and `"can_approve_pull_request_reviews": false`. After 3b, run
+  `mode=status` from `main` (H4 approval): it must pass, which proves the allowlist entry matches.
+- **Consequence:** any other third-party action, or any action not pinned to a full SHA, is refused.
 - **Undo:** the same page.
 
 **H4. The `production` environment** (the most important GitHub control).
@@ -88,6 +101,20 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
   - **Deployment branches and tags:** "Selected branches and tags", rule `main`.
   - **Required reviewers:** the founder. Leave "Prevent self-review" off, so the founder can approve their own run.
   - **Environment secrets:** `FLY_API_TOKEN` is here (H9 replaces its value).
+- **Verify (all on the Mac):**
+  - `gh api repos/f1r3srp3nt/store/environments/production` shows a `required_reviewers` rule naming the founder,
+    and `deployment_branch_policy.custom_branch_policies: true`.
+  - `gh api repos/f1r3srp3nt/store/environments/production/deployment-branch-policies` lists only `main`.
+  - `gh api repos/f1r3srp3nt/store/environments/production/secrets` lists `FLY_API_TOKEN`.
+  - **No broader copy:** `gh api repos/f1r3srp3nt/store/actions/secrets` must **not** list `FLY_API_TOKEN` (H5,
+    H11). A repository secret is readable by any workflow on any pushed branch, which bypasses this environment.
+    Check the other environments the same way (`gh api repos/f1r3srp3nt/store/environments`: expected `production`
+    and `github-pages` only); none may hold a Fly token.
+  - **Workflows use the environment:** only `deploy-fly.yml` (job `deploy`) and `verify-macos-signing.yml` (job
+    `verify`) reference `FLY_API_TOKEN`, and both declare `environment: production`, on `main` too. Re-check after
+    any workflow change: `grep -n "FLY_API_TOKEN\|environment:" .github/workflows/*.yml`.
+  - **Other deployment paths** (outside GitHub; H8 lists them): the founder's own flyctl login, and any Fly token
+    nothing in GitHub uses. Every Fly token except the environment's is revoked in H10.
 - **Consequence:**
   - Every production run waits for the founder's approval in the Actions page.
   - A run from any branch other than `main` is refused before it gets the secret, even if the workflow file was
@@ -100,13 +127,28 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
 - **Consequence:** only the `production` environment can supply the Fly token.
 - **Undo:** add it again (not recommended).
 
-**H6. Pin actions to commit SHAs.**
-- **Do:** on the Mac, in a checkout of this branch: `bash web-hcg-store/scripts/pin-github-actions.sh`, then
-  `git diff .github/workflows`.
-  - Check that each SHA is the commit of that tag on github.com (the action's Releases page).
-  - Commit and push to the branch.
-  - Then `bash web-hcg-store/scripts/pin-github-actions.sh --check` must say all are pinned.
-- **Consequence:** an action changes only when its SHA is deliberately updated. `@master` is frozen at today's commit.
+**H6. Pin actions to commit SHAs.** Prepared on the branch; takes effect only once merged to `main`.
+- **Reviewed pins** (17 Dec 2026). Each SHA is the commit of an exact release tag, and the same commit that the
+  major tag in use pointed to that day, so behaviour does not change:
+
+  | Reference on `main` | Pinned to | Release |
+  | --- | --- | --- |
+  | `actions/checkout@v4` | `11d5960a326750d5838078e36cf38b85af677262` | v4.4.0 |
+  | `actions/setup-node@v4` | `49933ea5288caeca8642d1e84afbd3f7d6820020` | v4.4.0 |
+  | `actions/upload-artifact@v4` | `ea165f8d65b6e75b540449e92b4886f43607fa02` | v4.6.2 |
+  | `actions/download-artifact@v4` | `d3f86a106a0bac45b974a628896c90dbdf5c8093` | v4.3.0 |
+  | `actions/upload-pages-artifact@v3` | `56afc609e74202658d3ffba0e8f6dda462b719fa` | v3.0.1 |
+  | `actions/deploy-pages@v4` | `d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e` | v4.0.5 |
+  | `superfly/flyctl-actions/setup-flyctl@master` | `ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1` | 1.6 (also `v1`). `master` (`bbcd1a5`) differs from it only in `.github/` files, so the action code is the same |
+
+- **Check (founder):** for each row, the action's Releases page on github.com shows that release at that commit. Or
+  run `git ls-remote https://github.com/<owner>/<repo> refs/tags/<release>`: the SHA printed must match (all
+  seven are lightweight tags, so the tag points straight at the commit). Then
+  `bash web-hcg-store/scripts/pin-github-actions.sh --check` must say all are pinned.
+- **Not yet pinned:** the flyctl binary itself (see §1). Optional, separate approval: add `with: version: <x.y.z>` to
+  both `setup-flyctl` steps, and update it deliberately.
+- **Consequence:** an action changes only when its SHA is deliberately updated. Pinning protects production only once
+  it is on `main`; until then `main` runs the tags above.
 - **Undo:** revert the commit.
 
 **H7. Branch protection for `main`,** after the branch is merged, so the merge itself is not blocked.

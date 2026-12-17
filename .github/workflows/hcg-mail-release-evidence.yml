@@ -60,7 +60,7 @@ jobs:
               [ "$got" = "$digest" ] && echo "MATCH $name $got" || echo "DIFFERENT $name github=$digest computed=$got"
             done
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hcg-mail-1.0.0-beta.1-release-assets
           path: |
@@ -73,7 +73,7 @@ jobs:
     needs: fetch
     runs-on: windows-2025
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hcg-mail-1.0.0-beta.1-release-assets
           path: ${{ runner.temp }}/a
@@ -121,7 +121,7 @@ jobs:
     needs: fetch
     runs-on: macos-15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hcg-mail-1.0.0-beta.1-release-assets
           path: ${{ runner.temp }}/a
