@@ -528,6 +528,12 @@ function SiteFooter() {
           <img src={assetUrl("brand/hcg-mark-240.webp")} width={240} height={109} alt="" className="site-footer__mark" loading="lazy" decoding="async" />
           <span>HCG Store · Hakmi Capital Group</span>
         </p>
+        <nav className="site-footer__bar-legal" aria-label="Privacy">
+          <Link to="/privacy" data-testid="footer-privacy">Privacy Policy</Link>
+          <Link to="/privacy/products" data-testid="footer-privacy-products">Product privacy</Link>
+          <Link to="/privacy/cookies" data-testid="footer-cookies">Cookies</Link>
+          <Link to="/privacy/rights" data-testid="footer-privacy-rights">Your privacy rights</Link>
+        </nav>
         <p className="site-footer__bar-note">Browsing is open to everyone. Payments are not open yet.</p>
       </div>
     </footer>

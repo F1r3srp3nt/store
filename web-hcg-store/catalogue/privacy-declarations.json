@@ -1,0 +1,5 @@
+{
+  "$comment": "Product privacy declarations (hcg.privacy-declaration v1). Empty on purpose: only declarations a person at Hakmi Capital Group has approved are added here, never prepared or unreviewed drafts. A product without an entry has no declaration: every answer is unverified.",
+  "schemaVersion": 1,
+  "declarations": []
+}

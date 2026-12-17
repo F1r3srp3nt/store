@@ -8,6 +8,7 @@ import { BrowsePage } from "./pages/BrowsePage";
 import { CheckoutReturnPage } from "./pages/CheckoutReturnPage";
 import { ControlCenterPage } from "./pages/ControlCenterPage";
 import { GettingStartedPage } from "./pages/GettingStartedPage";
+import { LegacyProductPrivacyRedirect, PrivacyChangelogPage, PrivacyCookiesPage, PrivacyPage, PrivacyProductsPage, PrivacyRightsPage, ProductPrivacyPage } from "./pages/PrivacyPage";
 import { HomePage } from "./pages/HomePage";
 import { ReleaseManagerPage } from "./pages/ReleaseManagerPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -25,6 +26,13 @@ export function AppRoutes() {
         <Route path="apps/:slug" element={<ProductPage />} />
         <Route path="apps/:slug/releases" element={<ReleaseHistoryPage />} />
         <Route path="getting-started" element={<GettingStartedPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="privacy/products" element={<PrivacyProductsPage />} />
+        <Route path="privacy/products/:slug" element={<ProductPrivacyPage />} />
+        <Route path="privacy/cookies" element={<PrivacyCookiesPage />} />
+        <Route path="privacy/rights" element={<PrivacyRightsPage />} />
+        <Route path="privacy/changelog" element={<PrivacyChangelogPage />} />
+        <Route path="privacy/:slug" element={<LegacyProductPrivacyRedirect />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />

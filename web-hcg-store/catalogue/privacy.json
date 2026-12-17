@@ -1,0 +1,205 @@
+{
+  "$comment": "Privacy notices on HCG Store (src/domain/privacy.ts, docs/PRIVACY.md). This file is public and ships with the site: it holds every notice's status and the full text ONLY of published notices. Drafts with open questions live in privacy-drafts/ and are never bundled. URLs are stable: /privacy (HCG Store) and /privacy/<product slug>. Run `npm run validate:catalogue` after every change.",
+  "schemaVersion": 1,
+  "notices": [
+    {
+      "id": "store",
+      "scope": "store",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Store's privacy notice is being finalised and is not published yet. It will be published at this address."
+    },
+    {
+      "id": "hcg-lifeos",
+      "scope": "product",
+      "productId": "hcg-lifeos",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG LifeOS is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-mail",
+      "scope": "product",
+      "productId": "hcg-mail",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "The privacy notice for HCG Mail is being finalised and is not published yet. It will be published at this address."
+    },
+    {
+      "id": "hcg-one-unleashed",
+      "scope": "product",
+      "productId": "hcg-one-unleashed",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG ONE: Unleashed is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-news",
+      "scope": "product",
+      "productId": "hcg-news",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG News is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-executable-maker",
+      "scope": "product",
+      "productId": "hcg-executable-maker",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Executable Maker is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-server",
+      "scope": "product",
+      "productId": "hcg-server",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Server is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-reprompter",
+      "scope": "product",
+      "productId": "hcg-reprompter",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG RePrompter is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-cardx",
+      "scope": "product",
+      "productId": "hcg-cardx",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG CardX is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-terminal",
+      "scope": "product",
+      "productId": "hcg-terminal",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Terminal is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-nexus",
+      "scope": "product",
+      "productId": "hcg-nexus",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Nexus is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-sentinel",
+      "scope": "product",
+      "productId": "hcg-sentinel",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Sentinel is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-clarity",
+      "scope": "product",
+      "productId": "hcg-clarity",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Clarity is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-ads",
+      "scope": "product",
+      "productId": "hcg-ads",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG ADS is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-system-tester",
+      "scope": "product",
+      "productId": "hcg-system-tester",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG System Tester is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-signal-contractor",
+      "scope": "product",
+      "productId": "hcg-signal-contractor",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Signal Contractor is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-lifeos-companion",
+      "scope": "product",
+      "productId": "hcg-lifeos-companion",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG LifeOS Companion is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-representation",
+      "scope": "product",
+      "productId": "hcg-representation",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Representation is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-animation-center",
+      "scope": "product",
+      "productId": "hcg-animation-center",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Animation Center is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    },
+    {
+      "id": "hcg-vortex",
+      "scope": "product",
+      "productId": "hcg-vortex",
+      "publisher": {
+        "kind": "hcg"
+      },
+      "status": "in-preparation",
+      "statusNote": "HCG Vortex is not distributed through HCG Store yet. Its privacy notice will be published at this address before it is."
+    }
+  ]
+}
