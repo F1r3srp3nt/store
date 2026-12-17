@@ -186,6 +186,102 @@ export const LandingSchema = z.strictObject({
   principle: text.max(80).nullable().default(null),
 });
 
+/**
+ * available: in the approved current release (only once there is one). in-qualification: in the release candidate being
+ * qualified. in-development: built, but not part of the release being qualified (or waiting for another system).
+ * planned: not built. separate-product: a separate app, qualified and sold separately.
+ */
+export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "in-development", "planned", "separate-product"] as const;
+
+/**
+ * Pre-release product showcase: the commercial presentation of a product that HCG has announced but not yet released.
+ * Shown when the product has no current release (the launch page takes over once it has one).
+ *
+ * Never written here: prices, campaign dates, release versions, download links or availability. Prices come only from
+ * HCG Store's offer registry (server/data/offers.json), referenced here by offer ID; campaign windows come only from
+ * HCG Payments through HCG Store. Screenshots come only from the product's media (catalogue `media` and the published
+ * product page), never from here. Features are "available" only once the product has an approved current release.
+ */
+export const ShowcaseSchema = z.strictObject({
+  headline: text.max(80),
+  description: text.max(400),
+  /** The commercial stage in plain words, e.g. "Preparing for commercial release". Never a version or release claim. */
+  stage: z.strictObject({ label: text.max(60), text: text.max(400) }),
+  features: z
+    .array(
+      z.strictObject({
+        id: kebab,
+        title: text.max(60),
+        text: text.max(320),
+        status: z.enum(SHOWCASE_FEATURE_STATUS),
+        /** The chapter (`chapters[].id`) the feature is shown in. null: not shown in a chapter. */
+        chapter: kebab.nullable().default(null),
+      }),
+    )
+    .max(40)
+    .default([]),
+  /** The page's story, in order. Each shows its features with their status. */
+  chapters: z.array(z.strictObject({ id: kebab, eyebrow: text.max(40), title: text.max(90), text: text.max(400) })).max(8).default([]),
+  /**
+   * Visual themes the app ships with ("Choose your world"), named as the app names them. A theme's picture is a
+   * genuine screenshot from the product's media whose caption starts with the theme's name; none is drawn here.
+   */
+  themes: z.array(z.strictObject({ id: kebab, name: text.max(40), text: text.max(240) })).max(6).default([]),
+  /** The app views a screenshot gallery is being prepared for, shown (as text) while they are missing from the media. */
+  pendingViews: z.array(text.max(60)).max(12).default([]),
+  /**
+   * Official character artwork (e.g. PIP). `note` says what the image is and is not (e.g. promotional design, not yet
+   * in the app). Never a generic or unofficial character.
+   */
+  characters: z
+    .array(z.strictObject({ id: kebab, name: text.max(40), role: text.max(60), text: text.max(300), note: text.max(240).nullable().default(null), image: ArtworkImageSchema }))
+    .max(4)
+    .default([]),
+  /**
+   * The founding offer's presentation. The price comes from the offer (`offerId`, in licensing.offerIds) and its
+   * window from HCG Payments, never from here. `pending` lists what is still to be confirmed, shown as such.
+   */
+  founding: z
+    .strictObject({
+      offerId: kebab,
+      headline: text.max(90),
+      text: text.max(400),
+      includes: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(8).default([]),
+      pending: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(8).default([]),
+      excludes: z.array(text.max(240)).max(6).default([]),
+    })
+    .nullable()
+    .default(null),
+  /** The future of the product: never available, never promised for the first delivery. */
+  roadmap: z
+    .strictObject({
+      headline: text.max(90),
+      text: text.max(400),
+      items: z.array(z.strictObject({ id: kebab, title: text.max(60), label: text.max(40), text: text.max(320) })).max(10).default([]),
+      notes: z.array(text.max(300)).max(4).default([]),
+    })
+    .nullable()
+    .default(null),
+  licensing: z.strictObject({
+    /** Offers shown with their HCG Store price (IDs in server/data/offers.json), the founding offer first. */
+    offerIds: z.array(kebab).max(4).default([]),
+    /** How the campaign works, in plain words (no dates: those come from HCG Payments). */
+    campaign: text.max(400).nullable().default(null),
+    notes: z.array(text.max(400)).max(6).default([]),
+  }),
+  platform: z.strictObject({
+    statement: text.max(500),
+    items: z.array(z.strictObject({ label: text.max(60), status: text.max(60), text: text.max(300) })).max(6).default([]),
+  }),
+  social: z.strictObject({
+    title: text.max(90),
+    description: text.max(200),
+    /** Short path at the site root (e.g. "lifeos" for /lifeos), redirected to the product page. */
+    shortPath: kebab.nullable().default(null),
+  }),
+  disclaimer: text.max(400).nullable().default(null),
+});
+
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */
 export const HcgRepoLinkSchema = z.strictObject({
   /** Product key in HCG Repo's config/products.toml; the page is <repo>/products/<key>/. */
@@ -264,6 +360,8 @@ export const ProductSchema = z.strictObject({
    * publication updates the page without touching this block.
    */
   landing: LandingSchema.nullable().default(null),
+  /** Pre-release showcase (see ShowcaseSchema). Shown while the product has no current release. */
+  showcase: ShowcaseSchema.nullable().default(null),
 });
 
 export const ArtifactSchema = z
@@ -365,6 +463,7 @@ export const ReleasesDocumentSchema = z.strictObject({
 });
 
 export type Media = z.infer<typeof MediaSchema>;
+export type Showcase = z.infer<typeof ShowcaseSchema>;
 export type PlatformEntry = z.infer<typeof PlatformEntrySchema>;
 export type Product = z.infer<typeof ProductSchema>;
 export type Artifact = z.infer<typeof ArtifactSchema>;

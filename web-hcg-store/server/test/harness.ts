@@ -106,6 +106,8 @@ export interface HarnessOptions {
   /** fetch used for HCG Repo's public index (integration studio). */
   repoFetch?: typeof fetch;
   withStaticDir?: string;
+  /** Offers added to TEST_OFFERS (e.g. an "announced" price, which must never be sellable). */
+  extraOffers?: unknown[];
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -119,7 +121,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     writeFileSync(join(storage, k), v);
   }
   const fixtures = mkdtempSync(join(tmpdir(), "hcg-store-registry-"));
-  writeFileSync(join(fixtures, "offers.json"), JSON.stringify(TEST_OFFERS));
+  writeFileSync(join(fixtures, "offers.json"), JSON.stringify({ offers: [...TEST_OFFERS.offers, ...(opts.extraOffers ?? [])] }));
   writeFileSync(join(fixtures, "artifacts.json"), JSON.stringify(testArtifacts()));
 
   const server: Server = createServer();

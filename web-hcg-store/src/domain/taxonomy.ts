@@ -44,6 +44,8 @@ export const DEVELOPMENT_STATUS = {
   "in-development": { label: "In development", tone: "active" },
   planning: { label: "Planning", tone: "planned" },
   testing: { label: "Testing", tone: "active" },
+  /** Built and tested; the commercial launch (terms, payments, release approval) is being prepared. Not released. */
+  "release-preparation": { label: "Preparing for commercial release", tone: "active" },
   maintained: { label: "Maintained", tone: "stable" },
   paused: { label: "Paused", tone: "muted" },
   unknown: { label: "Status not stated", tone: "muted" },
