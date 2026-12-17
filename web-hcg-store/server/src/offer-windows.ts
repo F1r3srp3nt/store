@@ -39,7 +39,10 @@ export const PaymentsOfferSchema = z.object({
   }).nullable(),
   after_campaign: z.string().max(120).nullable().optional(),
   commercial_status: z.string().max(40).optional(),
-  /** HCG Payments' availability (additive, 17 Dec 2026). Older builds omit it; when present it must agree with sellable_now. */
+  /**
+   * HCG Payments' availability (additive, 17 Dec 2026). When present it must agree with sellable_now. Before a campaign
+   * opens it is required ("announced"): an answer without it comes from a build that still sold before the opening.
+   */
   availability: z.enum(["announced", "on_sale", "ended"]).optional(),
 });
 export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
@@ -138,7 +141,7 @@ export class OfferWindows {
         if (x.campaign.opened_at === null) {
           // Before the opening: announced, no dates, never sellable (a sellable answer here is a contradiction).
           if (x.valid_from !== null || x.valid_until !== null || x.campaign.ends_at !== null) return none("campaign_inconsistent");
-          if (x.sellable_now || (x.availability !== undefined && x.availability !== "announced")) return none("sellable_inconsistent");
+          if (x.sellable_now || x.availability !== "announced") return none("sellable_inconsistent");
           continue;
         }
         // Opened: the price ends exactly when HCG Payments says its campaign ends, and starts at the opening
@@ -153,7 +156,7 @@ export class OfferWindows {
         const c = this.snapshot.byPrice.get(x.after_campaign);
         if (!c || !c.campaign) return none("transition_inconsistent");
         if (c.campaign.opened_at === null) {
-          if (x.valid_from !== null || x.sellable_now || (x.availability !== undefined && x.availability !== "announced")) return none("transition_inconsistent");
+          if (x.valid_from !== null || x.sellable_now || x.availability !== "announced") return none("transition_inconsistent");
           continue;
         }
         if ((c.valid_until ?? null) !== (x.valid_from ?? null)) return none("transition_inconsistent");
@@ -206,8 +209,10 @@ export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSche
       const o = storeOffers.find((x) => x.id === f.offerId);
       if (!o) return [];
       const iso = (v: string | null) => (v === null ? null : new Date(Date.parse(v)).toISOString());
-      // A campaign not yet opened is announced: no dates and never sellable (HCG Payments, 17 Dec 2026).
-      const unopened = !!f.campaign && !f.campaign.openedAt;
+      // A campaign not yet opened, and the price that follows it, are announced: no dates and never sellable
+      // (HCG Payments, 17 Dec 2026).
+      const campaignOf = f.afterCampaign ? file.offers.find((x) => x.priceId === f.afterCampaign)?.campaign ?? null : f.campaign;
+      const unopened = !!campaignOf && !campaignOf.openedAt;
       const from = unopened ? null : iso(f.validFrom), until = unopened ? null : iso(f.validUntil);
       const sellable = !unopened && (from === null || Date.parse(from) <= now) && (until === null || now < Date.parse(until));
       return [{

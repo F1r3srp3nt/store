@@ -69,11 +69,12 @@ describe("OfferWindows: HCG Payments' window, checked and fail-closed", () => {
       expect(w.windowOf(F, t.now)).toEqual({ state: "upcoming", validFrom: null, validUntil: null, campaign: { durationCalendarDays: 30, openedAt: null, endsAt: null } });
       expect(w.windowOf(S, t.now)).toMatchObject({ state: "upcoming", validFrom: null, validUntil: null });
     }
-    // Earlier HCG Payments builds omit `availability`: the same answer without it is accepted.
+    // Before the opening `availability: "announced"` is required: an answer without it fails closed.
     const t = { now: Date.parse("2027-01-15T12:00:00Z") };
     const w = windows(() => ({ object: "list", data: [announcedFounding({ availability: undefined }), waitingStandard({ availability: undefined })] }), t);
     await w.refresh();
-    expect(w.windowOf(F, t.now).state).toBe("upcoming");
+    expect(w.windowOf(F, t.now)).toMatchObject({ state: "unavailable", reason: "sellable_inconsistent" });
+    expect(w.windowOf(S, t.now)).toMatchObject({ state: "unavailable", reason: "transition_inconsistent" });
   });
 
   it.each([
@@ -337,7 +338,11 @@ describe("checkout with HCG Payments' window (simulated gateway, test mode)", ()
       const pub = await body(await c.get("/api/public/v1/offers/hcg-lifeos"));
       for (const id of [FOUNDING_OFFER_ID, STANDARD_OFFER_ID]) expect(pub.offers.find((o: Json) => o.id === id)).toMatchObject({ window: "upcoming", purchasable: false, availableFrom: null, availableUntil: null });
       expect(pub.commerce).toMatchObject({ state: "coming-soon", offerId: null });
-      for (const o of [FOUNDING_OFFER, STANDARD_OFFER]) expect((await order(hh, c, o)).status).not.toBe(201);
+      for (const o of [FOUNDING_OFFER, STANDARD_OFFER]) {
+        const r = await order(hh, c, o);
+        expect(r.status).toBe(409);
+        expect(await body(r)).toMatchObject({ error: { code: "offer_not_open" } });
+      }
     }
     expect((hh.db.prepare("SELECT COUNT(*) AS n FROM orders").get() as Json).n).toBe(0);
   });

@@ -41,7 +41,8 @@ after it (`windowConfirmed: false`).
 Rolling campaign (17 Dec 2026, relayed by HCG Payments as a founder decision; the Store's records do not yet hold it
 first-hand): the campaign runs 30 full Oslo calendar days after the authorised opening day, whenever that is, with no
 dependency on 1 January 2027. Before the opening the Founding price is announced and cannot be bought. HCG Payments'
-`availability` field (`announced` / `on_sale` / `ended`) is additive; the Store checks it when present.
+`availability` field (`announced` / `on_sale` / `ended`) must agree with `sellable_now`. Before the opening it is
+required to be `announced`, and an order is refused with 409 `offer_not_open`.
 
 **Checkout.** Before an order or a connected checkout is created for an authority offer, the Store refreshes the list
 when it is older than 30 seconds. If no window results, it answers `503 offer_unavailable` ("This offer cannot be
