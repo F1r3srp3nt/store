@@ -33,9 +33,15 @@ after it (`windowConfirmed: false`).
 | Campaign opened but `ends_at` ≠ `valid_until`, or not opened but a date is set | `unavailable` (`campaign_inconsistent`) |
 | A later answer with an earlier end than seen before | `unavailable` (`campaign_shortened`); an extension is accepted |
 | The standard price does not start exactly at its campaign's end (gap or overlap) | `unavailable` (`transition_inconsistent`) |
-| `sellable_now` disagrees with HCG Payments' own window | `unavailable` (`sellable_inconsistent`) |
-| Before the opening | Founding open without an end date; standard `upcoming` without a date |
-| After the opening | Founding open until HCG Payments' `valid_until`, then `ended`; standard open from the same instant |
+| `sellable_now` disagrees with HCG Payments' own window, or with its `availability` field (when sent) | `unavailable` (`sellable_inconsistent`) |
+| Before the opening, HCG Payments says the campaign price is sellable, or gives it a date | `unavailable` (`sellable_inconsistent` / `campaign_inconsistent`) |
+| Before the opening | Founding and standard both `upcoming`: **announced, not purchasable**, no date; the page button says "Pre-order opening soon" |
+| After the opening | Founding open from the opening (`valid_from = opened_at`; null accepted from earlier HCG Payments builds) until `valid_until`, then `ended`; standard open from the same instant |
+
+Rolling campaign (17 Dec 2026, relayed by HCG Payments as a founder decision; the Store's records do not yet hold it
+first-hand): the campaign runs 30 full Oslo calendar days after the authorised opening day, whenever that is, with no
+dependency on 1 January 2027. Before the opening the Founding price is announced and cannot be bought. HCG Payments'
+`availability` field (`announced` / `on_sale` / `ended`) is additive; the Store checks it when present.
 
 **Checkout.** Before an order or a connected checkout is created for an authority offer, the Store refreshes the list
 when it is older than 30 seconds. If no window results, it answers `503 offer_unavailable` ("This offer cannot be

@@ -57,13 +57,63 @@ describe("OfferWindows: HCG Payments' window, checked and fail-closed", () => {
     expect(w.windowOf(S, Date.parse(ENDS)).state).toBe("open");
   });
 
-  it("before the opening: the Founding price does not expire, the Standard price follows with no date", async () => {
+  const unopened = { starts: "commercial_opening" as const, duration_calendar_days: 30, opened_at: null, ends_at: null };
+  const announcedFounding = (over: Partial<PaymentsOffer> = {}) => founding({ valid_until: null, sellable_now: false, availability: "announced", campaign: unopened, ...over });
+  const waitingStandard = (over: Partial<PaymentsOffer> = {}) => standard({ valid_from: null, sellable_now: false, availability: "announced", ...over });
+
+  it("before the opening: both prices are announced and not sellable, with no date, before or after 1 January 2027", async () => {
+    for (const at of ["2026-12-20T12:00:00Z", "2027-01-15T12:00:00Z"]) {
+      const t = { now: Date.parse(at) };
+      const w = windows(() => ({ object: "list", data: [announcedFounding(), waitingStandard()] }), t);
+      await w.refresh();
+      expect(w.windowOf(F, t.now)).toEqual({ state: "upcoming", validFrom: null, validUntil: null, campaign: { durationCalendarDays: 30, openedAt: null, endsAt: null } });
+      expect(w.windowOf(S, t.now)).toMatchObject({ state: "upcoming", validFrom: null, validUntil: null });
+    }
+    // Earlier HCG Payments builds omit `availability`: the same answer without it is accepted.
     const t = { now: Date.parse("2027-01-15T12:00:00Z") };
-    const unopened = { starts: "commercial_opening" as const, duration_calendar_days: 30, opened_at: null, ends_at: null };
-    const w = windows(() => ({ object: "list", data: [founding({ valid_until: null, campaign: unopened }), standard({ valid_from: null, sellable_now: false })] }), t);
+    const w = windows(() => ({ object: "list", data: [announcedFounding({ availability: undefined }), waitingStandard({ availability: undefined })] }), t);
     await w.refresh();
-    expect(w.windowOf(F, t.now)).toMatchObject({ state: "open", validUntil: null, campaign: { openedAt: null, endsAt: null } });
-    expect(w.windowOf(S, t.now)).toMatchObject({ state: "upcoming", validFrom: null });
+    expect(w.windowOf(F, t.now).state).toBe("upcoming");
+  });
+
+  it.each([
+    ["sellable_inconsistent", "sellable before the opening", () => [announcedFounding({ sellable_now: true, availability: "on_sale" }), waitingStandard()]],
+    ["sellable_inconsistent", "sellable before the opening (no availability field)", () => [announcedFounding({ sellable_now: true, availability: undefined }), waitingStandard()]],
+    ["sellable_inconsistent", "availability says on sale but sellable_now is false", () => [announcedFounding({ availability: "on_sale" }), waitingStandard()]],
+    ["campaign_inconsistent", "a start date before the opening", () => [announcedFounding({ valid_from: OPENED }), waitingStandard()]],
+    ["campaign_inconsistent", "an end date before the opening", () => [announcedFounding({ valid_until: ENDS }), waitingStandard()]],
+  ])("%s → unavailable: %s", async (reason, _what, data) => {
+    const t = { now: Date.parse("2027-01-15T12:00:00Z") };
+    const w = windows(() => ({ object: "list", data: data() }), t);
+    await w.refresh();
+    expect(w.windowOf(F, t.now)).toMatchObject({ state: "unavailable", reason, validFrom: null, validUntil: null });
+  });
+
+  it("a standard price that is sellable or dated before its campaign opens → unavailable", async () => {
+    const t = { now: Date.parse("2027-01-15T12:00:00Z") };
+    for (const s of [waitingStandard({ sellable_now: true, availability: "on_sale" }), waitingStandard({ valid_from: ENDS }), waitingStandard({ availability: "on_sale" })]) {
+      const w = windows(() => ({ object: "list", data: [announcedFounding(), s] }), t);
+      await w.refresh();
+      expect(w.windowOf(S, t.now)).toMatchObject({ state: "unavailable" });
+    }
+  });
+
+  it("after the opening: the campaign price starts at the opening (or, from earlier builds, with no start); any other start is refused", async () => {
+    const t = { now: Date.parse("2027-02-10T12:00:00Z") };
+    for (const from of [OPENED, null]) {
+      const w = windows(() => ({ object: "list", data: [founding({ valid_from: from, availability: "on_sale" }), standard({ availability: "announced" })] }), t);
+      await w.refresh();
+      expect(w.windowOf(F, t.now)).toMatchObject({ state: "open", validUntil: ENDS });
+    }
+    const w = windows(() => ({ object: "list", data: [founding({ valid_from: "2027-01-20T11:00:00.000Z" }), standard()] }), t);
+    await w.refresh();
+    expect(w.windowOf(F, t.now)).toMatchObject({ state: "unavailable", reason: "campaign_inconsistent" });
+    // After the end HCG Payments says "ended": not sellable, and the Store agrees.
+    const end = { now: Date.parse(ENDS) + 60_000 };
+    const we = windows(() => ({ object: "list", data: [founding({ sellable_now: false, availability: "ended" }), standard({ sellable_now: true, availability: "on_sale" })] }), end);
+    await we.refresh();
+    expect(we.windowOf(F, end.now).state).toBe("ended");
+    expect(we.windowOf(S, end.now).state).toBe("open");
   });
 
   it.each([
@@ -271,6 +321,24 @@ describe("checkout with HCG Payments' window (simulated gateway, test mode)", ()
     hh.clock.t = Date.parse("2026-12-20T12:00:00Z");
     const c = hh.anonymous();
     for (const o of [FOUNDING_OFFER, STANDARD_OFFER]) expect(await body(await order(hh, c, o))).toMatchObject({ error: { code: "offer_unavailable" } });
+    expect((hh.db.prepare("SELECT COUNT(*) AS n FROM orders").get() as Json).n).toBe(0);
+  });
+
+  it("before the opening: both prices announced on the page, neither sold, the button is not a checkout", async () => {
+    const hh = await start({
+      offers: [
+        { offerId: FOUNDING_OFFER_ID, priceId: "price_founding", validFrom: null, validUntil: null, campaign: { durationCalendarDays: 30, openedAt: null }, afterCampaign: null },
+        { offerId: STANDARD_OFFER_ID, priceId: "price_standard", validFrom: null, validUntil: null, campaign: null, afterCampaign: "price_founding" },
+      ],
+    });
+    for (const at of ["2026-12-20T12:00:00Z", "2027-01-15T12:00:00Z"]) {
+      hh.clock.t = Date.parse(at);
+      const c = hh.anonymous();
+      const pub = await body(await c.get("/api/public/v1/offers/hcg-lifeos"));
+      for (const id of [FOUNDING_OFFER_ID, STANDARD_OFFER_ID]) expect(pub.offers.find((o: Json) => o.id === id)).toMatchObject({ window: "upcoming", purchasable: false, availableFrom: null, availableUntil: null });
+      expect(pub.commerce).toMatchObject({ state: "coming-soon", offerId: null });
+      for (const o of [FOUNDING_OFFER, STANDARD_OFFER]) expect((await order(hh, c, o)).status).not.toBe(201);
+    }
     expect((hh.db.prepare("SELECT COUNT(*) AS n FROM orders").get() as Json).n).toBe(0);
   });
 });

@@ -14,6 +14,10 @@
  * 699 NOK, Standard Player 999 NOK from the campaign end, a 30-calendar-day campaign on the Europe/Oslo calendar from
  * the commercial opening that HCG Payments records once after the founder's authorization; the end may be extended,
  * never shortened. Nothing here opens a campaign or changes a price.
+ *
+ * Before the opening (rolling 30-day campaign, as relayed by HCG Payments on 17 Dec 2026) the campaign price is
+ * ANNOUNCED and never sellable: no dates, sellable_now false, availability "announced". The Store shows it as an
+ * upcoming announced price and refuses a pre-opening answer that says it is sellable.
  */
 import { z } from "zod";
 import type { Offer } from "./registry";
@@ -35,6 +39,8 @@ export const PaymentsOfferSchema = z.object({
   }).nullable(),
   after_campaign: z.string().max(120).nullable().optional(),
   commercial_status: z.string().max(40).optional(),
+  /** HCG Payments' availability (additive, 17 Dec 2026). Older builds omit it; when present it must agree with sellable_now. */
+  availability: z.enum(["announced", "on_sale", "ended"]).optional(),
 });
 export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
 export const PaymentsOffersListSchema = z.object({ object: z.literal("list"), data: z.array(PaymentsOfferSchema).max(500) });
@@ -126,11 +132,20 @@ export class OfferWindows {
       if (o.payments?.priceId && x.price_id !== o.payments.priceId) return none("price_id_mismatch");
       const f = ms(x.valid_from), u = ms(x.valid_until);
       if ((f !== null && !Number.isFinite(f)) || (u !== null && !Number.isFinite(u)) || (f !== null && u !== null && f >= u)) return none("window_invalid");
+      if (x.availability !== undefined && (x.availability === "on_sale") !== x.sellable_now) return none("sellable_inconsistent");
       if (x.campaign) {
-        // A campaign price ends exactly when HCG Payments says its campaign ends; it does not end before the opening.
         const ends = ms(x.campaign.ends_at);
-        if (x.campaign.opened_at === null ? x.valid_until !== null || x.campaign.ends_at !== null : ends === null || !Number.isFinite(ends) || ends !== u) return none("campaign_inconsistent");
-        if (ends !== null && ends < (this.endsSeen.get(x.price_id) ?? ends)) return none("campaign_shortened");
+        if (x.campaign.opened_at === null) {
+          // Before the opening: announced, no dates, never sellable (a sellable answer here is a contradiction).
+          if (x.valid_from !== null || x.valid_until !== null || x.campaign.ends_at !== null) return none("campaign_inconsistent");
+          if (x.sellable_now || (x.availability !== undefined && x.availability !== "announced")) return none("sellable_inconsistent");
+          continue;
+        }
+        // Opened: the price ends exactly when HCG Payments says its campaign ends, and starts at the opening
+        // (valid_from = opened_at; null is accepted from HCG Payments builds before 17 Dec 2026).
+        const opened = ms(x.campaign.opened_at);
+        if (opened === null || !Number.isFinite(opened) || ends === null || !Number.isFinite(ends) || ends !== u || (f !== null && f !== opened)) return none("campaign_inconsistent");
+        if (ends < (this.endsSeen.get(x.price_id) ?? ends)) return none("campaign_shortened");
       }
       if (x.after_campaign) {
         // The standard price starts exactly at its campaign's end (never a gap, never an overlap); before the opening
@@ -138,7 +153,7 @@ export class OfferWindows {
         const c = this.snapshot.byPrice.get(x.after_campaign);
         if (!c || !c.campaign) return none("transition_inconsistent");
         if (c.campaign.opened_at === null) {
-          if (x.valid_from !== null || x.sellable_now) return none("transition_inconsistent");
+          if (x.valid_from !== null || x.sellable_now || (x.availability !== undefined && x.availability !== "announced")) return none("transition_inconsistent");
           continue;
         }
         if ((c.valid_until ?? null) !== (x.valid_from ?? null)) return none("transition_inconsistent");
@@ -148,6 +163,9 @@ export class OfferWindows {
       const inside = (at: number) => (f === null || f <= at) && (u === null || at < u);
       if (inside(this.snapshot.at) !== x.sellable_now && inside(this.snapshot.at - 5_000) !== x.sellable_now) return none("sellable_inconsistent");
     }
+    // A campaign that has not opened: an announced price, not sellable, with no date.
+    const unopened = entries.find((x) => x.campaign !== null && x.campaign.opened_at === null);
+    if (unopened) return { state: "upcoming", validFrom: null, validUntil: null, campaign: { durationCalendarDays: unopened.campaign!.duration_calendar_days, openedAt: null, endsAt: null } };
     // A standard price waiting for a campaign that has not opened: it follows the campaign, date not known yet.
     const waiting = (x: PaymentsOffer) => !!x.after_campaign && this.snapshot!.byPrice.get(x.after_campaign)?.campaign?.opened_at === null;
     const w0 = entries.find(waiting);
@@ -188,11 +206,15 @@ export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSche
       const o = storeOffers.find((x) => x.id === f.offerId);
       if (!o) return [];
       const iso = (v: string | null) => (v === null ? null : new Date(Date.parse(v)).toISOString());
-      const from = iso(f.validFrom), until = iso(f.validUntil);
+      // A campaign not yet opened is announced: no dates and never sellable (HCG Payments, 17 Dec 2026).
+      const unopened = !!f.campaign && !f.campaign.openedAt;
+      const from = unopened ? null : iso(f.validFrom), until = unopened ? null : iso(f.validUntil);
+      const sellable = !unopened && (from === null || Date.parse(from) <= now) && (until === null || now < Date.parse(until));
       return [{
         store_product_id: o.productId, offer_id: o.id, price_id: f.priceId, amount: o.unitAmount, currency: o.currency.toUpperCase(),
         valid_from: from, valid_until: until,
-        sellable_now: (from === null || Date.parse(from) <= now) && (until === null || now < Date.parse(until)),
+        sellable_now: sellable,
+        availability: unopened ? ("announced" as const) : sellable ? ("on_sale" as const) : until !== null && now >= Date.parse(until) ? ("ended" as const) : ("announced" as const),
         campaign: f.campaign ? { starts: "commercial_opening" as const, duration_calendar_days: f.campaign.durationCalendarDays, opened_at: iso(f.campaign.openedAt), ends_at: f.campaign.openedAt ? until : null } : null,
         after_campaign: f.afterCampaign, commercial_status: o.status,
       }];
