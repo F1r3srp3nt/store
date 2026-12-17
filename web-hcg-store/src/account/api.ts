@@ -217,6 +217,10 @@ export interface ReleaseComparison {
 export type { ShowcaseOffer, ShowcaseOffersDoc } from "../domain/showcase-offers";
 
 export const storeApi = {
+  /**
+   * HCG Store's public offer view for a product page (prices, and the server's decision for the main button). A server
+   * without this endpoint answers 404; the page then shows the bundled registry, which is never purchasable.
+   */
   publicOffers: (slug: string) => request<ShowcaseOffersDoc>(`/api/public/v1/offers/${encodeURIComponent(slug)}`, { credentials: "omit" }),
   session: () => request<SessionInfo>("/api/v1/session"),
   health: () => request<Health>("/api/v1/health"),

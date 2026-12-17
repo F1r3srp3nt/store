@@ -194,24 +194,19 @@ export const LandingSchema = z.strictObject({
 export const SHOWCASE_FEATURE_STATUS = ["available", "in-qualification", "in-development", "planned", "separate-product"] as const;
 
 /**
- * Pre-release product showcase (catalogue v4): the commercial presentation of a product that HCG has announced but not
- * yet released. Shown when the product has no current release (the launch page takes over once it has one).
+ * Pre-release product showcase: the commercial presentation of a product that HCG has announced but not yet released.
+ * Shown when the product has no current release (the launch page takes over once it has one).
  *
- * Never written here: prices, release versions, download links or availability. Prices come only from HCG Store's
- * offer registry (server/data/offers.json via /api/public/v1/offers), referenced here by offer ID. Features are
- * "available" only once the product has an approved current release (checked by validateCatalogue).
+ * Never written here: prices, campaign dates, release versions, download links or availability. Prices come only from
+ * HCG Store's offer registry (server/data/offers.json), referenced here by offer ID; campaign windows come only from
+ * HCG Payments through HCG Store. Screenshots come only from the product's media (catalogue `media` and the published
+ * product page), never from here. Features are "available" only once the product has an approved current release.
  */
 export const ShowcaseSchema = z.strictObject({
   headline: text.max(80),
   description: text.max(400),
-  /** Founder-supplied promotional artwork, shown whole (never cropped or redrawn; corrections of unconfirmed claims only by a recorded script). */
-  hero: ArtworkImageSchema,
-  /** Shown beside the hero artwork when it carries its own price tiles. */
-  heroNote: text.max(300).nullable().default(null),
-  /** The commercial stage in plain words, e.g. "Final consumer qualification". Never a version or release claim. */
+  /** The commercial stage in plain words, e.g. "Preparing for commercial release". Never a version or release claim. */
   stage: z.strictObject({ label: text.max(60), text: text.max(400) }),
-  /** Positioning: what the product is (and is not). */
-  pillars: z.array(z.strictObject({ title: text.max(60), text: text.max(240) })).max(6).default([]),
   features: z
     .array(
       z.strictObject({
@@ -219,76 +214,61 @@ export const ShowcaseSchema = z.strictObject({
         title: text.max(60),
         text: text.max(320),
         status: z.enum(SHOWCASE_FEATURE_STATUS),
-        /** A genuine screenshot of the public build. null: no approved screenshot yet (nothing is drawn in its place). */
-        media: MediaSchema.nullable().default(null),
-        /** The chapter (`chapters[].id`) the feature is shown in. null: the general feature grid. */
+        /** The chapter (`chapters[].id`) the feature is shown in. null: not shown in a chapter. */
         chapter: kebab.nullable().default(null),
       }),
     )
-    .max(32)
+    .max(40)
     .default([]),
-  /** Feature chapters (v5): the page's story, in order. Each shows its features with their status. */
+  /** The page's story, in order. Each shows its features with their status. */
   chapters: z.array(z.strictObject({ id: kebab, eyebrow: text.max(40), title: text.max(90), text: text.max(400) })).max(8).default([]),
   /**
-   * Official character artwork (v5), e.g. the Basic and Founding PIP. `note` says what the image is and is not
-   * (e.g. promotional design, not yet in the app). Never a generic or unofficial character.
+   * Visual themes the app ships with ("Choose your world"), named as the app names them. A theme's picture is a
+   * genuine screenshot from the product's media whose caption starts with the theme's name; none is drawn here.
+   */
+  themes: z.array(z.strictObject({ id: kebab, name: text.max(40), text: text.max(240) })).max(6).default([]),
+  /** The app views a screenshot gallery is being prepared for, shown (as text) while they are missing from the media. */
+  pendingViews: z.array(text.max(60)).max(12).default([]),
+  /**
+   * Official character artwork (e.g. PIP). `note` says what the image is and is not (e.g. promotional design, not yet
+   * in the app). Never a generic or unofficial character.
    */
   characters: z
     .array(z.strictObject({ id: kebab, name: text.max(40), role: text.max(60), text: text.max(300), note: text.max(240).nullable().default(null), image: ArtworkImageSchema }))
     .max(4)
     .default([]),
   /**
-   * The founding offer's presentation (v5). The price and dates come from the offer (`offerId`, in
-   * licensing.offerIds), never from here. `excludes` says plainly what it does not include.
+   * The founding offer's presentation. The price comes from the offer (`offerId`, in licensing.offerIds) and its
+   * window from HCG Payments, never from here. `pending` lists what is still to be confirmed, shown as such.
    */
   founding: z
     .strictObject({
       offerId: kebab,
       headline: text.max(90),
       text: text.max(400),
-      includes: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(6).default([]),
+      includes: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(8).default([]),
+      pending: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(8).default([]),
       excludes: z.array(text.max(240)).max(6).default([]),
     })
     .nullable()
     .default(null),
-  /** Roadmap (v5): never available, never promised for the first delivery. */
+  /** The future of the product: never available, never promised for the first delivery. */
   roadmap: z
     .strictObject({
       headline: text.max(90),
       text: text.max(400),
-      items: z.array(z.strictObject({ id: kebab, title: text.max(60), text: text.max(320), quote: text.max(160).nullable().default(null) })).max(10).default([]),
+      items: z.array(z.strictObject({ id: kebab, title: text.max(60), label: text.max(40), text: text.max(320) })).max(10).default([]),
       notes: z.array(text.max(300)).max(4).default([]),
     })
     .nullable()
     .default(null),
-  /** Shown where screenshots would be, while none of the qualified build exist. */
-  screenshotsNote: text.max(300).nullable().default(null),
-  /** Official mascot artwork (with provenance), shown beside its feature. */
-  mascot: z.strictObject({ featureId: kebab, image: ArtworkImageSchema }).nullable().default(null),
-  /** The illustrative workflow demo: labelled as an illustration, never a screenshot. */
-  demo: z.strictObject({ title: text.max(80), note: text.max(300) }).nullable().default(null),
-  /** Ways to use the product: standalone, with optional HCG systems, and future separately-licensed integrations. */
-  modes: z
-    .array(z.strictObject({ title: text.max(60), status: z.enum(["included", "optional", "future"]), text: text.max(400) }))
-    .max(4)
-    .default([]),
   licensing: z.strictObject({
-    /** Offers shown with their live HCG Store price (IDs in server/data/offers.json). */
+    /** Offers shown with their HCG Store price (IDs in server/data/offers.json), the founding offer first. */
     offerIds: z.array(kebab).max(4).default([]),
-    /** Licence types without a public price yet (subscriptions, organisations, partnerships). */
-    pending: z.array(z.strictObject({ title: text.max(60), text: text.max(300) })).max(6).default([]),
+    /** How the campaign works, in plain words (no dates: those come from HCG Payments). */
+    campaign: text.max(400).nullable().default(null),
     notes: z.array(text.max(400)).max(6).default([]),
   }),
-  organizations: z
-    .strictObject({
-      headline: text.max(80),
-      text: text.max(400),
-      points: z.array(z.strictObject({ title: text.max(60), text: text.max(240) })).max(6).default([]),
-      /** Partnership inquiry. null: no approved contact channel yet (the button is shown disabled and says so). */
-      inquiry: publicLink.nullable().default(null),
-    })
-    .nullable()
-    .default(null),
   platform: z.strictObject({
     statement: text.max(500),
     items: z.array(z.strictObject({ label: text.max(60), status: text.max(60), text: text.max(300) })).max(6).default([]),
@@ -297,7 +277,7 @@ export const ShowcaseSchema = z.strictObject({
     title: text.max(90),
     description: text.max(200),
     /** Open Graph / social sharing image (1200×630). */
-    ogImage: relativeAsset,
+    ogImage: relativeAsset.nullable().default(null),
     /** Short path at the site root (e.g. "lifeos" for /lifeos), redirected to the product page. */
     shortPath: kebab.nullable().default(null),
   }),

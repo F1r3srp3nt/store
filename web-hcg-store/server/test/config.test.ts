@@ -65,16 +65,21 @@ describe("offers and protected artifacts", () => {
   };
   const base = TEST_OFFERS.offers[0] as Offer;
 
-  it("ships with nothing for sale and no protected artifacts for the real catalogue", () => {
+  it("ships with no offer for sale and no protected artifacts for the real catalogue", () => {
     const reg = loadRegistry({
       catalogueDir: join(ROOT, "catalogue"),
       offersFile: join(ROOT, "server/data/offers.json"),
       artifactsFile: join(ROOT, "server/data/artifacts.json"),
       testMode: false,
     });
-    // Only announced offers (founder-supplied prices, never purchasable). Approving one for sale is a founder decision.
-    expect(reg.offers.filter((o) => o.status !== "announced")).toEqual([]);
+    expect(reg.offers.filter((o) => o.status === "approved-for-sale")).toEqual([]);
     expect(reg.offers.filter((o) => o.testOnly)).toEqual([]);
+    // Only founder-announced LifeOS prices: shown, never sold, with no dates of their own (HCG Payments owns the window).
+    expect(reg.offers.map((o) => [o.id, o.status, o.unitAmount, o.currency, o.windowAuthority])).toEqual([
+      ["lifeos-founding-player", "announced", 69900, "NOK", "hcg-payments"],
+      ["lifeos-standalone", "announced", 99900, "NOK", "hcg-payments"],
+    ]);
+    expect(reg.offers.flatMap((o) => (o.payments ? [o.id] : []))).toEqual([]);
     expect(reg.artifacts).toEqual([]);
   });
 

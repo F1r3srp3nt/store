@@ -52,6 +52,8 @@ export function storefrontStatus(status: DevelopmentStatus, availability: Availa
   switch (status) {
     case "testing":
       return { label: "Testing", tone: "testing", detail: "Being tested. Not released yet." };
+    case "release-preparation":
+      return { label: "Preparing for commercial release", tone: "testing", detail: "Being prepared for its commercial release. Not released yet." };
     case "in-development":
       return { label: "In development", tone: "active", detail: "Being built. Not released yet." };
     case "planning":

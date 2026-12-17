@@ -4,6 +4,7 @@ import { hcgRepoProductUrl } from "../config/runtime";
 import type { Catalogue } from "../domain/catalogue";
 import { availability, currentRelease } from "../domain/model";
 import type { Product } from "../domain/schema";
+import { announcedPricing } from "../domain/showcase-offers";
 import { CATEGORIES, EDITION_TIERS, PLATFORMS } from "../domain/taxonomy";
 import { StatusPill } from "./Badges";
 import { IconArrowRight, IconExternal } from "./Icons";
@@ -79,6 +80,7 @@ export function ProductCard({
 
   const editions = editionLabels(product);
   const repo = product.hcgRepo[0];
+  const announced = product.showcase && !cur ? announcedPricing(product.id, product.showcase.licensing.offerIds) : [];
   return (
     <article
       className={`product-card product-card--${variant} holo-border${hasVisualArt(product) ? "" : " product-card--no-art"}`}
@@ -116,6 +118,16 @@ export function ProductCard({
             </li>
           ))}
         </ul>
+        {announced.length > 0 && (
+          <p className="product-card__announced">
+            <span className="product-card__announced-label">Announced</span>
+            {announced.map((a) => (
+              <span key={a.id} className="product-card__announced-price">
+                <span>{a.title}</span> <strong>{a.amount}</strong>
+              </span>
+            ))}
+          </p>
+        )}
         <div className="product-card__meta">
           <StatusPill status={product.developmentStatus} availability={avail} channel={cur?.channel} />
           {cur && (

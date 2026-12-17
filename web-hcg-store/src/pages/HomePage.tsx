@@ -36,7 +36,7 @@ export function HomePage() {
 }
 
 /** Status order for scanning: released first, then testing, in development, planned, the rest. */
-const STATUS_ORDER = ["Released", "Testing", "In development", "Planned", "Maintained", "Paused", "Status not stated"];
+const STATUS_ORDER = ["Released", "Preparing for commercial release", "Testing", "In development", "Planned", "Maintained", "Paused", "Status not stated"];
 
 function Home({ catalogue }: { catalogue: Catalogue }) {
   const store = resolveStorefront(catalogue);

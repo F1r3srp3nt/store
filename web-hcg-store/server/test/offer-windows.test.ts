@@ -155,8 +155,8 @@ describe("LifeOS showcase: short link and server-rendered head", () => {
     expect((await anon.get("/not-a-short-link")).status).toBe(200);
 
     const html = await (await anon.get("/apps/hcg-lifeos")).text();
-    expect(html).toContain('<meta property="og:title" content="HCG LifeOS: Your life. Your quests. Your progress." />');
-    expect(html).toMatch(/<meta property="og:image" content="[^"]+\/media\/products\/hcg-lifeos\/og-1200x630\.jpg" \/>/);
+    expect(html).toContain('<meta property="og:title" content="HCG LifeOS: Your life. Your world. Your progression." />');
+    expect(html).toMatch(/<meta property="og:image" content="[^"]+\/media\/products\/hcg-lifeos\/banner-2000\.webp" \/>/);
     expect(html).toMatch(/<link rel="canonical" href="[^"]+\/apps\/hcg-lifeos" \/>/);
     const ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)![1]!) as Record<string, unknown>;
     expect(ld).toMatchObject({ "@type": "SoftwareApplication", name: "HCG LifeOS", operatingSystem: "macOS" });

@@ -31,11 +31,11 @@ const BASE = {
   systemRequirements: ["macOS 14 Sonoma or later (TEST)"], legalDocuments: ["early-access-terms"], preorder: PREORDER, testOnly: true,
 };
 const FOUNDING = {
-  ...BASE, id: "lifeos-founding-player", title: "Founding Player Edition", unitAmount: 69900, availableFrom: null, availableUntil: "2027-01-01T00:00:00+01:00",
+  ...BASE, id: "lifeos-founding-player", title: "Founding Edition", unitAmount: 69900, availableFrom: null, availableUntil: "2027-01-01T00:00:00+01:00",
   licence: { type: "perpetual", updates: "all", major: null, entitlements: FOUNDING_KEYS },
 };
 const STANDARD = {
-  ...BASE, id: "lifeos-standalone", title: "Lifetime License", unitAmount: 99900, availableFrom: "2027-01-01T00:00:00+01:00", availableUntil: null,
+  ...BASE, id: "lifeos-standalone", title: "Standard Edition", unitAmount: 99900, availableFrom: "2027-01-01T00:00:00+01:00", availableUntil: null,
   licence: { type: "perpetual", updates: "all", major: null },
 };
 const AT_RELEASE = { mode: "at-release", acknowledgement: true };

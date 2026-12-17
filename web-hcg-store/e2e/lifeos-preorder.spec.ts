@@ -51,9 +51,10 @@ test("the LifeOS page on a static host (no server) is coming soon and sells noth
   const { ctx, page, errors } = await context(browser, "desktop");
   await page.clock.setFixedTime(new Date("2026-12-15T12:00:00Z"));
   await page.goto(`${REAL}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
-  const offer = page.locator(".showcase-offer");
+  const offer = page.locator(".lx-offer");
   await expect(offer).toHaveAttribute("data-commerce-state", "coming-soon");
-  await expect(offer.getByRole("button", { name: /Pre-order LifeOS — 699 NOK · coming soon/ })).toBeDisabled();
+  await expect(offer.getByRole("button", { name: /Pre-order opening soon/ })).toBeDisabled();
+  await expect(offer).toContainText("699 NOK");
   await expect(page.getByRole("link", { name: /^Pre-order|^Buy/ })).toHaveCount(0);
   await shot(page, "01-static-coming-soon-1440");
   expect(errors).toEqual([]);
@@ -66,30 +67,30 @@ test("desktop: pre-orders open — the page, the Founding offer, PIP, the roadma
   await control(page, "payments?down=0");
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { level: 1, name: /HCG LifeOS/ })).toBeVisible();
-  const offer = page.locator(".showcase-offer");
+  const offer = page.locator(".lx-offer");
   await expect(offer).toHaveAttribute("data-commerce-state", "preorder-open");
-  const cta = offer.getByRole("link", { name: "Pre-order LifeOS — 699 NOK" });
+  const cta = offer.getByRole("link", { name: "Pre-order Founding Edition · 699 NOK" });
   await expect(cta).toBeVisible();
-  await expect(offer).toContainText("Paid pre-order. LifeOS is not available yet");
-  await expect(offer).toContainText("Expected delivery: 1 March 2027");
-  await expect(offer).toContainText("Not released by 31 March 2027? Automatic full refund.");
-  await expect(offer).toContainText("Planned regular price from 1 January 2027: 999 NOK");
+  await expect(offer).toContainText("Paid pre-order. LifeOS is not released yet");
+  // The delivery commitment (expected delivery, long-stop) is shown in checkout before any details are entered.
+  await expect(offer).toContainText("Expected delivery, the long-stop date and your cancellation and refund rights are shown before you pay.");
+  await expect(offer.locator('[data-offer="lifeos-standalone"]')).toContainText("999 NOK");
   expect(await horizontalOverflow(page)).toBe(0);
   await shot(page, "02-hero-preorder-open-1440");
-  await page.locator("#chapter-pip").scrollIntoViewIfNeeded();
-  await expect(page.locator(".showcase-character--founding-pip img")).toHaveAttribute("src", /founding-pip/);
-  await shot(page, "03-pip-characters-1440");
+  await page.locator("#worlds").scrollIntoViewIfNeeded();
+  await shot(page, "03-worlds-1440");
   await page.locator("#founding").scrollIntoViewIfNeeded();
-  await expect(page.locator("#founding")).toContainText("Founding Player is not Founder Class or Founder Beta");
+  await expect(page.locator("#founding")).toContainText("It is not the experimental Founders Beta");
+  await expect(page.locator("#founding").getByRole("link", { name: /^Pre-order/ })).toHaveCount(0);
   await shot(page, "04-founding-offer-1440");
-  await page.locator("#roadmap").scrollIntoViewIfNeeded();
-  await expect(page.locator("#roadmap .showcase-roadmap__item")).toHaveCount(7);
+  await page.locator("#future").scrollIntoViewIfNeeded();
+  await expect(page.locator("#future .lx-future__item")).toHaveCount(6);
   await shot(page, "05-roadmap-1440");
   await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, "00-lifeos-page-full-1440", true);
   // Accessibility basics: one h1, every image has alt text, the main button is keyboard-reachable.
   await expect(page.locator("h1")).toHaveCount(1);
-  for (const img of await page.locator(".showcase img").all()) expect(await img.getAttribute("alt")).not.toBeNull();
+  for (const img of await page.locator("main img").all()) expect(await img.getAttribute("alt")).not.toBeNull();
   await cta.focus();
   await expect(cta).toBeFocused();
   expect(errors).toEqual([]);
@@ -101,7 +102,7 @@ test("mobile guest pre-order: pay, verified confirmation, reserved Founding enti
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
   expect(await horizontalOverflow(page)).toBe(0);
   await shot(page, "10-mobile-hero-390");
-  await page.locator(".showcase-offer").getByRole("link", { name: "Pre-order LifeOS — 699 NOK" }).click();
+  await page.locator(".lx-offer").getByRole("link", { name: "Pre-order Founding Edition · 699 NOK" }).click();
   await expect(page).toHaveURL(/\/buy\/hcg-lifeos\?offer=lifeos-founding-player/);
   await expect(page.getByRole("heading", { level: 1, name: "Pre-order HCG LifeOS" })).toBeVisible();
   // Step 2: the delivery commitment before any details are entered. Step 4: guest, or optional HCG Connect.
@@ -212,7 +213,7 @@ test("payment service unavailable: no successful-looking order, the page says so
   await expect(page).toHaveURL(/\/buy\/hcg-lifeos/);
   await shot(page, "30-mobile-payments-down-checkout-390");
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
-  const offer = page.locator(".showcase-offer");
+  const offer = page.locator(".lx-offer");
   await expect(offer).toHaveAttribute("data-commerce-state", "preorder-unavailable");
   await expect(offer.getByRole("button", { name: /Pre-orders temporarily unavailable/ })).toBeDisabled();
   await expect(offer).toContainText("The payment service is not responding right now.");
@@ -232,7 +233,7 @@ test("payment service unavailable: no successful-looking order, the page says so
   await control(page, "payments?down=0");
   await control(page, "clock?at=2026-12-15T12:30:00Z");
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
-  await expect(page.locator(".showcase-offer")).toHaveAttribute("data-commerce-state", "preorder-open");
+  await expect(page.locator(".lx-offer")).toHaveAttribute("data-commerce-state", "preorder-open");
   // The only failed request is the refused checkout while Payments is down (503), by design.
   expect(errors.filter((e) => !/503/.test(e))).toEqual([]);
   await ctx.close();
@@ -242,10 +243,10 @@ test("the Founding offer ends at 00:00 Oslo time on 1 January 2027: the page and
   const { ctx, page, errors } = await context(browser, "desktop");
   await control(page, "clock?at=2027-01-01T00:00:00%2B01:00");
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
-  const offer = page.locator(".showcase-offer");
-  await expect(offer.getByRole("link", { name: "Pre-order LifeOS — 999 NOK" })).toBeVisible();
-  await expect(offer).toContainText("The Founding Player offer has ended.");
-  await expect(page.locator("#founding")).toContainText("The Founding Player offer has ended.");
+  const offer = page.locator(".lx-offer");
+  await expect(offer.getByRole("link", { name: "Pre-order Standard Edition · 999 NOK" })).toBeVisible();
+  await expect(offer).toContainText("The Founding Edition offer has ended.");
+  await expect(page.locator("#founding")).toContainText("The Founding Edition offer has ended.");
   await shot(page, "40-founding-expired-1440");
   await page.goto(`${STORE}/buy/hcg-lifeos?offer=lifeos-founding-player`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Continue as a guest" }).click();
@@ -284,9 +285,9 @@ test("at release: the kept pre-order is delivered (licence with the Founding ent
   await expect(page.getByTestId("preorder-status")).toContainText("Founding PIP cosmetic entitlement");
   await shot(page, "51-delivered-at-release-1440");
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
-  const offer = page.locator(".showcase-offer");
+  const offer = page.locator(".lx-offer");
   await expect(offer).toHaveAttribute("data-commerce-state", "available");
-  await expect(offer.getByRole("link", { name: "Buy LifeOS — 999 NOK" })).toBeVisible();
+  await expect(offer.getByRole("link", { name: "Buy Standard Edition · 999 NOK" })).toBeVisible();
   await expect(offer).not.toContainText("Paid pre-order");
   await shot(page, "52-available-after-release-1440");
   // The only failed request is the expired-session order link (404), by design.

@@ -117,3 +117,14 @@ export function arrangeOffers(offers: ShowcaseOffer[], order: string[]) {
   const upcoming = named.filter((o) => o.window === "upcoming");
   return { primary: current[0] ?? null, others: current.slice(1), upcoming };
 }
+
+/**
+ * The founder-announced prices of a showcase product, for listing cards: the product's licensing offers whose status
+ * is "announced", from the same registry the server loads. Never an offer on sale (those come from the server).
+ */
+export function announcedPricing(productId: string, offerIds: string[], source: { offers: RegistryOffer[] } = registry as { offers: RegistryOffer[] }): { id: string; title: string; amount: string }[] {
+  return offerIds.flatMap((id) => {
+    const o = source.offers.find((x) => x.id === id && x.productId === productId && x.status === "announced" && !x.testOnly);
+    return o ? [{ id: o.id, title: o.title.replace(/\s+Edition$/, ""), amount: formatAmount(o) }] : [];
+  });
+}

@@ -29,10 +29,10 @@ function formatIssues(prefix: string, error: z.ZodError, doc: unknown): string[]
   });
 }
 
-/** Validates both catalogue documents and all cross-references. Pure: safe in Node and the browser. */
 /** First path segments the storefront itself uses; a product short path cannot take one. */
-export const RESERVED_SHORT_PATHS = ["apps", "getting-started", "privacy", "terms", "account", "library", "checkout", "control", "admin", "api", "auth", "media", "assets", "test-checkout", "sileo", "repo", "releases", "release-manager", "control-center", "404", "index", "robots.txt", "sitemap.xml"];
+export const RESERVED_SHORT_PATHS = ["apps", "getting-started", "privacy", "terms", "account", "library", "checkout", "control", "admin", "api", "auth", "media", "assets", "test-checkout", "sileo", "repo", "releases", "release-manager", "control-center", "buy", "interest", "legal", "purchase", "purchases", "404", "index", "robots.txt", "sitemap.xml"];
 
+/** Validates both catalogue documents and all cross-references. Pure: safe in Node and the browser. */
 export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -147,21 +147,18 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
     if (product.showcase) {
       const sc = product.showcase;
       if (product.visibility === "draft") errors.push(`Draft product "${product.id}" cannot have a showcase.`);
-      for (const f of sc.features) {
+      for (const f of sc.features)
         if (f.status === "available" && !product.currentReleaseId)
           errors.push(`Product "${product.id}" showcase feature "${f.id}" can be "available" only when the product has an approved current release.`);
-        if (f.media && f.media.kind !== "screenshot") errors.push(`Product "${product.id}" showcase feature "${f.id}": only genuine screenshots are shown with a feature.`);
-      }
       dupes(sc.features.map((f) => f.id), `showcase feature id in "${product.id}"`);
       dupes(sc.chapters.map((c) => c.id), `showcase chapter id in "${product.id}"`);
+      dupes(sc.themes.map((t) => t.id), `showcase theme id in "${product.id}"`);
       for (const f of sc.features)
         if (f.chapter && !sc.chapters.some((c) => c.id === f.chapter)) errors.push(`Product "${product.id}" showcase feature "${f.id}" is in unknown chapter "${f.chapter}".`);
       if (sc.founding && !sc.licensing.offerIds.includes(sc.founding.offerId))
         errors.push(`Product "${product.id}" showcase founding offer "${sc.founding.offerId}" is not one of its licensing offers.`);
       if (sc.roadmap) dupes(sc.roadmap.items.map((i) => i.id), `showcase roadmap id in "${product.id}"`);
       for (const c of sc.characters) if (c.image.kind !== "official") errors.push(`Product "${product.id}" showcase character "${c.id}" must use official artwork.`);
-      if (sc.mascot && !sc.features.some((f) => f.id === sc.mascot!.featureId))
-        errors.push(`Product "${product.id}" showcase mascot points to unknown feature "${sc.mascot.featureId}".`);
       if (sc.social.shortPath && RESERVED_SHORT_PATHS.includes(sc.social.shortPath))
         errors.push(`Product "${product.id}" short path "/${sc.social.shortPath}" is a storefront route.`);
     }

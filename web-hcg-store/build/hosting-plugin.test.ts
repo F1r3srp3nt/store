@@ -30,9 +30,10 @@ describe("static product pages (GitHub Pages)", async () => {
     const page = pages.find((p) => p.route === "apps/hcg-lifeos")!;
     const short = pages.find((p) => p.route === "lifeos")!;
     expect(short.html).toBe(page.html);
-    expect(page.html).toContain('<meta property="og:image" content="https://store.example.test/media/products/hcg-lifeos/og-1200x630.jpg" />');
+    // No separate social card: the approved product banner (the old card carried superseded offer names).
+    expect(page.html).toContain('<meta property="og:image" content="https://store.example.test/media/products/hcg-lifeos/banner-2000.webp" />');
     expect(page.html).toContain('<link rel="canonical" href="https://store.example.test/apps/hcg-lifeos" />');
-    expect(page.html).toContain("<title>HCG LifeOS: Your life. Your quests. Your progress. · HCG Store</title>");
+    expect(page.html).toContain("<title>HCG LifeOS: Your life. Your world. Your progression. · HCG Store</title>");
     expect(page.html).not.toContain("default");
   });
 

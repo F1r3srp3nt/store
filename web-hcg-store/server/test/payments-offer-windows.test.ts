@@ -184,8 +184,8 @@ const BASE = {
   status: "approved-for-sale", customerTypes: ["guest"], tax: { jurisdiction: "NO", rateBasisPoints: 0, inclusive: true, label: "No VAT" },
   systemRequirements: ["macOS 14 Sonoma or later (TEST)"], legalDocuments: ["early-access-terms"], preorder: PREORDER, testOnly: true, windowAuthority: "hcg-payments",
 };
-const FOUNDING_OFFER = { ...BASE, id: FOUNDING_OFFER_ID, title: "Founding Player Edition", unitAmount: 69900, licence: { type: "perpetual", updates: "all", major: null, entitlements: FOUNDING_KEYS } };
-const STANDARD_OFFER = { ...BASE, id: STANDARD_OFFER_ID, title: "Lifetime License", unitAmount: 99900, licence: { type: "perpetual", updates: "all", major: null } };
+const FOUNDING_OFFER = { ...BASE, id: FOUNDING_OFFER_ID, title: "Founding Edition", unitAmount: 69900, licence: { type: "perpetual", updates: "all", major: null, entitlements: FOUNDING_KEYS } };
+const STANDARD_OFFER = { ...BASE, id: STANDARD_OFFER_ID, title: "Standard Edition", unitAmount: 99900, licence: { type: "perpetual", updates: "all", major: null } };
 const END = "2027-01-01T00:00:00+01:00";
 
 let h: Harness | undefined;
