@@ -29,7 +29,161 @@
           "note": "Native macOS app. Development target: macOS 14 Sonoma or later. Supported macOS versions and Mac hardware are confirmed against the qualified release build."
         }
       ],
-      "media": [],
+      "media": [
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-05-progression.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-05-progression-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "LifeOS Progress: 550 XP at level 4, quest statistics, unlocked achievements and progress per realm, with PIP holding the golden die.",
+          "caption": "Progression: XP and level from the ledger, achievements and progress in every realm.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/05-progression.png, SHA-256 6035e725fd810eaadf13fa339247ddf33a10e1ff322376a80532391df9b26192). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "LifeOS Quest Board in the Cyber Empire theme: cards for each quest with its realm, priority, XP reward and a Start or Resume button.",
+          "caption": "Cyber Empire theme: the Quest Board, with every quest’s realm, priority and XP reward.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/03-quest-board.png, SHA-256 a7327d06c634c70b9c55c8b059bc8619fc81ee7b3315ab2f35808fc36bcf8282). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-02-daily-missions.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-02-daily-missions-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 841,
+          "alt": "LifeOS Daily Missions for Thursday 17 December: a progress ring, level 4 progress, a quick-add field, one scheduled quest and three pinned quests in today’s plan.",
+          "caption": "Daily Missions: a realistic plan for today, with XP earned and your level.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/02-daily-missions.png, SHA-256 ca023a592fc4d55396ecf7662de4e8d8f2787865ea0b6f936b9c1c582077da2b). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-01-command-deck.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-01-command-deck-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 768,
+          "alt": "LifeOS Command Deck: today’s due quest, the current quest with a Resume button, a list of important quests and a stuck quest.",
+          "caption": "Command Deck: what is due today, the quest you are on, what is important now and what is stuck.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/01-command-deck.png, SHA-256 7d7a064e3ee538084b211f43e8ab13405805c324c6bd3685fa8e4503f225f78b). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-06-priority-planning.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-06-priority-planning-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1382,
+          "alt": "LifeOS Priority Planning: pinned quests followed by ranked recommendations, each with a reason, a date and a score.",
+          "caption": "Priority Planning: your pins first, then ranked recommendations with the reason for each.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/06-priority-planning.png, SHA-256 54baae8213e5c7f8a47b545b90fb4c638dff9a815d51b95573b5714e496b71c2). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-04-realm-map.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-04-realm-map-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 696,
+          "alt": "LifeOS Realm Map: seven realm cards such as Health & Vitality, Career & Craft and Money & Freedom, each with progress and the next quest, and a New Realm card.",
+          "caption": "Realm Map: the areas of your life, each with its progress and next quest.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/04-realm-map.png, SHA-256 7f057278d71e512e91d25b98c6c7943e7aa797a6136a2e53c9b4b679ea92861a). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/cyber-empire-07-projects-and-goals.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/cyber-empire-07-projects-and-goals-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 593,
+          "alt": "LifeOS project view for “Launch Portfolio Site”: 40% complete, with its epic and quests, their status, dates and XP.",
+          "caption": "Projects and Goals: a goal broken into quests, with its progress.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source cyber-empire/07-projects-and-goals.png, SHA-256 64a9749de70494c766d668ac19c14370eb29bd81568efa50f80ec6052d2a37d9). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/fantasy-kingdom-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/fantasy-kingdom-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "The LifeOS Quest Board in the Fantasy Kingdom theme, in deep purple and bronze.",
+          "caption": "Fantasy Kingdom theme: the same quests on the Quest Board.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source fantasy-kingdom/03-quest-board.png, SHA-256 6ecfe75a17220d68bcc534cfcfc2786115303e8e9f0b11ac439d6008e0c15def). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        },
+        {
+          "kind": "screenshot",
+          "src": "media/products/hcg-lifeos/screens/executive-03-quest-board.webp",
+          "variants": [
+            {
+              "src": "media/products/hcg-lifeos/screens/executive-03-quest-board-960.webp",
+              "width": 960
+            }
+          ],
+          "width": 1600,
+          "height": 1127,
+          "alt": "The LifeOS quest list in the light Executive Mode theme, with plain wording and no effects.",
+          "caption": "Executive Mode: the same quests as a plain task list.",
+          "provenance": "HCG LifeOS 1.0 release candidate (build 1.0.0 (4)), a macOS window capture with an invented demonstration dataset (LIFEOS-MEDIA-001, 17 Dec 2026; source executive/03-quest-board.png, SHA-256 010ba282f75b8330402878932789a2626053edf71b29149bde9158f36fdd4ce0). Cropped to the box recorded in scripts/lifeos-screenshots.py and re-encoded; nothing retouched. No personal data.",
+          "platform": "macos",
+          "appVersion": null
+        }
+      ],
       "currentReleaseId": null,
       "registry": {
         "status": "central",

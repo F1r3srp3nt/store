@@ -35,6 +35,19 @@ for (const [label, width, height] of [["desktop", 1440, 900], ["tablet", 820, 11
   });
 }
 
+test("LifeOS gallery opens a screenshot full size and closes with Escape", async ({ page }) => {
+  await page.goto(REAL + "/apps/hcg-lifeos#gallery");
+  const open = page.getByRole("button", { name: /^View full size:/ }).first();
+  await open.scrollIntoViewIfNeeded();
+  await open.click();
+  const viewer = page.getByRole("dialog", { name: "Screenshot viewer" });
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator("img").first()).toHaveAttribute("src", /\/screens\//);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(open).toBeFocused();
+});
+
 test("/lifeos is a short link to the LifeOS page", async ({ page }) => {
   await page.goto(REAL + "/lifeos");
   await expect(page).toHaveURL(/\/apps\/hcg-lifeos$/);
