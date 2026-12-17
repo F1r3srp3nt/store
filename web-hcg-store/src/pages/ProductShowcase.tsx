@@ -81,7 +81,7 @@ export function ProductShowcase({ product }: { catalogue: Catalogue; product: Pr
 
   return (
     <div className="lx" data-product={product.id}>
-      <PageMeta title={sc.social.title.replace(/^HCG LifeOS: /, `${product.name}: `)} description={sc.social.description} />
+      <PageMeta title={product.seo?.title ?? sc.social.title.replace(/^HCG LifeOS: /, `${product.name}: `)} fullTitle={!!product.seo?.title} description={product.seo?.description ?? sc.social.description} noindex={product.seo?.noindex} />
       <div className="lx__backdrop" aria-hidden="true" />
 
       {/* ------------------------------------------------------------------ hero */}

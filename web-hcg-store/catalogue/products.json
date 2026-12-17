@@ -582,6 +582,13 @@
           "shortPath": "lifeos"
         },
         "disclaimer": "Prices and offer details may be updated before pre-orders open. Only what checkout lists as included is part of a purchase."
+      },
+      "seo": {
+        "title": "HCG LifeOS – Gamify Your Life | RPG Productivity for Mac",
+        "description": "Turn your ambitions into quests, earn XP and level up as you finish them. HCG LifeOS is a local-first productivity RPG for Mac, preparing for release.",
+        "image": null,
+        "applicationCategory": "LifestyleApplication",
+        "noindex": false
       }
     },
     {

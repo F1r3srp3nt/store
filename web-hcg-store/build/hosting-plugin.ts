@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { findSecretLikePublicEnvNames, parseDeploymentConfig, type DeploymentConfig } from "../src/config/deployment";
+import { validateCatalogue } from "../src/domain/catalogue";
+import { robotsTxt, sitemapPaths, sitemapXml } from "../src/domain/seo";
 
 interface Options {
   env: Record<string, string>;
@@ -143,19 +145,15 @@ export function hcgHostingPlugin({ env, catalogueDir, basePath, hostingTarget = 
     },
     generateBundle() {
       const base = basePath.endsWith("/") ? basePath : `${basePath}/`;
-      const robots = cfg.indexingAllowed
-        ? `User-agent: *\nAllow: /\nSitemap: ${cfg.publicOrigin}${base}sitemap.xml\n`
-        : "# Non-production build: indexing disabled.\nUser-agent: *\nDisallow: /\n";
-      this.emitFile({ type: "asset", fileName: "robots.txt", source: robots });
+      const origin = cfg.publicOrigin ? `${cfg.publicOrigin}${base.replace(/\/$/, "")}` : null;
+      this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(cfg.indexingAllowed, origin) });
 
-      if (cfg.indexingAllowed && cfg.publicOrigin) {
-        const paths = ["", "apps", "getting-started", ...readSlugs(catalogueDir).flatMap((s) => [`apps/${s}`, `apps/${s}/releases`])];
-        const urls = paths.map((p) => `  <url><loc>${cfg.publicOrigin}${base}${p}</loc></url>`).join("\n");
-        this.emitFile({
-          type: "asset",
-          fileName: "sitemap.xml",
-          source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
-        });
+      if (cfg.indexingAllowed && origin) {
+        // Same pages as the server's sitemap: public products only (no drafts, superseded or noindex products).
+        const read = (f: string) => JSON.parse(readFileSync(join(catalogueDir, f), "utf8")) as unknown;
+        const result = validateCatalogue(read("products.json"), read("releases.json"));
+        if (!result.ok) throw new Error(`[hcg-hosting] sitemap.xml: the catalogue is invalid:\n - ${result.errors.join("\n - ")}`);
+        this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(origin, sitemapPaths(result.catalogue)) });
       }
 
       const headers = securityHeaders(cfg, env);

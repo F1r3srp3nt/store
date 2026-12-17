@@ -1,24 +1,27 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { runtimeConfig } from "../config/runtime";
+import { DEFAULT_DESCRIPTION, isPrivatePath, SITE_NAME } from "../domain/seo";
 
 interface Props {
   title: string;
   description?: string;
   /** Force noindex (e.g. not-found pages) even in an indexable production build. */
   noindex?: boolean;
+  /** The title is complete (a catalogue SEO title): no " · HCG Store" suffix. */
+  fullTitle?: boolean;
 }
-
-const DEFAULT_DESCRIPTION = "HCG Store: applications and developer tools from Hakmi Capital Group.";
 
 /**
  * Sets the document title, description, robots and canonical tags. A canonical URL is emitted
  * ONLY for an explicit production build that allows indexing and has a configured public origin.
  */
-export function PageMeta({ title, description, noindex }: Props) {
+export function PageMeta({ title, description, noindex: noindexProp, fullTitle }: Props) {
   const { pathname } = useLocation();
+  // Accounts, purchases and administration are never search results, whatever the page says.
+  const noindex = noindexProp || isPrivatePath(pathname);
   useEffect(() => {
-    document.title = title === "HCG Store" ? title : `${title} · HCG Store`;
+    document.title = fullTitle || title === SITE_NAME ? title : `${title} · ${SITE_NAME}`;
     setMeta("description", description ?? DEFAULT_DESCRIPTION);
 
     const { indexingAllowed, publicOrigin } = runtimeConfig.deployment;
@@ -36,7 +39,7 @@ export function PageMeta({ title, description, noindex }: Props) {
     } else {
       link?.remove();
     }
-  }, [title, description, noindex, pathname]);
+  }, [title, description, noindex, fullTitle, pathname]);
   return null;
 }
 

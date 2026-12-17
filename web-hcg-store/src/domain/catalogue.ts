@@ -162,6 +162,20 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
       if (sc.social.shortPath && RESERVED_SHORT_PATHS.includes(sc.social.shortPath))
         errors.push(`Product "${product.id}" short path "/${sc.social.shortPath}" is a storefront route.`);
     }
+    if (product.seo) {
+      const seo = product.seo;
+      if (product.visibility === "draft" && (seo.title || seo.description)) errors.push(`Draft product "${product.id}" has no page, so it cannot have SEO metadata.`);
+      // Prices, dates and ratings come from HCG Payments and release records, never from fixed metadata text.
+      for (const [field, value] of [["title", seo.title], ["description", seo.description]] as const) {
+        if (!value) continue;
+        if (/\b(NOK|kr|USD|EUR)\b|[$€£]|\b\d{3,}\s*(,-|kr)/i.test(value)) errors.push(`Product "${product.id}" seo.${field} must not state a price.`);
+        if (/\b20\d\d\b|\b(january|february|april|june|july|august|september|october|november|december)\b/i.test(value))
+          errors.push(`Product "${product.id}" seo.${field} must not state a date.`);
+        if (/\b(rated|rating|stars?|reviews?|downloads?|bestsell\w*|#1|number one)\b/i.test(value))
+          errors.push(`Product "${product.id}" seo.${field} must not claim ratings, reviews, download counts or rankings.`);
+      }
+      if (seo.image && !product.artwork.cover && !product.media.length) warnings.push(`Product "${product.id}" seo.image: check it is approved artwork.`);
+    }
     if (product.visibility === "draft") {
       if (product.currentReleaseId) errors.push(`Draft product "${product.id}" cannot have a current release.`);
       if (product.collections.length) errors.push(`Draft product "${product.id}" cannot be in storefront collections.`);

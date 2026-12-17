@@ -282,6 +282,32 @@ export const ShowcaseSchema = z.strictObject({
   disclaimer: text.max(400).nullable().default(null),
 });
 
+/** schema.org applicationCategory values that Google documents for SoftwareApplication. */
+export const SEO_APPLICATION_CATEGORIES = [
+  "BusinessApplication", "CommunicationApplication", "DeveloperApplication", "FinanceApplication", "LifestyleApplication",
+  "ReferenceApplication", "SecurityApplication", "UtilitiesApplication", "EducationalApplication", "HealthApplication",
+] as const;
+
+/**
+ * Search and social metadata overrides (STORE-SEO-001). Everything is optional: without a block, the title, description
+ * and image come from the product's own content (see src/domain/seo.ts). Never a price, date, rating, review or
+ * availability: those come from HCG Payments and HCG Store's release records only.
+ */
+export const SeoSchema = z.strictObject({
+  /** The complete <title> and social title, used as written (no " · HCG Store" suffix). */
+  title: text.max(70).nullable().default(null),
+  /** Meta and social description. Must describe what the visible page says, nothing more. */
+  description: text.min(50).max(170).nullable().default(null),
+  /** Social preview image from approved artwork, ideally 1200×630 JPEG or PNG. */
+  image: z
+    .strictObject({ src: relativeAsset, width: z.number().int().positive(), height: z.number().int().positive(), alt: text.max(200) })
+    .nullable()
+    .default(null),
+  applicationCategory: z.enum(SEO_APPLICATION_CATEGORIES).nullable().default(null),
+  /** Keep the product page out of search results even in an indexable production build. */
+  noindex: z.boolean().default(false),
+});
+
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */
 export const HcgRepoLinkSchema = z.strictObject({
   /** Product key in HCG Repo's config/products.toml; the page is <repo>/products/<key>/. */
@@ -362,6 +388,8 @@ export const ProductSchema = z.strictObject({
   landing: LandingSchema.nullable().default(null),
   /** Pre-release showcase (see ShowcaseSchema). Shown while the product has no current release. */
   showcase: ShowcaseSchema.nullable().default(null),
+  /** Search and social metadata overrides (see SeoSchema). */
+  seo: SeoSchema.nullable().default(null),
 });
 
 export const ArtifactSchema = z

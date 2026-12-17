@@ -86,7 +86,7 @@ function ProductDetail({
 
   return (
     <>
-      <PageMeta title={product.name} description={product.summary} />
+      <PageMeta title={product.seo?.title ?? product.name} fullTitle={!!product.seo?.title} description={product.seo?.description ?? product.summary} noindex={product.seo?.noindex} />
       {/* The product's atmosphere is decoration behind the page; it never changes controls, prices or availability. */}
       <div
         className="page-width page-pad product-atmos"

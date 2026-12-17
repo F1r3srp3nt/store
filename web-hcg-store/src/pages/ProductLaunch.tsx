@@ -112,8 +112,10 @@ export function ProductLaunch({ catalogue, product }: { catalogue: Catalogue; pr
   return (
     <div className={`launch${motion ? " launch--motion" : ""}`} data-product={product.id}>
       <PageMeta
-        title={`${product.name}: ${landing.headline.replace(/\.$/, "")}`}
-        description={`${landing.tagline} ${statusOf(release.channel)} ${release.version}${files.length ? ` for ${[...livePlatforms].map((p) => platformName(p)).join(" and ")}` : ""}${free ? ", free" : ""}.`}
+        title={product.seo?.title ?? `${product.name}: ${landing.headline.replace(/\.$/, "")}`}
+        fullTitle={!!product.seo?.title}
+        noindex={product.seo?.noindex}
+        description={product.seo?.description ?? `${landing.tagline} ${statusOf(release.channel)} ${release.version}${files.length ? ` for ${[...livePlatforms].map((p) => platformName(p)).join(" and ")}` : ""}${free ? ", free" : ""}.`}
       />
       <div className="launch__backdrop" aria-hidden="true" />
 

@@ -46,7 +46,8 @@ not available on this site". No file is downloadable. The HCG Connect redirect U
 HCG Store server rather than Pages. Do not register it centrally before that.
 
 Indexing stays off (`noindex`, `robots.txt` disallows) until the founder sets `VITE_ALLOW_INDEXING=true`
-in the workflow.
+in the workflow. What an indexable build then serves (canonical links, robots.txt, sitemap.xml, structured data,
+noindex on private pages) and the Search Console steps are in [SEO.md](SEO.md).
 
 
 No deployment, DNS, hosting or production configuration has been changed. Every step below is for the
