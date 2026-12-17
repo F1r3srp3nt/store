@@ -214,7 +214,7 @@ Not prepared in this document. Each item has its own conditions and production c
 
 | Pair | HCG Store | HCG Payments | Use |
 | --- | --- | --- | --- |
-| Baseline | `66fc376` | harness `2df18c0` (run 1 of `qualify:stripe:both`; earlier recorded by its branch name) | Real-Stripe run 1, never repeated for later Store work. **Pending** the founder's Mac evidence; not qualified |
+| Baseline | `66fc376` | harness `2df18c0` (run 1 of `qualify:stripe:both`; earlier recorded by its branch name) | Real-Stripe run 1, never repeated for later Store work. Local run passed 36/0 on 17 Dec 2026 (founder's report); evidence review pending; not yet qualified |
 | A1-W1 (17 Dec 2026) | `c58f1c6` | `58bc9d1` | **Superseded by A1-W2 for the real-Stripe A1 run; kept with all its evidence.** Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox). No real-Stripe run was made at this pair (dry runs only, stopped before payment) |
 | **A1-W2** (17 Dec 2026) | `2392829` | `5a6f805` (harness `2df18c0`) | The current commercial candidate: the A1 real-Stripe run (11.3) is locked to exactly this pair. Status below |
 
@@ -230,10 +230,14 @@ Exact executable references:
 | --- | --- |
 | Joint automated qualification | **Passed.** HCG Payments, at `2392829`: full suite 243 passed / 9 skipped (Stripe sandbox), `campaign-e2e` 5/5, `a1-e2e` 11/11. Reproduced independently by HCG Store (fresh clone of `2df18c0` against a Store checkout at exactly `2392829`): the same results |
 | Founder acceptance of A1-W2 as the next commercial candidate | **Approved** by the founder (17 Dec 2026), for final commercial qualification |
-| Stripe sandbox qualification (real-Stripe TEST mode, 11.3) | **Pending.** Not run at A1-W2. A dry run reached Stripe Checkout and was stopped before payment, so it qualifies nothing. A1-W2 is not Stripe-qualified |
+| Local Stripe execution (real-Stripe TEST mode, 11.3) | **Passed** on the founder's Mac (17 Dec 2026, reported by the founder): baseline `66fc376` 36 passed / 0 failed; A1-W2 `2392829` 41 passed / 0 failed; six successful test payments and four successful test refunds; no qualification check skipped. Evidence package: HCG Payments commit `d864888` (local at the time of writing; the HCG Payments session is authorised to push it to its private repository) |
+| Independent evidence review | **Pending.** HCG Store has not seen the evidence package; the result above is the founder's report |
+| Open item for HCG Payments | **Unresolved:** a discrepancy in the long-stop refund status, reported by the founder from the sandbox runs. Kept open for HCG Payments to investigate; it is not resolved by the passing counts above |
+| Final GATE-A qualification | **Pending** the independent evidence review and the long-stop item |
 | Production activation | **Not authorised** |
 
-A1-W2 is not described as fully Stripe-qualified or production-ready until the real-Stripe run passes. Later Store
+A1-W2 is not described as fully Stripe-qualified or production-ready until the evidence review and final GATE-A
+qualification are complete; a passing local run alone does not qualify it. Later Store
 commits that change only documentation or workflow settings do not change the candidate: it stays exactly `2392829`.
 A1-W1 and its evidence are kept; HCG Payments keeps it under `history` in its pins file, and the historical baseline
 pin (`66fc376`) is unchanged.
