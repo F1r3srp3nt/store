@@ -183,8 +183,30 @@ Not prepared in this document. Each item has its own conditions and production c
    adapter and inbox qualification. No purchase, DNS change or send without that approval.
 8. **Stripe customer emails off.** Stripe's own receipts and refund emails stay disabled in the Stripe dashboard,
    so customers get one email system (HCG Store's). (HCG Payments checklist 6.4.)
-9. **HCG Payments block** (live Stripe, key roll, VAT, deploy, live mode, opening): to be added verbatim from HCG
-   Payments. This list is the single shared commercial readiness checklist.
+9. **HCG Payments block**, verbatim from HCG Payments (17 Dec 2026). This list is the single shared commercial
+   readiness checklist.
+   - 11.1 Roll the previously exposed live Stripe secret key in the Stripe Dashboard. It is in no HCG system but stays valid at Stripe until rolled.
+   - 11.2 Stripe Dashboard: customer emails (receipts, refunds) off.
+   - 11.3 Run `npm run qualify:stripe:both` on the founder's Mac: baseline 66fc376 and A1 c58f1c6, both green, evidence kept separately.
+   - 11.4 Accountant: review the provisional NS 4102 mappings and the VAT treatment.
+   - 11.5 Counsel: the withdrawal-period rule, the 60-minute margin, campaign day counting, trial Option B, and the customer wording.
+   - 11.6 Founding window: the reviewed catalogue ends Founding at 2027-01-01 00:00 Oslo. Before any paid pre-order after that, the founder either changes the date or adopts the 30-day-from-opening proposal. Recording the opening (`commercial-opening`) is its own founder-authorised step.
+   - 11.7 Separate founder approvals for the live key, the live webhook endpoint, the live smoke purchase and its live refund, and live mode. Until then payments stay test-only and the Founding campaign stays unopened.
+
+   Note on 11.6: HCG Payments has since relayed (17 Dec 2026) a founder decision to adopt the rolling 30-day
+   campaign. The Store consumes it (offer-windows.ts: before the opening, both prices are announced and not
+   purchasable). This checklist records it as relayed until the founder confirms it here.
 10. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
    mode. Its statutory calculation (`next-working-day`) and the 60-minute operational margin remain subject to legal
    review.
+
+## Qualified commit pairs (Store ⇄ HCG Payments, test mode)
+
+| Pair | HCG Store | HCG Payments | Use |
+| --- | --- | --- | --- |
+| Baseline | `66fc376` | `claude/wonderful-wright-gh10pc` (run 1) | Real-Stripe run 1, never repeated for later Store work |
+| **A1-W1** (17 Dec 2026) | `c58f1c6` | `58bc9d1` | The A1 real-Stripe run (11.3) is locked to exactly this pair. Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox) |
+
+`0ae099b` (main merged in) leaves `server/src` and the contracts unchanged. `7354685` changes `offer-windows.ts` for
+the pre-opening campaign form, so HCG Payments reruns its joint suite against it before proposing the next pair. A new
+pair is agreed with HCG Payments before it replaces A1-W1.
