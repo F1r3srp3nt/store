@@ -283,3 +283,22 @@ describe("Discover card", () => {
     expect(card.textContent).toMatch(/Turn real-world ambitions into quests/);
   });
 });
+
+describe("LifeOS page: frequently asked questions (STORE-SEO-001)", () => {
+  it("answers in the page (crawlable, also when collapsed), with no price, date or AI claim", async () => {
+    const { container } = renderAt("/apps/hcg-lifeos");
+    await panel();
+    const faq = screen.getByRole("region", { name: "Frequently asked questions" });
+    const items = faq.querySelectorAll("details.lx-faq__item");
+    expect(items.length).toBeGreaterThanOrEqual(8);
+    for (const q of [/Who is HCG LifeOS for\?/, /Do I need an account or an internet connection\?/, /Does LifeOS use AI\?/, /When can I buy LifeOS\?/])
+      expect(within(faq).getByRole("heading", { level: 3, name: q })).toBeInTheDocument();
+    const text = faq.textContent ?? "";
+    expect(text).toMatch(/LifeOS itself calls no AI/);
+    expect(text).toMatch(/both prices are announced, not on sale/);
+    expect(text).not.toMatch(DATE);
+    expect(text).not.toMatch(/\bNOK\b|\bkr\b|[$€£]\s?\d/);
+    expect(text).not.toMatch(/3D|HCG Worlds/);
+    expect(container.querySelector("#faq-ai")).not.toBeNull();
+  });
+});

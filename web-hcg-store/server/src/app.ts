@@ -25,7 +25,7 @@
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
 import { productBody, productHead, siteHead, withProductHead } from "./product-head";
-import { findPublicProduct, firstSegment, isPrivatePath, robotsTxt, shortLinkTarget, sitemapPaths, sitemapXml, STOREFRONT_ROUTES } from "../../src/domain/seo";
+import { findPublicProduct, firstSegment, formerSlugTarget, isPrivatePath, robotsTxt, shortLinkTarget, sitemapPaths, sitemapXml, STOREFRONT_ROUTES } from "../../src/domain/seo";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
@@ -794,7 +794,12 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (first === "apps") {
       if (seg.length === 1) return { status: 200 };
       const product = registry.catalogue.products.find((x) => x.slug === seg[1] && x.visibility !== "draft");
-      if (!product) return { status: 404 };
+      if (!product) {
+        // A renamed product: its old URLs move permanently to the new ones.
+        const moved = formerSlugTarget(registry.catalogue, seg[1]!);
+        if (moved && (seg.length === 2 || (seg.length === 3 && seg[2] === "releases"))) return { redirect: ["", "apps", moved.slug, ...seg.slice(2)].join("/") };
+        return { status: 404 };
+      }
       if (seg.length === 2 || (seg.length === 3 && seg[2] === "releases")) return { status: 200 };
       return { status: 404 };
     }

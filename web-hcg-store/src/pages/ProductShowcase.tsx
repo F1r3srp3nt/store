@@ -230,6 +230,20 @@ export function ProductShowcase({ product }: { catalogue: Catalogue; product: Pr
         {sc.licensing.notes.length > 0 && <ul className="lx-notes">{sc.licensing.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       </Section>
 
+      {/* ---------------------------------------------------------------- faq */}
+      {sc.faq.length > 0 && (
+        <Section id="faq" eyebrow="Questions" title="Frequently asked questions" className="lx-faq">
+          <div className="lx-faq__items">
+            {sc.faq.map((q) => (
+              <details key={q.id} id={`faq-${q.id}`} className="lx-faq__item">
+                <summary><h3>{q.question}</h3></summary>
+                <p>{q.answer}</p>
+              </details>
+            ))}
+          </div>
+        </Section>
+      )}
+
       {sc.disclaimer && <p className="lx-disclaimer page-width">{sc.disclaimer}</p>}
       <StickyCta product={product} offers={offers} />
     </div>

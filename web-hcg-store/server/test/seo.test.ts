@@ -4,7 +4,7 @@
  * HTTP statuses, redirects, robots directives, sitemap, canonical links and structured data. Nothing here grants
  * access: private pages keep their own checks, and robots directives are only about search results.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ afterEach(async () => {
   h = undefined as unknown as Harness;
 });
 
-async function start(indexingAllowed: boolean) {
+async function start(indexingAllowed: boolean, catalogueDir = join(__dirname, "..", "..", "catalogue")) {
   const site = mkdtempSync(join(tmpdir(), "hcg-seo-site-"));
   writeFileSync(join(site, "index.html"), INDEX);
   writeFileSync(join(site, "hcg-build.json"), JSON.stringify({ indexingAllowed }));
@@ -28,7 +28,7 @@ async function start(indexingAllowed: boolean) {
   writeFileSync(join(reg, "artifacts.json"), JSON.stringify({ artifacts: [] }));
   h = await startHarness({
     env: {
-      HCG_CATALOGUE_DIR: join(__dirname, "..", "..", "catalogue"),
+      HCG_CATALOGUE_DIR: catalogueDir,
       HCG_STORE_STATIC_DIR: site,
       HCG_STORE_PAYMENT_PROVIDER: "none",
       HCG_STORE_OFFERS_FILE: join(reg, "offers.json"),
@@ -70,6 +70,10 @@ describe("indexable production build", () => {
     expect(noscript).toContain("(In the release candidate)");
     expect(noscript).toContain("Sync, when you want it</strong> (Planned)");
     expect(noscript).not.toMatch(/NOK|kr\b|buy now|in stock/i);
+    // Themes, the companion and the FAQ are crawlable too.
+    expect(noscript).toContain("<strong>Executive Mode</strong>");
+    expect(noscript).toContain("<h2>PIP: Your companion in LifeOS</h2>");
+    expect(noscript).toContain("<h3>Does LifeOS use AI?</h3>");
   });
 
   it("home page carries WebSite and Organization data; store pages have their own canonical", async () => {
@@ -116,6 +120,21 @@ describe("indexable production build", () => {
     expect(evil.status).toBe(301);
     expect(evil.headers.get("location")).toBe("/%2F%2Fevil.example");
     expect((await v.get("/a/%0d%0aSet-Cookie:x=1/", { redirect: "manual" })).headers.get("set-cookie")).toBeNull();
+  });
+
+  it("a renamed product's old URLs move permanently to the new ones (catalogue seo.formerSlugs)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hcg-seo-catalogue-"));
+    cpSync(join(__dirname, "..", "..", "catalogue"), dir, { recursive: true });
+    const doc = JSON.parse(readFileSync(join(dir, "products.json"), "utf8")) as { products: Record<string, unknown>[] };
+    const mail = doc.products.find((p) => p.id === "hcg-mail")!;
+    mail.seo = { formerSlugs: ["hcg-mailer"] };
+    writeFileSync(join(dir, "products.json"), JSON.stringify(doc));
+    const v = await start(true, dir);
+    const page = await v.get("/apps/hcg-mailer?x=1", { redirect: "manual" });
+    expect(page.status).toBe(301);
+    expect(page.headers.get("location")).toBe("/apps/hcg-mail?x=1");
+    expect((await v.get("/apps/hcg-mailer/releases", { redirect: "manual" })).headers.get("location")).toBe("/apps/hcg-mail/releases");
+    expect((await v.get("/apps/hcg-mailer/other", { redirect: "manual" })).status).toBe(404);
   });
 
   it("private pages and APIs always send noindex", async () => {

@@ -280,6 +280,11 @@ export const ShowcaseSchema = z.strictObject({
     shortPath: kebab.nullable().default(null),
   }),
   disclaimer: text.max(400).nullable().default(null),
+  /**
+   * Frequently asked questions, shown on the page and in its no-JavaScript content. Answers restate what the page and
+   * the release state; no prices or dates (those come from HCG Payments), no promises about the roadmap.
+   */
+  faq: z.array(z.strictObject({ id: kebab, question: text.max(140), answer: text.max(600) })).max(12).default([]),
 });
 
 /** schema.org applicationCategory values that Google documents for SoftwareApplication. */
@@ -306,6 +311,8 @@ export const SeoSchema = z.strictObject({
   applicationCategory: z.enum(SEO_APPLICATION_CATEGORIES).nullable().default(null),
   /** Keep the product page out of search results even in an indexable production build. */
   noindex: z.boolean().default(false),
+  /** Earlier slugs of this product: /apps/<former> answers 301 to /apps/<slug>, so old links and rankings carry over. */
+  formerSlugs: z.array(kebab).max(10).default([]),
 });
 
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */

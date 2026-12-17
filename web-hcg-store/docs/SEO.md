@@ -109,12 +109,20 @@ account: founder decision).
 sync, PIP wardrobe and LifeOS Pets. The page and the no-JavaScript content show each roadmap item with its own label
 ("In development · separate app", "Founders Beta · experimental", "Prototype", "Planned").
 
-**FAQ (proposal, not built).** The brief asks for an FAQ. The LifeOS page has none, and adding one changes the
-approved presentation, so it is left for the founder. Note that Google shows FAQ rich results only for well-known
-government and health sites, so an FAQ helps readers, not rich results. Suggested questions, each answerable from
-the page today: Does LifeOS need an account? Does it work offline? Which Macs does it run on? Is it a subscription?
-What is the difference between the Founding Edition and the Founders Beta? Does LifeOS use AI? When can I buy it
-(answer: when HCG opens pre-orders; no date)?
+**FAQ (built, for review).** The catalogue now holds an optional `showcase.faq` list (≤ 12 questions), shown on the
+product page as a "Frequently asked questions" section (collapsible, but the answers are in the page for crawlers) and
+in the no-JavaScript content. LifeOS has 12 questions: who it is for, progression, account and offline use, data and
+export, importing a list, AI, PIP, themes, supported Macs, subscription, Founding Edition versus Founders Beta, and
+when it can be bought. Every answer restates text already on the approved page; none states a price or date (the
+validator rejects them), and the AI answer says plainly that LifeOS calls no AI. No `FAQPage` markup: Google shows
+FAQ rich results only for well-known government and health sites, and the brief's schema types do not include it.
+**The FAQ is new page content: it needs your approval before it is merged.**
+
+**Audience and content coverage.** What the brief asks the page to cover, and where it is: what the app does (hero,
+chapters), who it is for (FAQ), progression (chapter "Make progress visible", FAQ), operating systems (platform
+section, FAQ), local-first and privacy (chapter "Your data. Your control.", FAQ), quest import (feature "Bring your
+list", FAQ), themes ("Choose your world", FAQ), the companion (PIP section, FAQ), official screenshots (gallery, with
+alt text), released versus Founders Beta versus planned (feature status tags, labelled roadmap).
 
 ## 4. Technical changes on this branch
 
@@ -122,12 +130,15 @@ What is the difference between the Founding Edition and the Founders Beta? Does 
   `noindex`). The app still renders its own "Page not found" page. Every route in `src/App.tsx` is known to the server;
   a unit test fails if a new top-level route is added without telling the server (`STOREFRONT_ROUTES`).
 - **Redirects (301).** `/lifeos` (any catalogue short path, any letter case) → `/apps/hcg-lifeos`, query kept. Trailing
-  slash → no trailing slash. The Location header is always a path on this site, built from the still-encoded request
+  slash → no trailing slash. **Changed URLs:** a renamed product lists its old slugs in `seo.formerSlugs`, and
+  `/apps/<old>` (and `/apps/<old>/releases`) answer 301 to the new URL, so links and rankings carry over; the
+  validator refuses a former slug that is a current slug or claimed twice. The Location header is always a path on this site, built from the still-encoded request
   path (`/%2F%2Fevil.example/` → `/%2F%2Fevil.example`; tested).
 - **Head.** Server-rendered title, description, canonical (indexable builds only), `og:*` including image type, size
   and alt, `twitter:*`, and JSON-LD for product and store pages. Client and server titles now agree.
 - **No-JavaScript content.** Product pages replace the generic `<noscript>` text with the page's own content: name,
-  headline, description, release stage, features with their status, platform statement, roadmap with labels. Nothing
+  headline, description, release stage, each chapter with its features and their status, themes, the companion,
+  platform statement, roadmap with labels, and the FAQ. Nothing
   is added that the page does not show, and no prices (HCG Payments is the source of truth for those).
 - **Private paths** (`/account`, `/library`, `/checkout`, `/control-center`, `/release-manager`, `/api/`, `/auth/`,
   publishing, test checkout, and the purchase paths of the commerce branch): `X-Robots-Tag: noindex, nofollow` on every
@@ -140,14 +151,21 @@ What is the difference between the Founding Edition and the Founders Beta? Does 
   and `/apps/<slug>/releases` only when the product has a release. No drafts, superseded products, private paths or
   `<lastmod>` (HCG Store has no reliable modification date, and an invented one misleads). The server builds it from
   the live catalogue and publications; the static build uses the same function.
+- **Images.** Already in place and unchanged: every product image has AVIF and WebP renditions at several widths
+  (`scripts/product-art.py`), `srcset`, and `loading="lazy"` below the fold; all rendered images have `alt` text.
+- **Social cards.** `scripts/social-card.py <product-id>` builds a 1200×630 JPEG from the product's published banner,
+  resized and centred on the banner's own edge colour, with nothing drawn or written. Output is used only after
+  founder approval, through `seo.image`.
 
 ## 5. Verification
 
-- `npm run check`: catalogue valid, typecheck, **464/464** unit tests, build.
-- New tests: `server/test/seo.test.ts` (8: statuses, redirects, open-redirect guard, private noindex, robots, sitemap,
-  canonical, LifeOS JSON-LD without Offer, no-JavaScript content, non-indexable build unchanged) and
-  `src/domain/seo.test.ts` (7: every public product's metadata free of prices/dates/ratings, no Offer without a free
-  delivered release, LifeOS claims present on the page, drafts excluded, robots, catalogue guard, route coverage).
+- `npm run check`: catalogue valid, typecheck, **469/469** unit tests, build.
+- New tests: `server/test/seo.test.ts` (9: statuses, short-link, trailing-slash and former-slug redirects,
+  open-redirect guard, private noindex, robots, sitemap, canonical, LifeOS JSON-LD without Offer, no-JavaScript
+  content with FAQ, non-indexable build unchanged), `src/domain/seo.test.ts` (10: every public product's metadata free
+  of prices/dates/ratings, no Offer without a free delivered release, LifeOS claims present on the page, drafts
+  excluded, robots, claim guard including FAQ answers, former-slug rules, route coverage) and an FAQ page test
+  (crawlable answers, no price, date, 3D PIP or HCG Worlds).
 - End-to-end (`playwright`): 78 passed, 2 skipped (env-gated), 1 failed under full-suite load and passed when its spec
   was rerun alone (10/10), 8 did not run after it.
 - Local production-like run: an indexable production build (`VITE_DEPLOY_ENV=production`, `VITE_ALLOW_INDEXING=true`)
@@ -155,6 +173,11 @@ What is the difference between the Founding Edition and the Founders Beta? Does 
   JSON-LD (`@context`, breadcrumb positions and URLs, required SoftwareApplication fields) and no rating, review,
   price or availability property. `/zz` → 404 + noindex; `/apps/hcg-ads` → 404; `/lifeos` and `/apps/hcg-lifeos/` →
   301; `/account` and `/api/v1/health` → noindex.
+- Internal links: a crawl of the rendered public pages (14 pages, 49 distinct links) found no broken internal link and
+  no redirect chain; every internal link answers 200. The 5 external links (HCG Repo, the HCG Mail issue tracker)
+  were not checked from here.
+- FAQ layout checked at 1440 px and on a phone (iPhone 13 emulation): no horizontal overflow; wrapped questions stay
+  aligned with their marker.
 - **Not done here:** Google's Rich Results Test and Schema Markup Validator need a public URL or a pasted snippet in a
   browser; run them after deployment (§8). Performance after the change was not measured on production; local
   timings are not comparable with the production baseline.
@@ -171,27 +194,36 @@ sites.
 ## 7. Social previews
 
 Simulated 1.91:1 link cards (desktop and mobile) built from the LifeOS page's `og:` tags were delivered with the
-STORE-SEO-001 report (not committed). They are simulations, not captures from real platforms.
-The current banner is cut off at the sides ("HCG Life…"). A candidate **1200×630 JPEG** (82 KB) made only from the
-official banner, centred on its own edge colour with nothing added, was delivered
-with the same report. It is **not** committed: publishing it needs founder approval. Once
-approved: add it under `public/media/products/hcg-lifeos/` and set `seo.image` (src, 1200, 630, alt).
+STORE-SEO-001 report (not committed). They are simulations, not captures from real platforms. The current banner is
+cut off at the sides ("HCG Life…"). `scripts/social-card.py hcg-lifeos` produces a candidate **1200×630 JPEG**
+(82 KB, the official banner centred on its own edge colour, nothing added); the same file was delivered with the
+report. It is **not** committed: publishing it needs founder approval. Once approved: run the script, and set
+`seo.image` to `{ "src": "media/products/hcg-lifeos/og-1200x630.jpg", "width": 1200, "height": 630, "alt": … }`.
+Future products get a card the same way.
 
 ## 8. Search engine registration (founder, after indexing is allowed)
 
 No account was connected, no DNS record was changed and no tracking was added.
 
-1. **Google Search Console** → Add property → **Domain** `hakmicapitalgroup.com` (needs a DNS TXT record:
-   founder's DNS, separate approval) or **URL prefix** `https://store.hakmicapitalgroup.com/` (verify with an HTML file
-   or meta tag: needs a small Store change, or DNS). Domain verification covers all subdomains and is recommended.
+1. **Google Search Console** → Add property. Checked against Google's help ("Verify your site ownership"):
+   - **Domain property** `hakmicapitalgroup.com`: DNS is the only method (a TXT record, or CNAME where the domain itself
+     is a CNAME). It covers every subdomain and both http and https. Needs your DNS and a separate approval. DNS
+     changes can take up to a day to be visible.
+   - **URL-prefix property** `https://store.hakmicapitalgroup.com/`: an HTML file at the site root (Google does not
+     follow redirects to it) or a meta tag on the home page. Either is a small Store change (the file is public, not a
+     secret), deployed like any other.
+   - Google recommends keeping more than one verification method, in case one breaks.
 2. Sitemaps → submit `https://store.hakmicapitalgroup.com/sitemap.xml`. Expect "Success" and 15 discovered URLs.
 3. URL Inspection → `/apps/hcg-lifeos` → "Test live URL" → check "Page can be indexed", the rendered HTML and the
    detected structured data (Breadcrumbs). Then "Request indexing" for the home page and LifeOS.
 4. Rich Results Test (search.google.com/test/rich-results) and validator.schema.org on the LifeOS URL: expect valid
    `BreadcrumbList` and a `SoftwareApplication` reported as not eligible for the software rich result (no offers or
    ratings, by design).
-5. **Bing Webmaster Tools** → Import from Google Search Console (simplest), or add the site and verify with DNS
-   (CNAME) or a file. Submit the same sitemap. IndexNow is optional and not set up.
+5. **Bing Webmaster Tools** → Import from Google Search Console (checked against Bing's help and blog): Bing lists
+   your verified Search Console sites and their sitemaps, verifies the imported site automatically, and re-checks
+   ownership through that connection (if the connection is removed, verify another way). Other methods: Domain
+   Connect, an XML file at the root, a meta tag, or a DNS TXT/CNAME record. Submit the same sitemap. IndexNow is
+   optional and not set up.
 6. Monitoring: Search Console → Pages (indexed / not indexed and why), Performance (queries, impressions, clicks,
    CTR, position), Core Web Vitals (field data appears once Chrome has enough visits), Enhancements (Breadcrumbs).
 
@@ -209,7 +241,8 @@ Founder decisions:
 3. Approve switching production indexing on (`VITE_ALLOW_INDEXING=true` in the production build). This is what makes
    the Store visible to search engines; everything else is preparation.
 4. Choose Search Console verification (DNS TXT: needs DNS approval; or URL prefix) and connect the accounts (§8).
-5. Optional: the FAQ (§3), the corporate and news links (§6).
+5. Approve the LifeOS FAQ (§3), or edit it in the catalogue.
+6. Optional: the corporate and news links (§6).
 
 Sequence (each deploy is a separate founder approval; payments, campaign and downloads stay as they are):
 

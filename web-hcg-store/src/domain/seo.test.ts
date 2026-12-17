@@ -74,6 +74,25 @@ describe("SEO text in the catalogue", () => {
     for (const seo of bad) expect(withSeo(seo).ok, JSON.stringify(seo)).toBe(false);
     expect(withSeo({ description: "Turn your ambitions into quests, earn XP and level up as you finish them on your Mac." }).ok).toBe(true);
   });
+
+  it("allows review and download as verbs, but not as claims", () => {
+    expect(withSeo({ description: "Import a list and review it before it becomes quests. A free download for your Mac computer." }).ok).toBe(true);
+    expect(withSeo({ description: "Loved by players: 4.8 stars from 120 reviews for this productivity app on your Mac." }).ok).toBe(false);
+  });
+
+  it("a former slug cannot be a current product slug", () => {
+    const r = withSeo({ formerSlugs: ["hcg-mail"] });
+    expect(r.ok).toBe(false);
+    expect(r.ok ? [] : r.errors.join("\n")).toMatch(/former slug "hcg-mail" is a current product slug/);
+    expect(withSeo({ formerSlugs: ["hcg-life-os"] }).ok).toBe(true);
+  });
+
+  it("FAQ answers follow the same rules", () => {
+    const doc = clone(raw.realProducts) as { products: { id: string; showcase?: { faq: unknown[] } }[] };
+    doc.products.find((x) => x.id === "hcg-lifeos")!.showcase!.faq[0] = { id: "price", question: "How much is it?", answer: "Only 699 NOK during the Founding campaign." };
+    const r = validateCatalogue(doc, raw.realReleases);
+    expect(r.ok ? "" : r.errors.join("\n")).toMatch(/FAQ "price" must not state a price/);
+  });
 });
 
 describe("server route coverage", () => {

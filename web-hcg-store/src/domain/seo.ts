@@ -96,6 +96,11 @@ export function shortLinkTarget(catalogue: Catalogue, short: string): Product | 
   return catalogue.products.find((p) => p.visibility !== "draft" && p.showcase?.social.shortPath === s) ?? null;
 }
 
+/** The product that used to live at /apps/<slug> (catalogue seo.formerSlugs). */
+export function formerSlugTarget(catalogue: Catalogue, slug: string): Product | null {
+  return catalogue.products.find((p) => p.visibility !== "draft" && p.seo?.formerSlugs.includes(slug)) ?? null;
+}
+
 function osList(live: LiveRelease[]): string[] {
   return [
     ...new Set(
@@ -296,17 +301,26 @@ const FEATURE_STATUS_TEXT: Record<string, string> = {
  */
 export function productNoscript(product: Product, hasRelease: boolean): string {
   const p = (s: string) => `<p>${esc(s)}</p>`;
+  const feature = (f: { title: string; status: string; text: string }) =>
+    `<li><strong>${esc(f.title)}</strong> (${FEATURE_STATUS_TEXT[f.status] ?? f.status}): ${esc(f.text)}</li>`;
   const parts = [`<h1>${esc(product.name)}</h1>`];
   const sc = hasRelease ? null : product.showcase;
   if (sc) {
     parts.push(`<p><strong>${esc(sc.headline)}</strong></p>`, p(sc.description), `<p><strong>${esc(sc.stage.label)}.</strong> ${esc(sc.stage.text)}</p>`);
-    if (sc.features.length) {
-      parts.push("<h2>Features</h2><ul>", ...sc.features.map((f) => `<li><strong>${esc(f.title)}</strong> (${FEATURE_STATUS_TEXT[f.status] ?? f.status}): ${esc(f.text)}</li>`), "</ul>");
+    for (const c of sc.chapters) {
+      parts.push(`<h2>${esc(c.title)}</h2>`, p(c.text));
+      const feats = sc.features.filter((f) => f.chapter === c.id);
+      if (feats.length) parts.push("<ul>", ...feats.map(feature), "</ul>");
     }
+    const loose = sc.features.filter((f) => !f.chapter || !sc.chapters.some((c) => c.id === f.chapter));
+    if (loose.length) parts.push("<h2>Features</h2><ul>", ...loose.map(feature), "</ul>");
+    if (sc.themes.length) parts.push("<h2>Themes</h2><ul>", ...sc.themes.map((t) => `<li><strong>${esc(t.name)}</strong>: ${esc(t.text)}</li>`), "</ul>");
+    for (const ch of sc.characters) parts.push(`<h2>${esc(ch.name)}: ${esc(ch.role)}</h2>`, p(ch.text));
     parts.push("<h2>Platform</h2>", p(sc.platform.statement));
     if (sc.roadmap?.items.length) {
       parts.push(`<h2>${esc(sc.roadmap.headline)}</h2>`, p(sc.roadmap.text), "<ul>", ...sc.roadmap.items.map((r) => `<li><strong>${esc(r.title)}</strong> (${esc(r.label)}): ${esc(r.text)}</li>`), "</ul>");
     }
+    if (sc.faq.length) parts.push("<h2>Frequently asked questions</h2>", ...sc.faq.flatMap((q) => [`<h3>${esc(q.question)}</h3>`, p(q.answer)]));
   } else {
     parts.push(...product.description.map(p));
     if (product.requirements.length) parts.push("<h2>Requirements</h2><ul>", ...product.requirements.map((r) => `<li>${esc(r)}</li>`), "</ul>");
