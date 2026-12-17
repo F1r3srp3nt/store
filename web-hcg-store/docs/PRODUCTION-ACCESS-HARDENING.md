@@ -178,9 +178,9 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
   Optionally compare the hashes in the script with `flyctl_0.5.24_checksums.txt` on the v0.5.24 release page, and
   run `gh attestation verify flyctl_0.5.24_macOS_arm64.tar.gz --repo superfly/flyctl` (if Fly publishes
   attestations, this checks the build provenance; if it reports none, the hash check stands alone).
-- **Update deliberately:** change `FLYCTL_VERSION` and all three hashes in one reviewed commit.
+- **Update deliberately:** change `FLYCTL_VERSION` and all three hashes in one reviewed commit, following §6.
+- **Security review of 0.5.24** and the procedure for later versions: §6.
 - **Undo:** revert the commit (back to `setup-flyctl`, pinned by H6).
-- **Undo:** revert the commit.
 
 **H7. Branch protection for `main`,** after the branch is merged, so the merge itself is not blocked.
 - **Do:** Settings → Rules → Rulesets → New branch ruleset, target the default branch:
@@ -209,11 +209,12 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
      `production` environment. It is never shown, copied or saved anywhere else:
 
      ```bash
-     fly tokens create deploy --app hcg-store --name github-actions-production --expiry 2160h | tr -d '\n' | gh secret set FLY_API_TOKEN --repo f1r3srp3nt/store --env production
+     ( set -euo pipefail; t="$(fly tokens create deploy --app hcg-store --name github-actions-production --expiry 2160h)"; case "$t" in FlyV1\ *) printf '%s' "$t" | gh secret set FLY_API_TOKEN --repo f1r3srp3nt/store --env production ;; *) echo 'No token created; secret unchanged' >&2; exit 1 ;; esac )
      ```
 
-     (`2160h` is 90 days. The whole printed string, including its "FlyV1 " prefix, is the token; the pipe keeps it
-     intact.)
+     (`2160h` is 90 days. The token stays in a variable of a subshell that ends with the command; it is never printed.
+     The whole string, including its "FlyV1 " prefix, is the token. If creation fails, nothing is sent and the current
+     secret stays as it is.)
   2. `fly tokens list --app hcg-store`: `github-actions-production` is listed with its expiry.
   3. Run Actions → Deploy Store server to Fly.io → `mode=status` from `main`, and approve it (H4).
      - "Fly.io accepted the token for app hcg-store (app deploy token)" means it works.
@@ -274,3 +275,94 @@ This record is the gate for the key ceremony.
 | Lost GitHub or Fly second factor | Use the recovery codes (H1); then rotate the Fly token (H9) and review collaborators (H2) |
 | A token leaks (seen in a log, a chat or a commit) | Revoke it at once (`fly tokens revoke`), create a replacement (H9), check `fly releases --app hcg-store` and `fly logs` for unexpected deploys or SSH sessions. If a licence key exists, treat it as compromised (ceremony §4) |
 | Production must be rolled back | Unchanged: `fly deploy --image <recorded image>` (PRODUCTION-RECONCILIATION U6). Hardening does not change rollback |
+
+## 6. flyctl security review and version updates
+
+Age is not evidence of security. A release at least two weeks old has had time for a bad build to be noticed and
+withdrawn, but it can still carry known vulnerabilities. Each version is therefore checked for known issues as well
+as age and compatibility.
+
+### 6.1 Review of 0.5.24 (17 Dec 2026)
+
+| Check | Result |
+| --- | --- |
+| Integrity | SHA-256 of all three platform archives matches `flyctl_0.5.24_checksums.txt`; the binary reports v0.5.24 at commit `f096696bfa04616588b37c7d96be62da52c3b8a9` |
+| Build | Go `go1.27.3`, 274 modules (`go version -m flyctl`) |
+| Known vulnerabilities, symbol level | `govulncheck v1.1.4 -mode binary` against the Go vulnerability database (OSV `Go/all.zip` mirror, modified 16 Dec 2026 22:30 UTC; `vuln.go.dev` itself is not reachable from the session that ran it). **10 reachable:** 7 in the standard library (fixed in Go 1.27.4/1.27.5), `golang.org/x/net` (2, fixed in 0.64.0), `mark3labs/mcp-go` (GO-2026-6911), `andybalholm/brotli` (GO-2026-6888), `chrismellard/docker-credential-acr-env` (GO-2026-6225, no fix). 8 more are in modules flyctl includes but does not call |
+| GitHub security advisories for `superfly/flyctl` | None found (web search, 17 Dec 2026). The repository's Security tab should be checked by the founder (§6.2 step 1) |
+| Newer releases | 0.5.25, 0.5.30, 0.5.33 and 0.5.36 (16 Dec) are all built with Go 1.27.3. 0.5.36 removes the mcp-go and brotli findings; the other **8 reachable findings are in every release so far**. No release yet fixes them |
+| Compatibility | All 20 flyctl subcommands the workflows call exist in 0.5.24 (`--help`) |
+
+**Relevance to how the workflows use flyctl** (deploy, status, secrets, SSH to `hcg-store`, on a GitHub-hosted
+runner, talking over TLS to Fly's API):
+
+- The standard-library and `x/net` findings are CPU or memory exhaustion from crafted HTTP input, an HTTP server
+  crash (flyctl runs no server in these jobs), and GO-2026-7049, HTTP/2 connections pooled under the wrong authority
+  **only when an HTTPS proxy is configured** (GitHub-hosted runners set none). Exploiting the exhaustion findings
+  needs a malicious server on the other end of flyctl's TLS connections. Worst case: a job hangs or fails.
+- mcp-go is used only by `fly mcp`, which no workflow calls.
+- docker-credential-acr-env is used only for Azure Container Registry credentials, which no workflow uses.
+
+**Decision proposed: keep 0.5.24.** No newer release fixes the findings that could apply; 0.5.36 removes two that do
+not apply, and is one day old. **Upgrade trigger:** the first flyctl release built with Go ≥ 1.27.5 and
+`golang.org/x/net` ≥ 0.64.0, under the security-fix rule in §6.2.
+
+### 6.2 Procedure for every flyctl review
+
+**When:**
+- monthly, in the first week;
+- at once on a GitHub security advisory for `superfly/flyctl`, a Go security release that govulncheck reports as
+  reachable, or a Fly notice that requires a newer flyctl;
+- when a workflow starts failing because Fly's API rejects the pinned version.
+
+**Steps** (on the Mac; each needs only public data):
+
+1. **Advisories:** github.com/superfly/flyctl → Security → Advisories. Note any that affect the pinned version.
+2. **Candidates:** the Releases page. Prefer the newest release **at least 14 days old** that is not marked
+   pre-release and has not been withdrawn or followed by a fix-up release for the same problem. **Exception:** a release
+   that fixes a vulnerability affecting how the workflows use flyctl may be adopted sooner, after steps 3–6.
+3. **Integrity:** download `flyctl_<v>_checksums.txt` and the Linux_x86_64, macOS_arm64 and macOS_x86_64 archives
+   from the release; `shasum -a 256` each and compare. Then `tar -xzf` the archive and `./flyctl version` must report
+   `v<v>` at the tag's commit (`git ls-remote https://github.com/superfly/flyctl refs/tags/v<v>`).
+4. **Known vulnerabilities:** `go version -m ./flyctl` (Go toolchain and modules), then
+   `go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -mode binary ./flyctl`. Compare with the pinned version: the
+   candidate must not add a reachable finding that applies to the workflows' use (§6.1).
+5. **Release notes:** read every release between the pinned version and the candidate for changes to `deploy`,
+   `ssh`, `secrets`, `tokens`, `certs`, `machines`, `volumes`, authentication or the API endpoint.
+6. **Compatibility:** for each subcommand in `grep -ho "flyctl [a-z]\+\( [a-z]\+\)\?" .github/workflows/*.yml | sort -u`
+   (20 today),
+   `./flyctl <subcommand> --help` must succeed, and the flags the workflow passes must be listed.
+7. **Change:** one commit that updates `FLYCTL_VERSION` and all three hashes in `scripts/install-flyctl.sh` and records
+   the review (date, version, govulncheck summary) in §6.1. Run `bash web-hcg-store/scripts/install-flyctl.sh --verify`
+   on the Mac.
+8. **Activate:** merge through a pull request (H7), then run `mode=status` from `main` (approved under H4). A failure
+   is rolled back by reverting the commit; nothing deployed changes.
+
+The two-week rule applies to GitHub Actions pins as well (H6). Their review is the same, without steps 4 and 6.
+
+## 7. Consolidated founder checklist: H1, H3, H4, H5, H8–H11
+
+Order: **H1 → H5 → H4 → H3a → H8 → H9 → H10 → H11**, then **H3b** once H6 and H6b are on `main`. If H5 or H8 shows
+that a token may be compromised, do **H11 first** for that token. All commands run on the founder's Mac with
+`gh auth login` and `fly auth login` done. **Every command prints names, ids, dates or settings, never a credential
+value**, except H9 step 1, which pipes the new token straight into GitHub without displaying it. Never paste a token
+into a chat, a file, a ticket or a commit.
+
+| Step | Do | Expected result | Verify |
+| --- | --- | --- | --- |
+| **H1** two-factor | GitHub → Settings → Password and authentication; Fly.io → Account → Settings; Apple Account. Turn on two-factor (security key or passkey preferred); store recovery codes offline | Each account asks for the second factor at sign-in | `gh api user --jq .two_factor_authentication` → `true`. Sign out and in at fly.io: it asks for the code |
+| **H5** find copies (read-only) | `gh secret list --repo f1r3srp3nt/store`<br>`gh secret list --repo f1r3srp3nt/store --env production`<br>`gh api repos/f1r3srp3nt/store/environments --jq '.environments[].name'` then `gh secret list --repo f1r3srp3nt/store --env <name>` for each<br>`gh secret list --repo f1r3srp3nt/store --app dependabot`<br>`gh secret list --repo f1r3srp3nt/store --app codespaces` | `FLY_API_TOKEN` in `production`. A copy at repository level is likely (old instructions); note its "Updated" date. Environments: `production`, `github-pages` | Write down every place `FLY_API_TOKEN` appears. Anything besides `production` is removed in H10 |
+| **H4** protect `production` | Settings → Environments → `production`: deployment branches "Selected branches and tags", rule `main`; required reviewer: the founder; "Prevent self-review" off | Only `main` can use the environment, and every run waits for approval | `gh api repos/f1r3srp3nt/store/environments/production --jq '.protection_rules, .deployment_branch_policy'` shows `required_reviewers` with the founder and `custom_branch_policies: true`<br>`gh api repos/f1r3srp3nt/store/environments/production/deployment-branch-policies --jq '.branch_policies[].name'` → `main` only<br>`grep -n "FLY_API_TOKEN\|environment:" .github/workflows/*.yml` on `main`: only the `deploy` and `verify` jobs, both `environment: production` |
+| **H3a** Actions settings now | Settings → Actions → General: "Allow f1r3srp3nt, and select non-f1r3srp3nt…"; tick "Allow actions created by GitHub"; allowed list `superfly/flyctl-actions/setup-flyctl@*` only; workflow permissions "Read repository contents…"; untick "Allow GitHub Actions to create and approve pull requests"; fork PRs: require approval for all outside collaborators. **Do not** tick SHA pinning yet | Workflows on `main` keep working; no other third-party action can run | `gh api repos/f1r3srp3nt/store/actions/permissions` → `"allowed_actions": "selected"`<br>`gh api repos/f1r3srp3nt/store/actions/permissions/selected-actions` → `github_owned_allowed: true`, `patterns_allowed: ["superfly/flyctl-actions/setup-flyctl@*"]`<br>`gh api repos/f1r3srp3nt/store/actions/permissions/workflow` → `"default_workflow_permissions": "read"`, `"can_approve_pull_request_reviews": false` |
+| **H8** inventory Fly tokens (read-only) | `fly orgs show personal`<br>`fly tokens list --org personal`<br>`fly tokens list --app hcg-store` | One member (the founder, admin). Reported, not verified: organisation token "hcg-store github actions" (to 17 Nov 2027) and 5 app tokens "flyctl deploy token" (to 26 Dec 2026) | For each token: id, name, scope, expiry, what uses it. Known user: the GitHub `FLY_API_TOKEN` only |
+| **H9** app-scoped replacement (after H4) | the guarded command in H9 step 1 (§4): it creates a 90-day app deploy token and sends it straight to the `production` environment, or changes nothing if creation fails | `gh` confirms that the secret `FLY_API_TOKEN` was set; the token itself is never displayed. | `fly tokens list --app hcg-store` lists `github-actions-production`, 90-day expiry<br>`gh secret list --repo f1r3srp3nt/store --env production` shows `FLY_API_TOKEN` updated today<br>Actions → "Deploy Store server to Fly.io" → Run workflow on `main`, `mode=status` → approve → log says "Fly.io accepted the token for app hcg-store (app deploy token)" |
+| **H10** remove repository fallback (after H9 passes) | `gh secret delete FLY_API_TOKEN --repo f1r3srp3nt/store`, and the same for any other copy H5 found (`--app dependabot`, `--app codespaces`, `--env <other>`) | Only `production` holds the token | `gh secret list --repo f1r3srp3nt/store` has no `FLY_API_TOKEN`; `--env production` still has it. `mode=status` from `main` passes again |
+| **H11** revoke superseded tokens (after H10 passes) | `fly tokens list --org personal` and `fly tokens list --app hcg-store`; note the ids of "hcg-store github actions" and each unused "flyctl deploy token"; `fly tokens revoke <id> <id> …` | Old tokens stop working at once | Both lists show only `github-actions-production` and tokens H8 recorded as in use. `mode=status` from `main` passes. `fly releases --app hcg-store` shows no deploy you did not make |
+| **H3b** final allowlist (after H6 and H6b are on `main`) | In a `main` checkout: `bash web-hcg-store/scripts/pin-github-actions.sh --check` (all pinned) and `grep -rn "superfly" .github/workflows` (nothing). Then empty "Allow specified actions" and tick "Require actions to be pinned to a full-length commit SHA" | Only GitHub-owned actions pinned to a full SHA can run; no third-party action is allowed | `gh api repos/f1r3srp3nt/store/actions/permissions` → `"sha_pinning_required": true`<br>`gh api repos/f1r3srp3nt/store/actions/permissions/selected-actions` → `github_owned_allowed: true`, `patterns_allowed: []`<br>`mode=status` from `main` passes |
+
+**Final allowlist requirements** (after H3b): GitHub-owned actions only, each pinned to a reviewed full commit SHA;
+no third-party action and no reusable workflow; `sha_pinning_required: true`; default workflow token read-only;
+Actions cannot approve pull requests. On this branch the workflows use 33 references to six GitHub-owned actions,
+all pinned (`setup-flyctl` was replaced by the H6b installer).
+
+**Record** each step's date, result and remaining token ids in the paper ceremony record (H13).
