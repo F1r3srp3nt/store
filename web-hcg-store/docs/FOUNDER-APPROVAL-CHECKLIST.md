@@ -214,7 +214,7 @@ Not prepared in this document. Each item has its own conditions and production c
 
 | Pair | HCG Store | HCG Payments | Use |
 | --- | --- | --- | --- |
-| Baseline | `66fc376` | `claude/wonderful-wright-gh10pc` (run 1) | Real-Stripe run 1, never repeated for later Store work |
+| Baseline | `66fc376` | harness `2df18c0` (run 1 of `qualify:stripe:both`; earlier recorded by its branch name) | Real-Stripe run 1, never repeated for later Store work. **Pending** the founder's Mac evidence; not qualified |
 | A1-W1 (17 Dec 2026) | `c58f1c6` | `58bc9d1` | **Superseded by A1-W2 for the real-Stripe A1 run; kept with all its evidence.** Joint e2e 32/32, full suite 231 passed / 9 skipped (sandbox). No real-Stripe run was made at this pair (dry runs only, stopped before payment) |
 | **A1-W2** (17 Dec 2026) | `2392829` | `5a6f805` (harness `2df18c0`) | The current commercial candidate: the A1 real-Stripe run (11.3) is locked to exactly this pair. Status below |
 
