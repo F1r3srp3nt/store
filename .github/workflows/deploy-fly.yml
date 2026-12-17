@@ -1,5 +1,5 @@
 # Deploys the HCG Store server (storefront + sign-in) to Fly.io. Manual only: Actions → "Deploy Store
-# server to Fly.io" → Run workflow. Needs FLY_API_TOKEN (the production environment secret overrides the repository one): an org-scoped token
+# server to Fly.io" → Run workflow. Needs FLY_API_TOKEN as a production environment secret only (never a repository secret): an org-scoped token
 # (`fly tokens create org`) for the first run, which also creates the app, its volume and its session
 # key; an app deploy token (`fly tokens create deploy -a hcg-store`) is enough afterwards.
 #
@@ -92,12 +92,15 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6 (same action code as master bbcd1a5)
+      - name: Install flyctl (pinned release, SHA-256 verified)
+        env:
+          FLY_API_TOKEN: "" # the installer never needs the token
+        run: bash scripts/install-flyctl.sh
       - name: App name from fly.toml
         run: echo "APP=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)" >> "$GITHUB_ENV"
       - name: Fly access
         run: |
-          if [ -z "$FLY_API_TOKEN" ]; then echo "::error::FLY_API_TOKEN is not set (production environment or repository secret)."; exit 1; fi
+          if [ -z "$FLY_API_TOKEN" ]; then echo "::error::FLY_API_TOKEN is not set in the production environment."; exit 1; fi
           # Shape only, never the value: helps spot a truncated or mis-pasted secret.
           t="$FLY_API_TOKEN"
           case "$t" in "FlyV1 "*) prefix="FlyV1";; fm1_*|fm2_*) prefix="bare macaroon (no FlyV1 prefix)";; \"*|\'*) prefix="starts with a quote";; *) prefix="unrecognised";; esac

@@ -39,12 +39,12 @@ Full instructions, consequences and undo steps: [PRODUCTION-ACCESS-HARDENING.md]
 2. **Hands.** H2: review the repository collaborators.
 3. **Hands.** H3: GitHub Actions settings: allowed actions, read-only default token, fork approval.
 4. **Hands.** H4: the `production` environment allows `main` only, with the founder as required reviewer.
-5. **Hands.** H5: note any repository-level `FLY_API_TOKEN`.
-6. **Hands.** H6: run `scripts/pin-github-actions.sh` on the Mac, review the SHAs, commit to the branch.
+5. **Hands.** H5: list every secret store's names (`gh secret list …`); note any copy of `FLY_API_TOKEN` outside `production`.
+6. **Check.** H6 and H6b: action SHAs and the flyctl checksum are reviewed and on the branch; confirm them on the Mac (`--check`, `install-flyctl.sh --verify`). They protect production only once merged to `main`.
 7. **Hands.** H8: inventory the Fly tokens and who uses each.
-8. **Hands + Check.** H9: create an app-scoped deploy token and put it in `production`; `mode=status` passes.
-9. **Approval + Hands.** H10–H11: revoke the organisation token and unused deploy tokens; delete any repository-level
-   copy; `mode=status` passes again.
+8. **Hands + Check.** H9: create an app-scoped deploy token with a 90-day expiry, piped straight into `production`; `mode=status` passes.
+9. **Approval + Hands.** H10: delete the repository-level copy; `mode=status` passes. H11: revoke the organisation
+   token and unused deploy tokens; `mode=status` passes again. If a token may be compromised, H11 comes first.
 10. **Hands.** H12: review `HCG_IMPORT_TOKEN`.
 11. **Hands.** H7 comes later: protect `main` right after the stage 4 merge.
 12. **Hands.** H13: write the access record. It is the gate for stage 6.

@@ -16,9 +16,11 @@ key ceremony (founder checklist, stage 6) waits until H1–H13 below are done an
 | Branch protection on `main` | **None**; no rulesets | Observed (GitHub API, read-only) |
 | Workflows holding `FLY_API_TOKEN` | `deploy-fly.yml` (deploy plus SSH operator modes) and `verify-macos-signing.yml`, both in the `production` environment, both started by hand | Observed (repository files) |
 | Branch a production run deploys | **The branch it was started from**: the deploy job checks out the dispatched ref | Observed (`deploy-fly.yml`); fixed on the branch, §3 |
-| Third-party action | `superfly/flyctl-actions/setup-flyctl@master` on `main`, unpinned, runs with the token in its environment. Pinned on this branch (§3, H6); not active until merged | Observed |
+| Third-party action | `superfly/flyctl-actions/setup-flyctl@master` on `main`, unpinned, runs with the token in its environment. On this branch it is replaced by a checksum-verified installer (H6b), so no third-party action remains; not active until merged | Observed |
 | GitHub-owned actions | `actions/checkout@v4`, `setup-node@v4`, `download-artifact@v4`, `upload-artifact@v4`, `upload-pages-artifact@v3`, `deploy-pages@v4` on `main`: tags, not SHAs. Pinned on this branch (H6); not active until merged | Observed |
-| flyctl binary | `setup-flyctl` downloads the **latest** flyctl from `api.fly.io` at each run, without a checksum, unless a `version` is given | Observed (action source at `ed8efb3`) |
+| flyctl binary | On `main`, `setup-flyctl` downloads the **latest** flyctl from `api.fly.io` at each run, without a checksum (Fly's own `install.sh` checks none either). On this branch: flyctl 0.5.24, SHA-256 verified (H6b) | Observed (action source at `ed8efb3`, `fly.io/install.sh`) |
+| Repository-level `FLY_API_TOKEN` | **Probably exists.** `PRODUCTION-DEPLOY.md` and the HCG Mail release runbook told the founder to save it as a repository secret, and the first workflows (16–26 Nov) said so. No workflow in any commit on any branch on GitHub has ever read it outside `environment: production` (checked 17 Dec 2026), so no exposure is known. It is still readable by any workflow a pushed branch adds | Repository history; secret names not readable here |
+| Reusable workflows | None: no job-level `uses:` and no `workflow_call` | Observed |
 | Jobs that can read `FLY_API_TOKEN` | Only `deploy` (`deploy-fly.yml`) and `verify` (`verify-macos-signing.yml`), both `environment: production`, on `main` and on this branch. No other job references it | Observed (all six workflow files) |
 | Other workflows with secrets | `release-import.yml` (push to `main` and `claude/stoic-meitner-gqcok1`) and `hcg-mail-macos-evidence.yml` (push to `claude/hcg-mail-macos`) read `HCG_IMPORT_TOKEN` outside any environment, by design | Observed |
 | Workflow token permissions | Least privilege in every workflow: `contents: read`, plus `actions: read` where artifacts are read, plus `pages: write` and `id-token: write` for the Pages deploy job only | Observed |
@@ -30,8 +32,8 @@ key ceremony (founder checklist, stage 6) waits until H1–H13 below are done an
 
 | Credential | Where it is | Used by | What it can do | Owner | Plan |
 | --- | --- | --- | --- | --- | --- |
-| `FLY_API_TOKEN`, probably the organisation token "hcg-store github actions" | GitHub `production` environment secret and/or a repository secret (unknown) | `deploy-fly.yml` (all modes), `verify-macos-signing.yml` | Everything in the organisation, including SSH and secrets, until Nov 2027 | Founder | Replace with an app deploy token (H9), then revoke (H10) |
-| 5 × "flyctl deploy token" (app `hcg-store`) | Unknown. flyctl creates tokens with this name, for example for remote builds | Unknown; probably none in use after their run | Deploy and SSH to `hcg-store` until 26 Dec 2026 | Founder | Identify (H8); revoke the ones nothing uses (H10) |
+| `FLY_API_TOKEN`, probably the organisation token "hcg-store github actions" | GitHub `production` environment secret and probably also a repository secret (H5) | `deploy-fly.yml` (all modes), `verify-macos-signing.yml` | Everything in the organisation, including SSH and secrets, until Nov 2027 | Founder | Replace with an app deploy token (H9), remove the repository copy (H10), then revoke (H11) |
+| 5 × "flyctl deploy token" (app `hcg-store`) | Unknown. flyctl creates tokens with this name, for example for remote builds | Unknown; probably none in use after their run | Deploy and SSH to `hcg-store` until 26 Dec 2026 | Founder | Identify (H8); revoke the ones nothing uses (H11) |
 | Founder's own flyctl login | `~/.fly/config.yml` on the Mac | The founder's `fly` commands, the key ceremony | Everything the founder can do | Founder | Keep; protect the Mac; 2FA on the Fly account (H1) |
 | `HCG_IMPORT_TOKEN` (optional) | GitHub secret | `release-import.yml` and `deploy-fly.yml` `import-release`: read Actions artifacts of other HCG repositories | Whatever its scopes allow | Founder | Check it is fine-grained, read-only (Actions: read) on only the needed repositories, with an expiry (H12) |
 | `GITHUB_TOKEN` | Issued per run by GitHub | All workflows | Only the `permissions` each workflow declares | GitHub | No change |
@@ -75,7 +77,7 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
 - **Consequence:** removed people lose access at once.
 - **Undo:** invite again.
 
-**H3. GitHub Actions settings,** in two steps. Step 3b needs H6 on `main` first, or every workflow on `main` stops.
+**H3. GitHub Actions settings,** in two steps. Step 3b needs H6 and H6b on `main` first, or workflows on `main` stop.
 - **Do now (3a):** Settings → Actions → General:
   - **Actions permissions:** "Allow f1r3srp3nt, and select non-f1r3srp3nt, actions and reusable workflows". Tick
     "Allow actions created by GitHub". In "Allow specified actions and reusable workflows", enter only
@@ -83,17 +85,21 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
   - **Workflow permissions:** "Read repository contents and packages permissions". Untick "Allow GitHub Actions to
     create and approve pull requests".
   - **Fork pull request workflows:** require approval for all outside collaborators.
-- **Do after H6 is merged to `main` (3b):**
-  - Replace the allowed entry with exactly
-    `superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1`.
-  - Tick **"Require actions to be pinned to a full-length commit SHA"**. Then a reference by tag or branch is refused,
-    for GitHub's own actions too.
+  - Do **not** tick "Require actions to be pinned to a full-length commit SHA" yet.
+- **Do after H6 and H6b are merged to `main` (3b):**
+  1. On the Mac, in a checkout of `main`: `bash web-hcg-store/scripts/pin-github-actions.sh --check` says all are
+     pinned, and `grep -rn "superfly" .github/workflows` finds nothing. There are no reusable workflows to check (§1);
+     check again if one is ever added.
+  2. Empty the "Allow specified actions" box: no third-party action is needed any more. (If only H6 was merged, use
+     exactly `superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1` instead.)
+  3. Tick **"Require actions to be pinned to a full-length commit SHA"**. Then a reference by tag or branch is
+     refused, for GitHub's own actions too.
 - **Verify:** on the Mac, `gh api repos/f1r3srp3nt/store/actions/permissions` shows `"allowed_actions": "selected"`
-  and, after 3b, `"sha_pinning_required": true`. Then `gh api repos/f1r3srp3nt/store/actions/permissions/selected-actions`
-  shows `github_owned_allowed: true` and the one pattern above. `gh api repos/f1r3srp3nt/store/actions/permissions/workflow`
+  and, after 3b, `"sha_pinning_required": true`. `gh api repos/f1r3srp3nt/store/actions/permissions/selected-actions`
+  shows `github_owned_allowed: true` and, after 3b, no patterns. `gh api repos/f1r3srp3nt/store/actions/permissions/workflow`
   shows `"default_workflow_permissions": "read"` and `"can_approve_pull_request_reviews": false`. After 3b, run
-  `mode=status` from `main` (H4 approval): it must pass, which proves the allowlist entry matches.
-- **Consequence:** any other third-party action, or any action not pinned to a full SHA, is refused.
+  `mode=status` from `main` (H4 approval): it must pass.
+- **Consequence:** any third-party action, or any action not pinned to a full SHA, is refused.
 - **Undo:** the same page.
 
 **H4. The `production` environment** (the most important GitHub control).
@@ -107,25 +113,33 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
   - `gh api repos/f1r3srp3nt/store/environments/production/deployment-branch-policies` lists only `main`.
   - `gh api repos/f1r3srp3nt/store/environments/production/secrets` lists `FLY_API_TOKEN`.
   - **No broader copy:** `gh api repos/f1r3srp3nt/store/actions/secrets` must **not** list `FLY_API_TOKEN` (H5,
-    H11). A repository secret is readable by any workflow on any pushed branch, which bypasses this environment.
+    H10). A repository secret is readable by any workflow on any pushed branch, which bypasses this environment.
     Check the other environments the same way (`gh api repos/f1r3srp3nt/store/environments`: expected `production`
-    and `github-pages` only); none may hold a Fly token.
+    and `github-pages` only); none may hold a Fly token. H5 gives the exact commands.
   - **Workflows use the environment:** only `deploy-fly.yml` (job `deploy`) and `verify-macos-signing.yml` (job
     `verify`) reference `FLY_API_TOKEN`, and both declare `environment: production`, on `main` too. Re-check after
     any workflow change: `grep -n "FLY_API_TOKEN\|environment:" .github/workflows/*.yml`.
   - **Other deployment paths** (outside GitHub; H8 lists them): the founder's own flyctl login, and any Fly token
-    nothing in GitHub uses. Every Fly token except the environment's is revoked in H10.
+    nothing in GitHub uses. Every Fly token except the environment's is revoked in H11.
 - **Consequence:**
   - Every production run waits for the founder's approval in the Actions page.
   - A run from any branch other than `main` is refused before it gets the secret, even if the workflow file was
     changed.
 - **Undo:** the same page.
 
-**H5. Repository-level secrets.**
-- **Do:** Settings → Secrets and variables → Actions → Repository secrets. If `FLY_API_TOKEN` is listed **there**,
-  note it, and delete it only after H9 succeeds.
-- **Consequence:** only the `production` environment can supply the Fly token.
-- **Undo:** add it again (not recommended).
+**H5. Find every copy of the Fly token (names only).** Read-only. On the Mac, signed in with `gh auth login`:
+- **Do:**
+  - `gh secret list --repo f1r3srp3nt/store` (repository secrets);
+  - `gh secret list --repo f1r3srp3nt/store --env production` (the environment's secrets);
+  - `gh api repos/f1r3srp3nt/store/environments --jq '.environments[].name'`, then
+    `gh secret list --repo f1r3srp3nt/store --env <name>` for each other environment;
+  - `gh secret list --repo f1r3srp3nt/store --app dependabot` and `--app codespaces` (other secret stores).
+  - GitHub never shows a secret's value, and these commands print names and dates only. Never print or paste a
+    value.
+- **Expected:** `FLY_API_TOKEN` in `production`. Anywhere else, note where and its "Updated" date (H10 removes it).
+- **If a copy may be compromised** (it was ever pasted into chat, a log, a file or a commit, or a run you did not
+  start used it): go to H11 at once and revoke the token at Fly first. Deploys stop until H9 is done; none is
+  authorised now, so nothing is lost.
 
 **H6. Pin actions to commit SHAs.** Prepared on the branch; takes effect only once merged to `main`.
 - **Reviewed pins** (17 Dec 2026). Each SHA is the commit of an exact release tag, and the same commit that the
@@ -145,10 +159,27 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
   run `git ls-remote https://github.com/<owner>/<repo> refs/tags/<release>`: the SHA printed must match (all
   seven are lightweight tags, so the tag points straight at the commit). Then
   `bash web-hcg-store/scripts/pin-github-actions.sh --check` must say all are pinned.
-- **Not yet pinned:** the flyctl binary itself (see §1). Optional, separate approval: add `with: version: <x.y.z>` to
-  both `setup-flyctl` steps, and update it deliberately.
 - **Consequence:** an action changes only when its SHA is deliberately updated. Pinning protects production only once
-  it is on `main`; until then `main` runs the tags above.
+  it is on `main`; until then `main` runs the tags above. Pinning an action does not pin what the action downloads:
+  that is H6b.
+
+**H6b. Pin and verify the flyctl binary.** Prepared on the branch; takes effect only once merged to `main`.
+- **What changed:** both production jobs install flyctl with `web-hcg-store/scripts/install-flyctl.sh` instead of
+  `setup-flyctl`:
+  - one release, **0.5.24** (2 Dec 2026; tag `v0.5.24` = commit `f096696bfa04616588b37c7d96be62da52c3b8a9`), chosen
+    as the newest release at least two weeks old;
+  - downloaded from the official GitHub release over HTTPS;
+  - refused unless its SHA-256 matches the hash reviewed into the script (Linux x86-64 and both macOS
+    architectures, copied from the release's `flyctl_0.5.24_checksums.txt` and checked against the downloads);
+  - the step runs with `FLY_API_TOKEN` emptied.
+  The release publishes no signature under the usual names, so the reviewed hash is the integrity check: a later
+  change to the file at the same address is refused. A wrong hash was tested and refused, with nothing installed.
+- **Check (founder):** `bash web-hcg-store/scripts/install-flyctl.sh --verify` on the Mac prints "SHA-256 verified".
+  Optionally compare the hashes in the script with `flyctl_0.5.24_checksums.txt` on the v0.5.24 release page, and
+  run `gh attestation verify flyctl_0.5.24_macOS_arm64.tar.gz --repo superfly/flyctl` (if Fly publishes
+  attestations, this checks the build provenance; if it reports none, the hash check stands alone).
+- **Update deliberately:** change `FLYCTL_VERSION` and all three hashes in one reviewed commit.
+- **Undo:** revert the commit (back to `setup-flyctl`, pinned by H6).
 - **Undo:** revert the commit.
 
 **H7. Branch protection for `main`,** after the branch is merged, so the merge itself is not blocked.
@@ -169,15 +200,21 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
 - `fly tokens list --app hcg-store`: app tokens. Check the flags with `fly tokens list --help`; flyctl's options
   change between versions.
 - For each token, write down its id, name, scope, expiry, and **what uses it**. Usage known here: the GitHub
-  `FLY_API_TOKEN` and nothing else. Any token nothing uses is revoked in H10.
+  `FLY_API_TOKEN` and nothing else. Any token nothing uses is revoked in H11.
 - **Consequence:** none.
 
-**H9. Replace the GitHub token with an app-scoped one.**
-- **Do:**
-  1. On the Mac: `fly tokens create deploy --app hcg-store --name github-actions-production --expiry 2160h` (90
-     days).
-  2. Copy the printed token straight into GitHub → Environments → `production` → `FLY_API_TOKEN` → Update. Do not
-     save it anywhere else; clear the clipboard.
+**H9. Replace the GitHub token with an app-scoped one.** After H4 (the environment must be protected first).
+- **Do,** on the Mac:
+  1. Create a token for the one app, with an expiry (the default is 20 years), and pipe it straight into the
+     `production` environment. It is never shown, copied or saved anywhere else:
+
+     ```bash
+     fly tokens create deploy --app hcg-store --name github-actions-production --expiry 2160h | tr -d '\n' | gh secret set FLY_API_TOKEN --repo f1r3srp3nt/store --env production
+     ```
+
+     (`2160h` is 90 days. The whole printed string, including its "FlyV1 " prefix, is the token; the pipe keeps it
+     intact.)
+  2. `fly tokens list --app hcg-store`: `github-actions-production` is listed with its expiry.
   3. Run Actions → Deploy Store server to Fly.io → `mode=status` from `main`, and approve it (H4).
      - "Fly.io accepted the token for app hcg-store (app deploy token)" means it works.
      - The run changes nothing.
@@ -186,18 +223,28 @@ Each action lists what to do, what it changes, and how to undo it. Do them in th
     no longer possible with it, and is no longer needed.
   - An app deploy token can still deploy and open SSH, so it remains key access. H4 is what limits who can use it.
   - Set a reminder to renew before 90 days.
-- **Undo:** put the previous value back. Until H10 the old token still works, so keep it until the status run passes.
+- **Undo:** run step 1 again. The old token still works until H11.
 
-**H10. Revoke the old tokens,** only after H9's status run passed.
-- **Do:** `fly tokens revoke <id>` for:
-  - the organisation token "hcg-store github actions";
-  - every "flyctl deploy token" H8 found unused.
-  Then run `mode=status` again.
+**H10. Remove the repository-level fallback,** only after H9's status run passed.
+- **Do:** `gh secret delete FLY_API_TOKEN --repo f1r3srp3nt/store` (no `--env`: this deletes only the repository
+  copy). Remove any copy H5 found in another store the same way (`--app dependabot`, `--app codespaces`, or
+  `--env <name>` for an environment other than `production`).
+- **Verify:** `gh secret list --repo f1r3srp3nt/store` no longer lists `FLY_API_TOKEN`; `gh secret list --repo
+  f1r3srp3nt/store --env production` still does. Run `mode=status` from `main` again: it must pass, which proves
+  the environment's token is the one in use.
+- **Consequence:** only the protected `production` environment can supply a Fly token. A workflow on any other branch
+  gets an empty value.
+- **Undo:** not recommended.
+
+**H11. Revoke the superseded tokens,** after H10's status run passed (or at once, if H5 found a compromise).
+- **Do:**
+  1. `fly tokens list --org personal` and `fly tokens list --app hcg-store`: find the organisation token "hcg-store
+     github actions" and every "flyctl deploy token" that H8 found unused. Note their ids.
+  2. `fly tokens revoke <id> <id> …`
+  3. Run `mode=status` from `main` again: it must pass.
+- **Verify:** the lists show only `github-actions-production` and the tokens H8 recorded as in use.
 - **Consequence:** anything still using a revoked token fails at once. H8 identified the users.
 - **Undo:** none. A revoked token cannot be restored; create a new one (H9).
-
-**H11. Delete the repository-level `FLY_API_TOKEN`,** if H5 found one. Do it after H10, with a final `mode=status`
-run.
 
 **H12. Review `HCG_IMPORT_TOKEN`.**
 - **Do:** in GitHub → Settings → Developer settings → Fine-grained tokens, find the token behind this secret. It
@@ -221,7 +268,7 @@ This record is the gate for the key ceremony.
 | Situation | Action |
 | --- | --- |
 | A production run waits forever | The founder approves it under Actions → the run → Review deployments; or cancel it. Nothing has run against production before approval |
-| The new Fly token fails (H9) | Restore the previous secret value (still valid until H10) and re-run `mode=status`; investigate with `fly tokens list` |
+| The new Fly token fails (H9) | Run H9 step 1 again (the old tokens stay valid until H11) and re-run `mode=status`; investigate with `fly tokens list` |
 | A pinned action SHA breaks a run | Revert the pin commit, or re-run the pin script for that action; production keeps running the previous deploy |
 | The ruleset blocks a needed change | Make the change through a pull request; in an emergency, the founder disables the ruleset, makes the change, and re-enables it, and notes it in the record |
 | Lost GitHub or Fly second factor | Use the recovery codes (H1); then rotate the Fly token (H9) and review collaborators (H2) |
