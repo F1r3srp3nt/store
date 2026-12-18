@@ -19,7 +19,8 @@ import { licenseSigner, signLicense, storedLicensePayload, verifyLicense, type L
 import { capturedMail } from "../src/mailer";
 import { startHarness, type Client, type Harness, type HarnessOptions } from "./harness";
 
-const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
+// These suites exercise account linking, so it is switched on here (St-7: off by default).
+const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated", HCG_STORE_GUEST_CLAIMS: "enabled" };
 const BOUNDARY = "2027-01-01T00:00:00+01:00";
 const BOUNDARY_MS = Date.parse(BOUNDARY);
 const FOUNDING_KEYS = ["lifeos.founding-player", "lifeos.founding-generation.2026", "pip.founding-player.2026"];

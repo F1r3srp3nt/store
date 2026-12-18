@@ -19,7 +19,8 @@ import { readFileSync } from "node:fs";
 import { withdrawalPeriod } from "../src/withdrawal-period";
 
 type Json = Record<string, any>;
-const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
+// These suites exercise account linking, so it is switched on here (St-7: off by default).
+const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated", HCG_STORE_GUEST_CLAIMS: "enabled" };
 const FOUNDING_KEYS = ["lifeos.founding-player", "lifeos.founding-generation.2026", "pip.founding-player.2026"];
 const PREORDER = {
   approved: true, expectedDelivery: "2027-03-01T00:00:00+01:00", longStop: "2027-04-01T00:00:00+02:00",

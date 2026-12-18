@@ -296,6 +296,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   // Live checkout needs a verified seller with a customer-support contact (ehandelsloven § 8) and intact legal texts.
   const legalReady = !legal || (legal.problems.length === 0 && (legalMode === "test" || !!seller?.supportContact));
   const ready = !!(g.enabled && gateway && signer && g.eventsSecret) && legalReady;
+  /** St-7: claiming into an HCG Connect account is its own switch, off by default (HCG_STORE_GUEST_CLAIMS). */
+  const claimsAvailable = ready && g.claimsEnabled;
   const deferredAvailable = !!legal && g.paymentsAcceptDeferredDelivery;
   /** Paid pre-orders need the legal documents, HCG Payments' agreed pre-order support and the system refund call. */
   const preordersAvailable = !!legal && g.paymentsAcceptPreorders;
@@ -928,7 +930,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       licence: licence && ent && ent.status !== "revoked" ? { id: licence.id, format: LICENSE_FORMAT, keyId: licence.kid, token: licence.token, issuedAt: new Date(licence.issued_at).toISOString() } : null,
       downloads: downloads.map((a) => ({ artifactId: a.id, fileName: a.fileName, sha256: a.sha256 })),
       downloadsAvailable: downloads.length > 0,
-      access: owner.via, claimed: !!c?.claimed_sub, recoveryAvailable: mailer.transport !== "none",
+      access: owner.via, claimed: !!c?.claimed_sub, claimAvailable: claimsAvailable, recoveryAvailable: mailer.transport !== "none",
       delivery: {
         // S-6: HCG Payments' recorded period only (never a Store date, never the margin as a deadline). The page shows
         // dates; `deliverAfter` is when a held delivery can happen, `withdrawalUntil` the last instant to withdraw.
@@ -1307,8 +1309,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         case "dispute.won": {
           if (view.dispute_status !== "won" || o.status !== "disputed") return outcome("ignored");
           const hasEnt = !!entitlementOf(o.id);
-          transition(o, hasEnt ? "fulfilled" : "fulfillment_pending", e.type, { event: e.event_id }, { dispute_status: "won" });
+          const restored = transition(o, hasEnt ? "fulfilled" : "fulfillment_pending", e.type, { event: e.event_id }, { dispute_status: "won" });
           db.prepare("UPDATE store_entitlements SET status = 'active', reason = NULL, updated_at = ? WHERE order_id = ? AND status = 'suspended'").run(now(), o.id);
+          // St-8: a purchase claimed while its dispute was open was not granted to the account (only fulfilled orders
+          // are); once the dispute is won it is. Idempotent: the central grant is keyed by order.
+          if (restored.status === "fulfilled") {
+            const c = restored.guest_customer_id ? getCustomer(restored.guest_customer_id) : undefined;
+            if (c?.claimed_sub) grantCentral(restored, c.claimed_sub);
+          }
           return outcome("applied");
         }
         case "dispute.lost":
@@ -1856,6 +1864,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const c = getCustomer(r.customerId)!;
     const fresh = await deps.freshSession(req);
     return json(res, 200, {
+      available: claimsAvailable,
       signedIn: !!fresh.session, claimed: !!c.claimed_sub, claimedByYou: !!fresh.session && c.claimed_sub === fresh.session.sub,
       consentVersion: CLAIM_CONSENT_VERSION,
     });
@@ -1863,7 +1872,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 
   async function claim(req: IncomingMessage, res: ServerResponse) {
     assertSameOrigin(req, cfg.publicOrigin);
-    if (!ready) return errorJson(res, 403, "claim_not_available", "Adding purchases to an HCG account is not available yet.");
+    if (!claimsAvailable) return errorJson(res, 403, "claim_not_available", "Adding purchases to an HCG account is not available yet.");
     const body = await readJson<{ consent?: unknown; consentVersion?: unknown }>(req);
     if (body.consent !== true || body.consentVersion !== CLAIM_CONSENT_VERSION) return errorJson(res, 400, "consent_required", "Confirm that you want to add these purchases to your HCG account.");
     // Proof of email ownership (a recovery verified in this browser within 30 minutes) AND a current HCG Connect session.
@@ -1883,7 +1892,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const orders = db.prepare("SELECT * FROM orders WHERE guest_customer_id = ?").all(c.id) as unknown as OrderRow[];
       db.prepare("INSERT INTO guest_claims (id, guest_customer_id, sub, orders, consent_text_version, at) VALUES (?, ?, ?, ?, ?, ?)").run(`clm_${randomToken(12)}`, c.id, sub, JSON.stringify(orders.map((o) => o.id)), CLAIM_CONSENT_VERSION, t);
       for (const o of orders) if (o.status === "fulfilled" && entitlementOf(o.id)?.status === "active") grantCentral(o, sub);
-      return { status: "claimed" as const, orders: orders.filter((o) => PAID.includes(o.status)).map((o) => o.reference) };
+      // The references the customer is told were added: paid purchases they still own (St-8: not refunded ones, and
+      // not ones reversed by a lost dispute). Pre-orders not yet released are included: they are granted at release.
+      const kept = orders.filter((o) => PAID.includes(o.status) && o.status !== "refunded" && !(o.status === "disputed" && o.dispute_status === "lost"));
+      return { status: "claimed" as const, orders: kept.map((o) => o.reference) };
     });
     if (outcome.status === "claimed_by_another_account") return errorJson(res, 409, "already_claimed", "These purchases are already in another HCG account. Contact HCG support if this is wrong.");
     return json(res, 200, { status: outcome.status, references: outcome.orders });

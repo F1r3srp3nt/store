@@ -145,8 +145,8 @@ test("mobile guest pre-order: pay, verified confirmation, reserved Founding enti
   await expect(page.getByLabel("Licence key")).toHaveCount(0); // nothing is issued before release
   await expect(page.getByRole("link", { name: "Download the confirmation (.txt)" })).toBeVisible();
   await expect(page.getByText(/HCG-[A-Z0-9]{4}-[A-Z0-9]{4}/)).toBeVisible();
-  // Step 10: optional claiming later, never required.
-  await expect(page.getByText(/You can add this pre-order to an HCG account later/)).toBeVisible();
+  // Step 10 (St-7): account linking is off at the opening, so nothing promises it.
+  await expect(page.getByText(/You can add this pre-order to an HCG account later/)).toHaveCount(0);
   expect(await horizontalOverflow(page)).toBe(0);
   await shot(page, "13-mobile-preorder-confirmed-390", true);
   const orderUrl = page.url();
@@ -276,8 +276,10 @@ test("at release: the kept pre-order is delivered (licence with the Founding ent
   await page.getByLabel("8-digit code").fill(code);
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Your purchases" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Add to an HCG account (optional)" })).toBeVisible();
-  await shot(page, "50-recovery-and-optional-claim-1440");
+  // St-7: account linking is off at the opening: no linking section, no button.
+  await expect(page.getByRole("heading", { level: 2, name: "Add to an HCG account (optional)" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add to my HCG account" })).toHaveCount(0);
+  await shot(page, "50-recovery-without-account-linking-1440");
   await page.getByRole("link", { name: "HCG LifeOS" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Purchase complete" })).toBeVisible();
   await expect(page.getByTestId("purchase-status")).toHaveText("Licence available");

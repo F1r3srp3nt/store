@@ -80,6 +80,10 @@ is refused outside test mode; test mode without a key uses an ephemeral test key
 - **Recovery:** always `202` with the same body, so it never reveals whether an address bought anything. 8-digit code or
   link token, 15 minutes, single use, 5 attempts, rate limits per address and per IP. Mail never contains a download
   link or any lasting credential.
+- **Account linking switch (St-7):** claiming is its own switch, `HCG_STORE_GUEST_CLAIMS=enabled`, off by default and
+  refused with live guest commerce at the opening. While off, `POST /api/v1/claims` answers `403 claim_not_available`,
+  `claims/status` and the order view report it as unavailable, and the storefront shows no linking control or promise.
+  Recovery, ownership and purchases already claimed are unaffected. See [COMMERCIAL-READINESS-003.md](COMMERCIAL-READINESS-003.md).
 - **Claiming:** atomic (`UPDATE … WHERE claimed_sub IS NULL`), idempotent for the same account, refused for any other
   account (`409`, takeover protection), audited (`guest_claims`, append-only). The original guest order is kept.
 - **Data:** guest emails are sealed at rest (AES-GCM) and found by a keyed hash. Licences contain no personal data.

@@ -144,6 +144,13 @@ export interface GuestCommerceSettings {
   /** The restricted canary licence (licence-ceremony.ts): operator command only, explicitly authorised. */
   licenceCanary: boolean;
   /**
+   * St-7: whether a guest may add (claim) their purchases into an HCG Connect account. HCG_STORE_GUEST_CLAIMS=enabled;
+   * off by default, and refused with live guest commerce until the founder approves account linking. While off, the
+   * claim endpoint answers 403 claim_not_available and the storefront shows no linking controls or promises.
+   * Recovery, ownership and purchases already claimed are unaffected.
+   */
+  claimsEnabled: boolean;
+  /**
    * Public keys (no private key) still valid for verification besides the current signer, from
    * HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE: retired keys and the announced next key (docs/contracts/hcg-license-v1.md).
    */
@@ -494,6 +501,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
   const mail = (env.HCG_STORE_MAIL ?? (guestMode === "test" ? "test-capture" : "none")) as GuestCommerceSettings["mail"];
   if (!["none", "test-capture"].includes(mail)) problems.push('HCG_STORE_MAIL must be "none" or "test-capture" (no mail service is approved yet).');
   if (mail === "test-capture" && !test) problems.push("Captured test mail can only be used in test mode.");
+  const guestClaims = (env.HCG_STORE_GUEST_CLAIMS ?? "disabled").trim();
+  if (guestClaims !== "disabled" && guestClaims !== "enabled") problems.push('HCG_STORE_GUEST_CLAIMS must be "disabled" or "enabled".');
   const testPaymentWebhookSecret = env.HCG_STORE_TEST_PAYMENT_WEBHOOK_SECRET ?? (paymentProvider === "test" ? randomBytes(24).toString("hex") : null);
 
   const downloadsMode = env.HCG_STORE_PROTECTED_DOWNLOADS ?? "disabled";
@@ -678,6 +687,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       eventsSecret,
       licenseKey,
       licenceCanary: canary === "authorized",
+      claimsEnabled: guestClaims === "enabled",
       verificationKeys,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",

@@ -40,7 +40,7 @@ export interface OrderView {
   entitlement: "active" | "suspended" | "revoked" | null;
   licence: { id: string; format: string; keyId: string; token: string; issuedAt: string } | null;
   downloads: { artifactId: string; fileName: string; sha256: string }[];
-  downloadsAvailable: boolean; access: "purchase" | "recovery" | "claimed"; claimed: boolean; recoveryAvailable: boolean;
+  downloadsAvailable: boolean; access: "purchase" | "recovery" | "claimed"; claimed: boolean; /** St-7: whether account linking is switched on (absent from older servers: treated as off). */ claimAvailable?: boolean; recoveryAvailable: boolean;
   /**
    * The withdrawal period is HCG Payments' (hcg.withdrawal-period/1): `withdrawalUntil` is its statutory end (last
    * instant), `withdrawalLastDay` its last day, `deliverAfter` when a held delivery can happen. All null until HCG
@@ -105,7 +105,7 @@ export const guestApi = {
   recoveryVerify: (b: { challengeId: string; code?: string; token?: string }) => post<{ verified: true; expiresAt: string }>("/api/v1/recovery/verify", b),
   recoveryPurchases: () => call<{ purchases: { orderId: string; reference: string; status: OrderStatus; productName: string; editionName: string | null; createdAt: string }[]; claimed: boolean }>("/api/v1/recovery/purchases"),
   recoveryEnd: () => post<{ ended: true }>("/api/v1/recovery/end", {}),
-  claimStatus: () => call<{ signedIn: boolean; claimed: boolean; claimedByYou: boolean; consentVersion: string }>("/api/v1/claims/status"),
+  claimStatus: () => call<{ available?: boolean; signedIn: boolean; claimed: boolean; claimedByYou: boolean; consentVersion: string }>("/api/v1/claims/status"),
   claim: () => post<{ status: string; references: string[] }>("/api/v1/claims", { consent: true, consentVersion: CLAIM_CONSENT_VERSION }),
 };
 

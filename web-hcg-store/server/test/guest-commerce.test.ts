@@ -16,7 +16,8 @@ import { capturedMail } from "../src/mailer";
 import { signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
 import { buy, Client, FILES, ROOT, startHarness, type Harness, type HarnessOptions } from "./harness";
 
-const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated" };
+// These suites exercise account linking, so it is switched on here (St-7: off by default).
+const GUEST_ENV = { HCG_STORE_GUEST_COMMERCE: "test", HCG_STORE_GUEST_PAYMENTS: "simulated", HCG_STORE_GUEST_CLAIMS: "enabled" };
 // 1 January 2027 00:00 Europe/Oslo (the Founding Player boundary).
 const BOUNDARY = "2027-01-01T00:00:00+01:00";
 const BOUNDARY_MS = Date.parse(BOUNDARY);

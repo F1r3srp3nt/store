@@ -688,8 +688,9 @@ export function PurchaseCompletePage() {
                   This page works only in this browser. In another browser or later, use <Link to="/purchases/recover">purchase recovery</Link>: you verify the email address you bought with, and you can download again or show your licence.
                   {!order.recoveryAvailable && " (Email recovery is not switched on yet on this Store.)"}
                 </p>
-                {!order.claimed && order.preorder && <p>{CT[order.documents?.[0]?.language === "nb" ? "nb" : "en"].claimLater}</p>}
-                {!order.claimed && !order.preorder && (
+                {/* St-7: no account-linking promise unless the server says linking is switched on. */}
+                {order.claimAvailable === true && !order.claimed && order.preorder && <p>{CT[order.documents?.[0]?.language === "nb" ? "nb" : "en"].claimLater}</p>}
+                {order.claimAvailable === true && !order.claimed && !order.preorder && (
                   <p>You do not need an HCG account. If you want this purchase in an HCG Library, you can add it from purchase recovery after signing in with HCG Connect.</p>
                 )}
               </section>
@@ -809,8 +810,11 @@ export function RecoverPurchasesPage() {
                   ))}
                 </ul>
               )}
+              {/* St-7: the linking section appears only when the server says account linking is switched on, or the
+                  purchases are already in an account (so the customer can still find their Library). */}
+              {(claim?.available === true || claim?.claimed) && (
               <section aria-label="HCG account" className="purchase__claim">
-                <h2>Add to an HCG account (optional)</h2>
+                <h2>{claim?.available === true ? "Add to an HCG account (optional)" : "HCG account"}</h2>
                 {claim?.claimedByYou || claimDone ? (
                   <p>{claimDone ?? "These purchases are in your HCG account."} <Link to="/library">Open your library</Link></p>
                 ) : claim?.claimed ? (
@@ -826,6 +830,7 @@ export function RecoverPurchasesPage() {
                   </>
                 ) : null}
               </section>
+              )}
               <p><button type="button" className="button" onClick={() => void guestApi.recoveryEnd().then(() => { setList(null); setStep("email"); })}>Finish</button></p>
             </>
           )}
