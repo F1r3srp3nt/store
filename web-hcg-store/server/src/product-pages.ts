@@ -27,7 +27,7 @@ import { dirname, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { StoreConfig } from "./config";
 import { transaction, type Db } from "./db";
-import { errorJson, HttpError, json, readJson } from "./http";
+import { errorJson, HttpError, json, sendHttpError, readJson } from "./http";
 import { probeImage } from "./image-probe";
 import { findProduct, type Registry } from "./registry";
 import type { Actor } from "./publishing";
@@ -321,7 +321,7 @@ export function createProductPages(deps: { cfg: StoreConfig; db: Db; registry: R
       await handle(req, res, url, actor);
     } catch (e) {
       if (e instanceof z.ZodError) errorJson(res, 400, "invalid_request", e.issues.map((i) => `${i.path.join(".") || "request"}: ${i.message}`).join("; "));
-      else if (e instanceof HttpError) errorJson(res, e.status, e.code, e.message);
+      else if (e instanceof HttpError) sendHttpError(res, e);
       else throw e;
     }
     return true;

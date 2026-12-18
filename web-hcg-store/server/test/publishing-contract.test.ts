@@ -230,7 +230,7 @@ describe("publishing contract 2", () => {
     const who = await studio("GET", "/api/v1/publishing/whoami");
     expect(who.body).toMatchObject({ contractVersion: 2, client: { via: "desktop", client: SIGNING_STUDIO, app: "hcg-signing-studio" } });
     const caps = await studio("GET", "/api/v1/publishing/capabilities");
-    expect(caps.body.capabilities).toMatchObject({ shipPlan: true, signingReports: true, idempotentRetries: true, hashBoundApproval: true, parties: true });
+    expect(caps.body.capabilities).toMatchObject({ shipPlan: true, signingReports: true, idempotentRetries: true, hashBoundApproval: true, parties: true, authOutcomes: true });
     expect(caps.body.clients.find((c: J) => c.id === "hcg-signing-studio")).toMatchObject({ name: "HCG Signing Studio", allowListed: true });
 
     const rel = await studio("POST", "/api/v1/publishing/releases", RELEASE("3.0.0", "1"));

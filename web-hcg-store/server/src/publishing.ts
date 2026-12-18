@@ -58,8 +58,8 @@ import { artifactIsCurrent, clearCurrent, currentRowsForProduct, currentTargetsO
 import { extendWindow, FreeWindowError, listWindows, openWindow, openWindowFor, terminateWindow, type FreeWindow, type WindowPeriod } from "./free-windows";
 import { activeException, artifactSetDigest, exceptionsFor, grantFounderException, ReleaseExceptionError } from "./release-exceptions";
 import type { EntitlementAuthority, Subject } from "./entitlements";
-import type { HcgConnectClient } from "./hcg-connect";
-import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, readJson } from "./http";
+import { TokenRejected, VerifierUnavailable, type HcgConnectClient } from "./hcg-connect";
+import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, sendHttpError, readJson } from "./http";
 import { findByPackageId, findProduct, type ProtectedArtifact, type Registry, type PublishedFileMeta } from "./registry";
 import type { Session } from "./sessions";
 import { isSemver } from "../../src/domain/version";
@@ -544,16 +544,44 @@ export function createPublishing(deps: PublishingDeps) {
     audit(actor, "release.approval-invalidated", r.id, null, { previousStatus: r.status, previousEligibility: r.approved_eligibility, reason });
   }
 
+  /**
+   * Turns a failed desktop token check into the answer the desktop app acts on (AUTH-02). Only a token HCG Connect's
+   * keys prove invalid is 401, which tells the app its saved sign-in no longer works. When the keys cannot be obtained
+   * the answer is 503 with `retryable: true`, and anything unexpected is 500: the app keeps its saved sign-in and tries
+   * again. None of them grants access.
+   */
+  function desktopAuthError(e: unknown): HttpError {
+    if (e instanceof TokenRejected) {
+      return new HttpError(401, "invalid_token", `HCG Connect did not confirm this sign-in: ${e.message}`, {
+        headers: { "www-authenticate": `Bearer error="invalid_token", error_description="${e.reason}"` },
+        details: { reason: e.reason, retryable: false },
+      });
+    }
+    if (e instanceof VerifierUnavailable) {
+      console.warn(`HCG Store: desktop sign-in could not be checked (${e.reason}).`);
+      return new HttpError(503, "hcg_unavailable", "Your sign-in could not be checked right now because HCG Connect could not be reached. Keep your sign-in and try again shortly. Nothing was changed.", {
+        headers: { "retry-after": "30" },
+        details: { reason: e.reason, retryable: true },
+      });
+    }
+    console.error("HCG Store: desktop sign-in check failed unexpectedly:", e instanceof Error ? `${e.name}: ${e.message}` : "unknown error");
+    return new HttpError(500, "sign_in_check_failed", "Your sign-in could not be checked because of a problem in HCG Store. Keep your sign-in and try again later. Nothing was changed.", {
+      details: { retryable: true },
+    });
+  }
+
   async function actorOf(req: IncomingMessage): Promise<Actor> {
     const auth = req.headers.authorization;
     if (auth?.startsWith("Bearer ")) {
       if (!deps.connect) throw new HttpError(503, "hcg_connect_not_configured", "HCG Connect is not configured for this Store.");
+      const token = auth.slice(7).trim();
+      let payload: Awaited<ReturnType<HcgConnectClient["verifyAccessTokenFrom"]>>;
       try {
-        const payload = await deps.connect.verifyAccessTokenFrom(auth.slice(7).trim(), P.clientIds);
-        return { sub: payload.sub!, accessToken: auth.slice(7).trim(), via: "desktop", email: typeof payload.email === "string" ? payload.email : null, clientId: typeof payload.client_id === "string" ? payload.client_id : null };
+        payload = await deps.connect.verifyAccessTokenFrom(token, P.clientIds);
       } catch (e) {
-        throw new HttpError(401, "invalid_token", `HCG Connect did not confirm this sign-in: ${(e as Error).message}`);
+        throw desktopAuthError(e);
       }
+      return { sub: payload.sub!, accessToken: token, via: "desktop", email: typeof payload.email === "string" ? payload.email : null, clientId: typeof payload.client_id === "string" ? payload.client_id : null };
     }
     const fresh = await deps.freshSession(req);
     if (fresh.unavailable) throw new HttpError(503, "hcg_unavailable", "Your sign-in could not be checked right now. Nothing was changed.");
@@ -889,7 +917,7 @@ export function createPublishing(deps: PublishingDeps) {
       // A broken or partial chunk is cut off again, so the next attempt resumes exactly at the last good byte.
       if (existsSync(file)) truncateSync(file, up.received_bytes);
       db.prepare("UPDATE pub_uploads SET attempts = attempts + 1, updated_at = ? WHERE artifact_id = ?").run(now(), a.id);
-      if (e instanceof HttpError) return errorJson(res, e.status, e.code, e.message);
+      if (e instanceof HttpError) return sendHttpError(res, e);
       return errorJson(res, 400, "upload_interrupted", "The chunk was interrupted; resend it.");
     } finally {
       uploading.delete(a.id);
@@ -911,6 +939,9 @@ export function createPublishing(deps: PublishingDeps) {
       // Publishing contract 2 (additive): ship plans, resumable drafts listing, idempotent retries of declare/complete/
       // submit, HCG Signing Reports with the signer shown apart from owner and publisher, approval bound to file hashes.
       shipPlan: true, draftsListing: true, idempotentRetries: true, signingReports: true, parties: true, hashBoundApproval: true,
+      // AUTH-02: a desktop token is answered 401 only when HCG Connect's keys prove it invalid; 503/500 mean "keep the
+      // saved sign-in and retry" (`error.retryable`).
+      authOutcomes: true,
     };
   }
 
