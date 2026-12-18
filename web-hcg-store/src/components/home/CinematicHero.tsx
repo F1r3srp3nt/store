@@ -10,7 +10,6 @@ import { StatusPill } from "../Badges";
 import { HeroBanner } from "../HeroBanner";
 import { IconArrowRight, IconExternal } from "../Icons";
 import { ACCENT_RGB, ProductMark } from "../ProductArt";
-import { HeroWordmark } from "./HeroWordmark";
 
 /**
  * Pointer and scroll parallax for the hero: writes --px/--py (−1…1) and --sy (pixels scrolled) on the section, at
@@ -51,18 +50,25 @@ function useParallax(ref: RefObject<HTMLElement | null>, enabled: boolean) {
   }, [ref, enabled]);
 }
 
-export function CinematicHero({ catalogue, spotlight, rotateSeconds }: { catalogue: Catalogue; spotlight: Product[]; rotateSeconds: number }) {
+/**
+ * The HCG Store hero. STORE-UX-003 made it compact: the approved banner carries the HCG STORE wordmark and the
+ * "A Hakmi Capital Group Platform" line, so they are not repeated beneath it (the heading stays in the page for
+ * assistive technology and search), and the rotating spotlight is shown only when storefront.json configures one.
+ * The flagship product follows directly below.
+ */
+export function CinematicHero({ catalogue, spotlight, symbols: symbolSource, rotateSeconds }: { catalogue: Catalogue; spotlight: Product[]; symbols: Product[]; rotateSeconds: number }) {
   const ref = useRef<HTMLElement>(null);
   const motion = useMotionAllowed();
   useParallax(ref, motion);
-  const symbols = spotlight.filter((p) => p.artwork.icon).slice(0, 4);
+  const [bannerFailed, setBannerFailed] = useState(false);
+  const symbols = symbolSource.filter((p) => p.artwork.icon).slice(0, 4);
   return (
     <section ref={ref} className="hero3" aria-labelledby="hero-title">
       <div className="hero3__glow" aria-hidden="true" />
       <div className="page-width hero3__stage">
         <div className="hero3__visual">
           <div className="hero3__frame holo-border">
-            <HeroBanner />
+            <HeroBanner onFail={() => setBannerFailed(true)} />
             <span className="hero3__sheen" aria-hidden="true" />
           </div>
           {symbols.length > 0 && (
@@ -76,15 +82,17 @@ export function CinematicHero({ catalogue, spotlight, rotateSeconds }: { catalog
           )}
         </div>
         <div className="hero3__copy">
-          <HeroWordmark />
-          <p className="hero3__attribution">A Hakmi Capital Group Platform</p>
+          {/* The banner shows the name; if it cannot load, the heading itself becomes the visible brand line. */}
+          <h1 id="hero-title" className={bannerFailed ? "hero3__title hero3__title--text" : "visually-hidden"}>
+            <span className={bannerFailed ? "hero3__brandline" : undefined}>HCG Store</span>
+          </h1>
           <p className="hero3__tagline">The marketplace of an interconnected future</p>
           <p className="hero3__lead">Apps, infrastructure, security instruments and developer tools from HCG, each shown with its real status.</p>
           <div className="hero3__actions">
             <Link to="/apps" className="button button--primary">
               Browse Products <IconArrowRight />
             </Link>
-            <a href="#ecosystem" className="button button--ghost">
+            <a href="#ecosystem" className="button button--ghost hero3__ecosystem">
               Explore the ecosystem
             </a>
             <a href={runtimeConfig.repoBaseUrl} className="button button--ghost hero3__repo">

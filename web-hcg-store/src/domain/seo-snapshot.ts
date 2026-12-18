@@ -11,8 +11,10 @@
  * gate text; availability comes from HCG Store's live publications. No download links, licence data, private releases
  * or administrative information: snapshots are built only for public pages and from public catalogue fields.
  */
+import { resolveStorefront } from "../storefront/resolve";
 import type { Catalogue } from "./catalogue";
-import { availability } from "./model";
+import { ANNOUNCEMENT, DEVELOPERS_PAGE, KEY_FACTS, MARKETPLACE_NAME, PLANNED_WORKFLOW, PROGRAMME_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "./marketplace";
+import { availability, newReleases, upcomingProducts } from "./model";
 import type { Product } from "./schema";
 import { categoryPath, findPublicProduct, isPublicProduct, PUBLISHER_NAME, publicProducts, populatedCategories, productNoscript, SITE_NAME, type LiveRelease } from "./seo";
 import { formatAmount, REASON_TEXT, snapshotCommerce, snapshotOffers } from "./showcase-offers";
@@ -32,12 +34,14 @@ export interface SnapshotInput {
   liveIds: string[];
   offers: RegistryOffers;
   now: number;
+  /** catalogue/storefront.json as the server loaded it (the homepage's flagship, sections and selections). */
+  storefront?: unknown;
 }
 
 function wrap(kind: string, body: string[]): string {
   const nav = [
     '<nav class="hcg-snapshot__nav" aria-label="HCG Store">',
-    `<a href="/">${SITE_NAME}</a> · <a href="/apps">Browse apps</a> · <a href="/getting-started">Getting started</a>`,
+    `<a href="/">${SITE_NAME}</a> · <a href="/apps">Browse apps</a> · <a href="/getting-started">Getting started</a> · <a href="/developers">For developers</a>`,
     "</nav>",
   ].join("");
   return [`<div class="hcg-snapshot" data-snapshot="${kind}">`, nav, "<main>", ...body, "</main>", "</div>"].join("\n        ");
@@ -66,15 +70,90 @@ function categoryLinks(c: Catalogue): string {
   return ["<h2>Browse by category</h2>", "<ul>", ...cats.map((k) => `<li><a href="${esc(categoryPath(k))}">${esc(CATEGORIES[k].label)}</a></li>`), "</ul>"].join("\n        ");
 }
 
+/**
+ * The homepage in the order the page shows it (STORE-UX-003): the HCG LifeOS flagship with its announced Founding and
+ * Standard prices, released software, the HCG App Marketplace announcement, a selection of what is coming, and every
+ * public product (the page links them all from its ecosystem map), then the categories.
+ */
 export function homeSnapshot(input: SnapshotInput): string {
-  const products = publicProducts(input.catalogue, input.liveIds);
-  return wrap("home", [
-    `<h1>${SITE_NAME}</h1>`,
-    `<p>A ${PUBLISHER_NAME} Platform. The marketplace of an interconnected future.</p>`,
-    "<p>Apps, infrastructure, security instruments and developer tools from HCG, each shown with its real status.</p>",
-    "<h2>All products</h2>",
-    productList(input, products),
-    categoryLinks(input.catalogue),
+  const c = input.catalogue;
+  const products = publicProducts(c, input.liveIds);
+  const store = resolveStorefront(c, input.storefront ?? {});
+  const flagship = store.flagship && products.includes(store.flagship.product) ? store.flagship : null;
+  const body = [`<h1>${SITE_NAME}</h1>`, `<p>A ${PUBLISHER_NAME} Platform. The marketplace of an interconnected future.</p>`];
+
+  if (flagship) {
+    const p = flagship.product;
+    const sc = p.showcase!;
+    const experimental = (sc.roadmap?.items ?? []).filter((r) => /founders beta/i.test(r.label));
+    body.push(
+      `<h2>${esc(p.name)}: ${esc(flagship.headline)}</h2>`,
+      `<p>${esc(flagship.eyebrow)}. ${esc(sc.stage.label)}.</p>`,
+      `<p>${esc(flagship.lede)}</p>`,
+      ...(flagship.supporting ? [`<p>${esc(flagship.supporting)}</p>`] : []),
+    );
+    if (flagship.highlights.length) {
+      body.push("<h3>In the release build, qualified for the first release</h3>", "<ul>", ...flagship.highlights.map((f) => `<li>${esc(f.title)}</li>`), "</ul>");
+    }
+    if (experimental.length) body.push(`<p>Founders Beta, experimental and not for sale: ${esc(experimental.map((r) => r.title).join(", "))}.</p>`);
+    if (sc.founding) body.push(`<h3>${esc(sc.founding.headline)}</h3>`, `<p>${esc(sc.founding.text)}</p>`);
+    body.push(...pricing(input, p, input.live(p.id), "h3"));
+    if (sc.licensing.campaign) body.push(`<p>${esc(sc.licensing.campaign)}</p>`);
+    body.push(`<p><a href="/apps/${esc(p.slug)}">Explore ${esc(p.name)}</a></p>`);
+  }
+
+  const released = newReleases(c)
+    .map((r) => r.product)
+    .filter((p) => p.id !== flagship?.product.id && products.includes(p))
+    .slice(0, 3);
+  if (released.length) body.push("<h2>Available now</h2>", productList(input, released));
+
+  body.push(
+    `<h2>${esc(ANNOUNCEMENT.title)}</h2>`,
+    `<p>${esc(MARKETPLACE_NAME)} · In development.</p>`,
+    `<p>${esc(ANNOUNCEMENT.paragraphs[0])}</p>`,
+    "<ul>",
+    ...[KEY_FACTS.official, KEY_FACTS.programme, KEY_FACTS.applications, ...(SHOW_PROPOSED_COMMISSION ? [KEY_FACTS.commission] : [])].map((f) => `<li>${esc(f)}</li>`),
+    "</ul>",
+    ...(SHOW_PROPOSED_COMMISSION ? [`<p>${esc(PROPOSED_COMMISSION.caveat)}</p>`] : []),
+    `<p>${esc(ANNOUNCEMENT.status)} <a href="/developers">About the ${esc(PROGRAMME_NAME)}</a></p>`,
+  );
+
+  const upcoming = upcomingProducts(c).filter((p) => p.id !== flagship?.product.id && products.includes(p));
+  const selected = (store.upcoming.length ? store.upcoming.filter((p) => upcoming.includes(p)) : upcoming).slice(0, 4);
+  if (selected.length) {
+    body.push(
+      "<h2>Coming to HCG Store</h2>",
+      "<p>Selected applications in development at HCG. Nothing here is released yet; each page says exactly where it stands.</p>",
+      productList(input, selected),
+      '<p><a href="/apps?availability=coming-soon">Everything coming soon</a></p>',
+    );
+  }
+
+  body.push("<h2>The HCG ecosystem</h2>", productList(input, products), categoryLinks(c));
+  return wrap("home", body);
+}
+
+/** /developers: HCG App Marketplace's developer programme, stated as not open; nothing to sign up for. */
+export function developersSnapshot(): string {
+  return wrap("developers", [
+    crumbs([["For developers", null]]),
+    `<h1>${esc(PROGRAMME_NAME)}</h1>`,
+    `<p>${esc(DEVELOPERS_PAGE.description)}</p>`,
+    `<h2>${esc(ANNOUNCEMENT.status)}</h2>`,
+    "<p>Applications are not open yet, and this page collects no information: there is nothing to sign up for.</p>",
+    "<h2>The idea</h2>",
+    ...ANNOUNCEMENT.paragraphs.map((p) => `<p>${esc(p)}</p>`),
+    "<h2>How it is intended to work</h2>",
+    "<p>The planned process. None of these steps is open yet.</p>",
+    "<ol>",
+    ...PLANNED_WORKFLOW.map((x) => `<li>${esc(x)}</li>`),
+    "</ol>",
+    "<h2>Commercial terms</h2>",
+    ...(SHOW_PROPOSED_COMMISSION
+      ? [`<p>${esc(PROPOSED_COMMISSION.text)}</p>`, `<p>${esc(PROPOSED_COMMISSION.caveat)}</p>`]
+      : ["<p>The programme&rsquo;s terms are being prepared and will be published, after legal and commercial review, before applications open.</p>"]),
+    '<p><a href="/apps">Browse HCG software in HCG Store</a></p>',
   ]);
 }
 
@@ -122,23 +201,23 @@ function productFacts(input: SnapshotInput, p: Product, live: LiveRelease[]): st
 }
 
 /** Prices exactly as the page's panel shows them: announced prices labelled as announced, with the same gate text. */
-function pricing(input: SnapshotInput, p: Product, live: LiveRelease[]): string[] {
+function pricing(input: SnapshotInput, p: Product, live: LiveRelease[], h: "h2" | "h3" = "h2"): string[] {
   const sc = live.length ? null : p.showcase;
   if (!sc) {
     if (!p.editions.length) return [];
-    return ["<h2>Editions</h2><ul>", ...p.editions.map((e) => `<li><strong>${esc(e.name)}</strong>: ${esc(PRICING_MODELS[e.pricingModel].label)}</li>`), "</ul>"];
+    return [`<${h}>Editions</${h}><ul>`, ...p.editions.map((e) => `<li><strong>${esc(e.name)}</strong>: ${esc(PRICING_MODELS[e.pricingModel].label)}</li>`), "</ul>"];
   }
   const foundingId = sc.founding?.offerId ?? null;
   const offers = snapshotOffers(p.id, input.now, foundingId, input.offers);
   const commerce = snapshotCommerce(p.id, input.now, foundingId, input.offers);
   const named = sc.licensing.offerIds.map((id) => offers.find((o) => o.id === id)).filter((o) => !!o);
-  const out = ["<h2>Announced pricing</h2>"];
+  const out = [`<${h}>Announced pricing</${h}>`];
   if (!named.length) out.push(`<p>${commerce.foundingEnded ? "The Founding Edition offer has ended." : "Prices have not been announced yet."}</p>`);
   else {
     out.push(
       "<ul>",
       ...named.map((o) => {
-        const tag = o.id === foundingId ? "Introductory · limited time" : "After the Founding campaign";
+        const tag = o.id === foundingId ? "Introductory · first 30 days" : "After the Founding campaign";
         return `<li><strong>${esc(o.title)}</strong>: ${esc(formatAmount(o))}, ${o.kind === "one-time" ? "one-time purchase" : `per ${esc(o.interval ?? "")}`} (${tag})</li>`;
       }),
       "</ul>",

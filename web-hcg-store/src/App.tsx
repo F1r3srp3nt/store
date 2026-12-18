@@ -4,6 +4,7 @@ import { AccountProvider } from "./account/account-context";
 import { CatalogueStateProvider } from "./app/catalogue-context";
 import { Layout } from "./components/Layout";
 import { BrowsePage } from "./pages/BrowsePage";
+import { DevelopersPage } from "./pages/DevelopersPage";
 import { GettingStartedPage } from "./pages/GettingStartedPage";
 import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -36,6 +37,7 @@ export function AppRoutes() {
         <Route path="apps/:slug" element={<ProductPage />} />
         <Route path="apps/:slug/releases" element={<ReleaseHistoryPage />} />
         <Route path="getting-started" element={<GettingStartedPage />} />
+        <Route path="developers" element={<DevelopersPage />} />
         <Route path="account" element={<Private><AccountPage /></Private>} />
         <Route path="library" element={<Private><LibraryPage /></Private>} />
         <Route path="release-manager" element={<Private><ReleaseManagerPage /></Private>} />

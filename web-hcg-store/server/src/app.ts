@@ -26,7 +26,7 @@
 import { resolveRelease, ResolutionError } from "./release-resolution";
 import { productHead, releasesHead, siteHead, withPageHtml } from "./product-head";
 import { appsPageKind, findPublicProduct, firstSegment, formerSlugTarget, isPrivatePath, robotsTxt, shortLinkTarget, sitemapFile, STOREFRONT_ROUTES } from "../../src/domain/seo";
-import { appsSnapshot, gettingStartedSnapshot, homeSnapshot, productSnapshot, releasesSnapshot } from "../../src/domain/seo-snapshot";
+import { appsSnapshot, developersSnapshot, gettingStartedSnapshot, homeSnapshot, productSnapshot, releasesSnapshot } from "../../src/domain/seo-snapshot";
 import { filterProducts, queryFromParams } from "../../src/domain/query";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -847,7 +847,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
         // publications and the offer registry the server has loaded.
         const live = (id: string) => (registry.published ? publishing.currentPublishedFor(id) : []);
         const liveIds = liveProductIds();
-        const snap = { catalogue: registry.catalogue, live, liveIds, offers: { offers: registry.offers }, now: now() };
+        const snap = { catalogue: registry.catalogue, live, liveIds, offers: { offers: registry.offers }, now: now(), storefront: storefrontDoc() };
         let head: string | null = null;
         let snapshot: string | null = null;
         const releasesSlug = /^\/apps\/([a-z0-9-]+)\/releases$/.exec(page)?.[1];
@@ -861,6 +861,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
           head = siteHead(page, cfg.publicOrigin, indexingAllowed, { catalogue: registry.catalogue, search, liveProductIds: liveIds });
           if (page === "/") snapshot = homeSnapshot(snap);
           else if (page === "/getting-started") snapshot = gettingStartedSnapshot();
+          else if (page === "/developers") snapshot = developersSnapshot();
           else if (page === "/apps") {
             const params = new URLSearchParams(search);
             const k = appsPageKind(params);
@@ -881,6 +882,15 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     });
     if (req.method === "HEAD") return res.end();
     createReadStream(file).pipe(res);
+  }
+
+  /** catalogue/storefront.json (the homepage's flagship and selections), for the homepage snapshot; none if unreadable. */
+  function storefrontDoc(): unknown {
+    try {
+      return JSON.parse(readFileSync(join(cfg.catalogueDir, "storefront.json"), "utf8")) as unknown;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Products HCG Store currently delivers a release of (its own publication records). */

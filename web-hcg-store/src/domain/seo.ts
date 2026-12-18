@@ -10,6 +10,7 @@
 import type { Catalogue } from "./catalogue";
 import { disallowedCrawlerGroups } from "./crawlers";
 import type { Product } from "./schema";
+import { DEVELOPERS_PAGE } from "./marketplace";
 import { CATEGORIES, CATEGORY_IDS, type CategoryId } from "./taxonomy";
 
 export const SITE_NAME = "HCG Store";
@@ -77,7 +78,7 @@ export const PRIVATE_SEGMENTS = [
 export const ROBOTS_DISALLOW = ["/api/", "/auth/", "/repo-api/", "/publishing", "/test-checkout", "/control-center", "/release-manager"];
 
 /** The storefront's own top-level routes (src/App.tsx). Anything else at the top level is a short link or not found. */
-export const STOREFRONT_ROUTES = ["", "apps", "getting-started", "account", "library", "release-manager", "checkout", "control-center"];
+export const STOREFRONT_ROUTES = ["", "apps", "getting-started", "developers", "account", "library", "release-manager", "checkout", "control-center"];
 
 export function firstSegment(path: string): string {
   return path.replace(/^\/+/, "").split("/")[0]!.toLowerCase();
@@ -332,6 +333,7 @@ const SITE_PAGES: Record<string, { title: string; description: string }> = {
   "/": { title: SITE_NAME, description: DEFAULT_DESCRIPTION },
   "/apps": { title: "Browse apps", description: BROWSE_DESCRIPTION },
   "/getting-started": { title: "Getting started", description: "How access and downloads work in HCG Store, how to verify a file, and platform-specific installation notes." },
+  "/developers": DEVELOPERS_PAGE,
 };
 
 export function sitePageSeo(path: string, origin: string, opts: { catalogue?: Catalogue; search?: string; liveProductIds?: string[] } = {}): PageSeo | null {
@@ -400,7 +402,7 @@ export function sitemapSections(catalogue: Catalogue, liveProductIds: string[] =
   const withReleases = new Set([...catalogue.releases.map((r) => r.productId), ...liveProductIds]);
   const products = publicProducts(catalogue, liveProductIds);
   return {
-    pages: ["/", "/apps", "/getting-started"],
+    pages: ["/", "/apps", "/getting-started", "/developers"],
     categories: populatedCategories(catalogue).map(categoryPath),
     products: products.flatMap((p) => [`/apps/${p.slug}`, ...(withReleases.has(p.id) ? [`/apps/${p.slug}/releases`] : [])]),
     images: products

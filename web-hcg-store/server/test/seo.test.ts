@@ -216,7 +216,7 @@ describe("STORE-SEO-002: crawlable pages, sitemaps and crawler policy", () => {
     expect(snap).toContain("<dt>Platforms</dt><dd>macOS (");
     expect(snap).toContain("<dt>Availability</dt><dd>Not released yet. Nothing can be downloaded or bought from this page yet.</dd>");
     expect(snap).toContain("<h2>Announced pricing</h2>");
-    expect(snap).toMatch(/<strong>Founding Edition<\/strong>: 699 NOK, one-time purchase \(Introductory · limited time\)/);
+    expect(snap).toMatch(/<strong>Founding Edition<\/strong>: 699 NOK, one-time purchase \(Introductory · first 30 days\)/);
     expect(snap).toMatch(/<strong>Standard Edition<\/strong>: 999 NOK, one-time purchase \(After the Founding campaign\)/);
     expect(snap).toContain("<strong>Pre-order opening soon.</strong> Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.");
     expect(snap).not.toMatch(/\/buy\/|\/api\/|download\/|href="[^"]*\.(dmg|zip|pkg)"|in stock|buy now/i);
@@ -251,8 +251,39 @@ describe("STORE-SEO-002: crawlable pages, sitemaps and crawler policy", () => {
       for (const slug of ["hcg-lifeos", "hcg-mail", "hcg-executable-maker", "hcg-clarity"]) expect(snap, `${path} ${slug}`).toContain(`<a href="/apps/${slug}">`);
       expect(snap).not.toMatch(/hcg-ads|hcg-reprompter/);
       const list = ldOf(html).find((x) => x["@type"] === "ItemList") as { itemListElement: { url: string }[] };
-      expect(list.itemListElement.map((i) => i.url.replace(h.origin, ""))).toEqual([...snap.matchAll(/<li><a href="(\/apps\/[a-z0-9-]+)">/g)].map((m) => m[1]));
+      // The homepage also lists a few products in its own sections; its full list is the ecosystem section.
+      const all = path === "/" ? snap.slice(snap.indexOf("<h2>The HCG ecosystem</h2>")) : snap;
+      expect(list.itemListElement.map((i) => i.url.replace(h.origin, ""))).toEqual([...all.matchAll(/<li><a href="(\/apps\/[a-z0-9-]+)">/g)].map((m) => m[1]));
     }
+  });
+
+  it("the homepage's HTML says what the page says: the LifeOS flagship and its announced prices, then the marketplace announcement (STORE-UX-003)", async () => {
+    const v = await start(true, undefined, { realOffers: true });
+    const snap = snapshotOf(await (await v.get("/")).text());
+    const order = ["<h1>HCG Store</h1>", "<h2>HCG LifeOS: Turn your ambitions into an adventure.</h2>", "<h2>Available now</h2>", "<h2>The next generation of software distribution</h2>", "<h2>Coming to HCG Store</h2>", "<h2>The HCG ecosystem</h2>"];
+    const at = order.map((x) => snap.indexOf(x));
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(snap).toMatch(/<strong>Founding Edition<\/strong>: 699 NOK, one-time purchase \(Introductory · first 30 days\)/);
+    expect(snap).toMatch(/<strong>Standard Edition<\/strong>: 999 NOK/);
+    expect(snap).toContain("<strong>Pre-order opening soon.</strong>");
+    expect(snap).toContain("30 full calendar days after the day pre-orders officially open");
+    for (const fact of ["HCG Store remains the official destination for HCG software.", "The Collaborative Distribution Programme is coming soon.", "Developer applications are not open yet.", "The proposed distribution commission is 25%, subject to commercial and legal approval."]) expect(snap).toContain(fact);
+    expect(snap).toContain('<a href="/developers">About the Collaborative Distribution Programme</a>');
+    expect(snap).not.toMatch(/\/buy\/|countdown|replac\w* macOS|operating system/i);
+  });
+
+  it("/developers is a crawlable public page: its own head, a snapshot that collects nothing, and a sitemap entry", async () => {
+    const v = await start(true);
+    const html = await (await v.get("/developers")).text();
+    expect(html).toContain("<title>HCG App Marketplace for developers · HCG Store</title>");
+    const snap = snapshotOf(html);
+    expect(snap).toContain("<h1>Collaborative Distribution Programme</h1>");
+    expect(snap).toContain("Applications are not open yet");
+    expect(snap).toContain("subject to commercial and legal approval");
+    expect(snap).not.toMatch(/<form|<input|mailto:/);
+    const pages = await (await v.get("/sitemap-pages.xml")).text();
+    expect(pages).toContain(`<loc>${h.origin}/developers</loc>`);
   });
 
   it("a category has its own indexable page at the URL the Store already links to; tracking parameters do not make a new page", async () => {

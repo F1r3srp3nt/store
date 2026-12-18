@@ -1,10 +1,10 @@
 import { useId, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CatalogueGate } from "../app/catalogue-context";
-import { storefrontStatus } from "../components/Badges";
 import { CinematicHero } from "../components/home/CinematicHero";
-import { EcosystemExplorer } from "../components/home/EcosystemExplorer";
-import { EcosystemGateway } from "../components/home/EcosystemGateway";
+import { EcosystemGateway, LatestSection } from "../components/home/EcosystemGateway";
+import { Flagship } from "../components/home/Flagship";
+import { MarketplaceAnnouncement } from "../components/home/MarketplaceAnnouncement";
 import { NewsAnnouncements, PromotionSlot } from "../components/home/Placements";
 import { IconArrowRight, IconExternal, IconSearch, IconTerminal } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
@@ -13,7 +13,6 @@ import { ProductMark } from "../components/ProductArt";
 import { hcgRepoProductUrl } from "../config/runtime";
 import type { Catalogue } from "../domain/catalogue";
 import {
-  availability,
   inCollection,
   listedProducts,
   newReleases,
@@ -35,21 +34,29 @@ export function HomePage() {
   );
 }
 
-/** Status order for scanning: released first, then testing, in development, planned, the rest. */
-const STATUS_ORDER = ["Released", "Preparing for commercial release", "Testing", "In development", "Planned", "Maintained", "Paused", "Status not stated"];
-
 function Home({ catalogue }: { catalogue: Catalogue }) {
   const store = resolveStorefront(catalogue);
   const products = listedProducts(catalogue);
   const featured = store.featured.length ? store.featured : inCollection(catalogue, "featured");
-  const spotlight = store.spotlight.length ? store.spotlight : featured;
-  const all = [...products].sort((a, b) => {
-    const sa = STATUS_ORDER.indexOf(storefrontStatus(a.developmentStatus, availability(catalogue, a)).label);
-    const sb = STATUS_ORDER.indexOf(storefrontStatus(b.developmentStatus, availability(catalogue, b)).label);
-    return sa - sb || a.name.localeCompare(b.name, "en");
-  });
+  const flagshipId = store.flagship?.product.id ?? null;
 
   const sections: Record<SectionId, () => ReactNode> = {
+    flagship: () => (store.flagship ? <Flagship catalogue={catalogue} flagship={store.flagship} /> : null),
+    // Released software: what can be used today, with a link to every release.
+    available: () => {
+      const items = newReleases(catalogue).filter(({ product }) => product.id !== flagshipId);
+      return items.length ? (
+        <section className="section page-width available" aria-labelledby="available-title" data-reveal>
+          <SectionHead id="available-title" kicker="Released in HCG Store" title="Available now" more={{ to: "/apps?availability=released", label: "All releases" }} />
+          <div className={`available__grid available__grid--${Math.min(items.length, 3)}`}>
+            {items.slice(0, 3).map(({ product }) => (
+              <ProductCard key={product.id} catalogue={catalogue} product={product} variant={items.length === 1 ? "feature" : "card"} />
+            ))}
+          </div>
+        </section>
+      ) : null;
+    },
+    marketplace: () => <MarketplaceAnnouncement />,
     "new-releases": () => {
       const items = newReleases(catalogue);
       return items.length ? (
@@ -87,27 +94,28 @@ function Home({ catalogue }: { catalogue: Catalogue }) {
         </section>
       ) : null,
     categories: () => <Discover products={products} />,
+    // A selection of what is coming (storefront.json `upcoming`), never the flagship or a released product again.
     upcoming: () => {
-      const items = upcomingProducts(catalogue);
+      const all = upcomingProducts(catalogue).filter((p) => p.id !== flagshipId);
+      const selected = store.upcoming.length ? store.upcoming.filter((p) => all.some((x) => x.id === p.id)) : all;
+      const items = selected.slice(0, 4);
       return items.length ? (
-        <Shelf id="upcoming-title" kicker="Being built, tested or planned" title="Upcoming technology" intro="In development at HCG. Nothing here is released yet; each page says exactly where it stands.">
+        <Shelf
+          id="upcoming-title"
+          kicker="Being built, tested or planned"
+          title="Coming to HCG Store"
+          intro="Selected applications in development at HCG. Nothing here is released yet; each page says exactly where it stands."
+          more={{ to: "/apps?availability=coming-soon", label: "Everything coming soon" }}
+          fit
+        >
           {items.map((p) => (
             <ProductCard key={p.id} catalogue={catalogue} product={p} />
           ))}
         </Shelf>
       ) : null;
     },
-    ecosystem: () => (
-      <section id="ecosystem" className="section page-width ecosystem" aria-labelledby="eco-title" data-reveal>
-        <SectionHead
-          id="eco-title"
-          kicker="HCG ecosystem"
-          title="How HCG products connect"
-          intro="Integrations each product's own data states. Solid lines are available today; dashed lines are planned."
-        />
-        <EcosystemExplorer catalogue={catalogue} />
-      </section>
-    ),
+    ecosystem: () => <EcosystemGateway catalogue={catalogue} />,
+    latest: () => <LatestSection catalogue={catalogue} />,
     // The four areas share one tabbed section, placed where the first of them appears in the configuration.
     "developer-tools": () => areaSection("developer-tools"),
     security: () => areaSection("security"),
@@ -127,23 +135,10 @@ function Home({ catalogue }: { catalogue: Catalogue }) {
 
   return (
     <>
-      <CinematicHero catalogue={catalogue} spotlight={spotlight} rotateSeconds={store.rotateSeconds} />
+      <CinematicHero catalogue={catalogue} spotlight={store.spotlight} symbols={featured} rotateSeconds={store.rotateSeconds} />
       {store.sections.map((id) => (
         <SectionSlot key={id}>{sections[id]()}</SectionSlot>
       ))}
-
-      <section className="section page-width" aria-labelledby="all-title" data-reveal>
-        <SectionHead id="all-title" kicker="Catalogue" title="All products" intro="Every HCG product listed in the store, with its platforms and current status." />
-        <ul className="product-rows">
-          {all.map((p) => (
-            <li key={p.id}>
-              <ProductCard catalogue={catalogue} product={p} variant="row" />
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <EcosystemGateway catalogue={catalogue} />
     </>
   );
 }
@@ -153,9 +148,26 @@ function SectionSlot({ children }: { children: ReactNode }) {
 }
 
 /** A horizontal, snap-scrolling shelf of cards: dense on phones, a grid-like row on desktop. */
-function Shelf({ id, kicker, title, intro, more, children }: { id: string; kicker: string; title: string; intro?: string; more?: { to: string; label: string }; children: ReactNode }) {
+function Shelf({
+  id,
+  kicker,
+  title,
+  intro,
+  more,
+  fit = false,
+  children,
+}: {
+  id: string;
+  kicker: string;
+  title: string;
+  intro?: string;
+  more?: { to: string; label: string };
+  /** A short, fixed selection: on wide screens every card fits in one row, with nothing cut off at the edge. */
+  fit?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="section page-width shelf" aria-labelledby={id} data-reveal>
+    <section className={`section page-width shelf${fit ? " shelf--fit" : ""}`} aria-labelledby={id} data-reveal>
       <SectionHead id={id} kicker={kicker} title={title} intro={intro} more={more} />
       <div className="shelf__track" role="list">
         {Array.isArray(children)

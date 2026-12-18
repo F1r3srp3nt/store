@@ -1,0 +1,201 @@
+/* ==========================================================================
+ * HCG App Marketplace: homepage announcement and /developers.
+ * Built from existing tokens (glass panel, hairline gradient, gateway title, circuit texture) so it reads as part of
+ * the Store. Motion: the status dot pulses (opacity only), off for reduced motion and when effects are off.
+ * ========================================================================== */
+.mkt-announce__panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(20px, 4vw, 56px);
+  align-items: start;
+  padding: clamp(24px, 4.5vw, 56px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-strong);
+  background:
+    radial-gradient(640px 320px at 12% 0%, rgb(var(--accent-rgb) / 0.1), transparent 70%),
+    radial-gradient(520px 300px at 100% 100%, rgb(var(--accent-3-rgb) / 0.09), transparent 70%),
+    var(--glass);
+  box-shadow: var(--shadow-panel);
+}
+.mkt-announce__panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--accent-rgb) / 0.6) 30%, rgb(var(--accent-3-rgb) / 0.6) 70%, transparent);
+}
+.mkt-announce__circuit {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/brand/circuit.svg") repeat;
+  background-size: 260px 260px;
+  opacity: 0.18;
+  -webkit-mask-image: radial-gradient(55% 80% at 0% 0%, #000, transparent 75%);
+  mask-image: radial-gradient(55% 80% at 0% 0%, #000, transparent 75%);
+  pointer-events: none;
+}
+.mkt-announce__head .eyebrow {
+  margin-bottom: 14px;
+}
+.mkt-announce__title {
+  margin: 0 0 20px;
+  text-wrap: balance;
+  font-family: var(--font-display);
+  font-size: clamp(24px, 3.2vw, 38px);
+  line-height: 1.12;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  background: linear-gradient(100deg, var(--text) 20%, #d7dee8 45%, var(--cyan) 75%, #a978ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-theme="frost"] .mkt-announce__title {
+  background: linear-gradient(100deg, #0b1624 20%, #0070b0 65%, #6b3fd0);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.mkt-announce__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  background: var(--cyan-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+.mkt-announce__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan-glow);
+  animation: mkt-pulse 2.4s ease-in-out infinite;
+}
+@keyframes mkt-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mkt-announce__dot {
+    animation: none;
+  }
+}
+html[data-effects="off"] .mkt-announce__dot {
+  animation: none;
+}
+.mkt-announce__body p {
+  margin: 0 0 14px;
+  color: var(--text-muted);
+  font-size: 16.5px;
+  line-height: 1.65;
+}
+.mkt-announce__body p:first-child {
+  color: var(--text);
+}
+.mkt-announce__facts {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.mkt-announce__facts li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.mkt-announce__facts svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--cyan);
+}
+.mkt-announce__body .mkt-announce__caveat {
+  margin: 12px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+.mkt-announce__body .text-link {
+  margin-top: 6px;
+  white-space: normal;
+}
+@media (max-width: 860px) {
+  .mkt-announce__panel {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- /developers ---------- */
+.developers__status {
+  max-width: 820px;
+}
+.developers__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 4vw, 56px);
+  margin-top: clamp(32px, 5vw, 56px);
+}
+.developers h2 {
+  margin-bottom: 12px;
+}
+.developers__grid p + p {
+  margin-top: 10px;
+}
+.developers__compare {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0 0;
+}
+.developers__compare > div {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--surface-rgb) / 0.55);
+}
+.developers__compare dt {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+.developers__compare dd {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+.developers .steps {
+  margin-top: 12px;
+}
+.developers__cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.developers__cards h3 {
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+.developers__cards p {
+  color: var(--text-muted);
+}
+.developers__back {
+  margin-top: clamp(32px, 5vw, 56px);
+}
+@media (max-width: 760px) {
+  .developers__grid {
+    grid-template-columns: 1fr;
+  }
+}

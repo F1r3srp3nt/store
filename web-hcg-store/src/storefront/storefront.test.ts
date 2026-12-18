@@ -13,9 +13,38 @@ describe("storefront configuration", () => {
   it("the shipped storefront.json resolves with no warnings to listed products only", () => {
     const s = resolveStorefront(c);
     expect(s.warnings).toEqual([]);
-    expect(s.spotlight.length).toBeGreaterThan(0);
-    for (const p of [...s.spotlight, ...s.featured]) expect(p.visibility).toBe("listed");
-    expect(new Set(s.sections)).toEqual(new Set(SECTION_IDS));
+    for (const p of [...s.spotlight, ...s.featured, ...s.upcoming]) expect(p.visibility).toBe("listed");
+    for (const id of s.sections) expect(SECTION_IDS).toContain(id);
+    // STORE-UX-003: the founder's homepage order. Sections left out stay available by configuration.
+    expect(s.sections).toEqual(["flagship", "available", "marketplace", "upcoming", "categories", "ecosystem", "latest", "news", "campaigns"]);
+    expect(s.spotlight).toEqual([]); // no rotating carousel in the hero
+  });
+
+  it("resolves the flagship: a listed showcase product, its own features as highlights, an HCG corporate link", () => {
+    const f = resolveStorefront(c).flagship!;
+    expect(f.product.id).toBe("hcg-lifeos");
+    expect(f.headline).toBe("Turn your ambitions into an adventure.");
+    expect(f.highlights.map((h) => h.id)).toEqual(["quests-realms", "daily-missions", "xp-levels", "golden-die", "priority-planning", "import-list"]);
+    // Highlights carry the catalogue's status; none is a planned feature presented as shipping.
+    expect(f.highlights.every((h) => h.status === "in-qualification")).toBe(true);
+    expect(f.corporate?.href).toBe("https://beta.hakmicapitalgroup.com/products/hcg-lifeos");
+    // Copy never claims LifeOS replaces the operating system.
+    expect(`${f.headline} ${f.lede} ${f.supporting}`).not.toMatch(/replac|operating system/i);
+  });
+
+  it("refuses a flagship without a showcase, unknown highlights and non-HCG links", () => {
+    const base = { schemaVersion: 1, hero: {}, sections: ["flagship"] };
+    const noShowcase = resolveStorefront(c, { ...base, flagship: { product: "hcg-mail", eyebrow: "x", headline: "x", lede: "x" } });
+    expect(noShowcase.flagship).toBeNull();
+    expect(noShowcase.warnings.join(" ")).toMatch(/has no showcase/);
+    const unknown = resolveStorefront(c, { ...base, flagship: { product: "hcg-lifeos", eyebrow: "x", headline: "x", lede: "x", highlights: ["teleport"] } });
+    expect(unknown.flagship?.highlights).toEqual([]);
+    expect(unknown.warnings.join(" ")).toMatch(/"teleport" is not a feature/);
+    const elsewhere = resolveStorefront(c, { ...base, flagship: { product: "hcg-lifeos", eyebrow: "x", headline: "x", lede: "x", corporate: { href: "https://example.com/lifeos", label: "x" } } });
+    expect(elsewhere.flagship).toBeNull();
+    expect(elsewhere.warnings.join(" ")).toMatch(/hakmicapitalgroup\.com/);
+    const price = resolveStorefront(c, { ...base, flagship: { product: "hcg-lifeos", eyebrow: "x", headline: "x", lede: "x", price: 699 } });
+    expect(price.flagship).toBeNull(); // the storefront never carries a price
   });
 
   it("ignores drafts, merged and unknown products, and never fails the page on a bad file", () => {
