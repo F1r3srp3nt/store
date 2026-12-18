@@ -91,3 +91,45 @@ Store-side notes:
 - **St-10** is off by default.
 - **St-7:** claiming is now off by default. If the A1 procedure exercises claiming, its Store configuration must set
   `HCG_STORE_GUEST_CLAIMS=enabled`. Otherwise expect `claim_not_available`. No other A1 step changes.
+
+## 7. Interface for the verification rehearsal (S-T2, `testenv/qualify-verification.ts`)
+
+Store head: `df6a43c`. St-4 and St-7 to St-10 pass, with J1 to J7 on the Store side.
+
+1. **Creating the one verification order.** Two steps. The order itself is created by the **running Store server**,
+   never written directly into its database.
+   - **Configuration.** Both the server and the command read the same environment:
+     - `HCG_STORE_DATA_DIR`;
+     - `HCG_STORE_GUEST_COMMERCE=test`;
+     - `HCG_STORE_GUEST_PAYMENTS=hcg-payments`, with `HCG_STORE_PAYMENT_PROVIDER=hcg-payments`,
+       `HCG_STORE_PAYMENTS_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` and `_EVENTS_SECRET`, as in the A1 stack;
+     - `HCG_STORE_VERIFICATION_OFFER=authorized`;
+     - `HCG_STORE_VERIFICATION_AUTHORIZATION_REF=<the same ref as your window>`;
+     - `HCG_STORE_VERIFICATION_EMAIL=<support address>`.
+   - **Step 1:** `npm run verification -- link`, or `node server-dist/verification.mjs link` on a built server. It
+     prints JSON `{ url, expiresAt }`: a one-time Store link, valid 30 minutes. Only its hash is stored.
+   - **Step 2:** `POST <url>` to the Store with `Content-Type: application/x-www-form-urlencoded`,
+     `Origin: <HCG_STORE_PUBLIC_ORIGIN>` and body `never_pay=yes`. The Store then calls your
+     `POST /v1/store-orders/payment-requests`. It answers:
+     - `200`: created (expired, or expiry pending);
+     - `409`: your refusal, for example `verification_not_open`, or this authorization already used;
+     - `502`: your answer did not match VO-1, so the order was cancelled;
+     - `410`: the link was used or expired;
+     - `404`: the flag is off.
+2. **Catalogue.** No Store fixture is needed. The verification offer is built into the Store and deliberately kept out
+   of the catalogue and the offers file. `writeTestCatalogue` needs nothing for the Store. Only your catalogue needs
+   the product.
+3. **What the Store records.**
+   - **The order:** one row in `orders` with `verification_ref = <ref>` and `status = 'expired'`, plus
+     `payment_request_id` and `payment_mode`.
+   - **`order_events`:** `created` (cause `verification_offer`), then `awaiting_payment`, then `expired` (cause
+     `payment_request_expired_at_creation`).
+   - **Your later `payment_request.expired`:** recorded in `payment_event_receipts` with outcome `ignored`.
+   - **Operator commands:** `verification -- audit` returns the ids-only trail. `verification -- reconcile` returns
+     JSON `{ result: "ok" | "pending" | "discrepancy", orders, problems }`, compared with your read-back, and exits 1
+     unless the result is `ok`.
+4. **No checkout URL, ever.**
+   - The Store never prints, logs or stores a checkout URL: not in the order, the audit, the response page or the
+     commands.
+   - If an answer carried one, the Store would cancel the order.
+   - The only URL the `link` command prints is the Store's own one-time link.
