@@ -106,33 +106,59 @@ const expectNoFabrication = (container: HTMLElement) => {
 };
 
 describe("store pages with the shipped catalogue", () => {
-  it("home: compact hero, featured products, jailbreak collection, every listed product and honest guidance", async () => {
+  it("home (STORE-UX-003): compact hero, LifeOS flagship, released software, a selection of what is coming, one ecosystem section, latest releases", async () => {
     const { container } = renderAt("/");
     expect(await screen.findByRole("heading", { level: 1, name: /HCG Store/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Browse Products/ })).toHaveAttribute("href", "/apps");
-    expect(screen.getByRole("heading", { name: "Featured products" })).toBeInTheDocument();
-    const jb = screen.getByRole("heading", { name: /Packages for jailbroken iPhone and iPad/ }).closest("section")!;
-    expect(within(jb).getByRole("heading", { name: "HCG Terminal Unleashed" })).toBeInTheDocument();
-    expect(within(jb).getAllByRole("link", { name: /View on HCG Repo/ }).map((a) => a.getAttribute("href"))).toEqual([
-      "https://repo.hakmicapitalgroup.com/products/hcg-terminal-unleashed/",
-      "https://repo.hakmicapitalgroup.com/products/hcg-nexus/",
+    // The order the founder set: hero, flagship (with the Founding Edition), available, marketplace, upcoming, explore, latest.
+    const h2 = [...container.querySelectorAll("main h2")].map((h) => h.textContent?.trim());
+    expect(h2).toEqual([
+      "HCG LifeOS: Turn your ambitions into an adventure.",
+      "Available now",
+      "The next generation of software distribution",
+      "Coming to HCG Store",
+      "Browse by category",
+      "One store. Every HCG application.",
+      "Latest releases",
     ]);
-    const all = screen.getByRole("heading", { name: "All products" }).closest("section")!;
-    expect(within(all).getAllByRole("listitem")).toHaveLength(11); // RePrompter is now part of Clarity; drafts are never listed
-    expect(within(all).queryByText("HCG RePrompter")).toBeNull();
-    // Ecosystem gateway: every listed product linked to its page, the latest release, and how access really works.
+    const flagship = screen.getByRole("heading", { level: 2, name: /Turn your ambitions into an adventure/ }).closest("section")!;
+    expect(within(flagship).getByText(/Transform everyday objectives into quests/)).toBeInTheDocument();
+    expect(within(flagship).getByRole("img", { name: /HCG LifeOS banner/ })).toBeInTheDocument();
+    expect(flagship.querySelector(".flagship__shot img[src*='/media/products/hcg-lifeos/screens/']")).not.toBeNull();
+    expect(within(flagship).getByText("Screenshot")).toBeInTheDocument();
+    expect(within(flagship).getByRole("heading", { name: "The Founding Edition." })).toBeInTheDocument();
+    // LifeOS is a Mac app, never described as a replacement for the operating system.
+    expect(flagship.textContent).not.toMatch(/replac\w* (macOS|your operating system)|operating system for your Mac/i);
+    // Released software only, and not the flagship again.
+    const available = screen.getByRole("heading", { name: "Available now" }).closest("section")!;
+    expect(within(available).getByText("HCG Mail")).toBeInTheDocument();
+    expect(available.querySelectorAll("[data-product-id]")).toHaveLength(1);
+    // A selection of upcoming products: four, none released, not the flagship.
+    const upcoming = screen.getByRole("heading", { name: "Coming to HCG Store" }).closest("section")!;
+    expect([...upcoming.querySelectorAll("[data-product-id]")].map((e) => e.getAttribute("data-product-id"))).toEqual([
+      "hcg-executable-maker", "hcg-terminal", "hcg-server", "hcg-clarity",
+    ]);
+    // The homepage is not the full inventory: no "All products" list, no area tabs, no jailbreak block.
+    expect(screen.queryByRole("heading", { name: "All products" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Areas" })).toBeNull();
+    // One ecosystem section: every listed product linked, and the integration explorer one click away.
     const gateway = screen.getByRole("heading", { name: "One store. Every HCG application." }).closest("section")!;
+    expect(gateway.id).toBe("ecosystem");
     const nodes = gateway.querySelectorAll(".constellation-node__link");
-    expect(nodes).toHaveLength(11);
+    expect(nodes).toHaveLength(11); // RePrompter is now part of Clarity; drafts are never listed
     expect([...nodes].map((a) => a.getAttribute("href"))).toContain("/apps/hcg-mail");
     expect(within(gateway).getByRole("img", { name: "HCG Store" })).toBeInTheDocument();
-    const latest = within(gateway).getByRole("heading", { name: "Latest releases" }).closest("section")!;
+    const explore = gateway.querySelector("details.gateway__explore")!;
+    expect(explore).not.toHaveAttribute("open");
+    expect(within(explore as HTMLElement).getByText("How HCG products connect")).toBeInTheDocument();
+    // Latest release information, with how access works folded beneath it.
+    const latest = screen.getByRole("heading", { name: "Latest releases" }).closest("section")!;
     expect(within(latest).getByText("HCG Mail")).toBeInTheDocument();
     expect(latest.textContent).toMatch(/1\.0\.0-beta\.1 · Public beta/);
     expect(latest.textContent).toMatch(/Windows x64/);
     expect(latest.textContent).toMatch(/Free/);
     for (const t of ["Public browsing", "Free downloads, no account", "Downloads with your HCG account", "Licensed products", "HCG Connect", "Purchases"]) {
-      expect(within(gateway).getByRole("heading", { name: t })).toBeInTheDocument();
+      expect(within(latest).getByRole("heading", { name: t })).toBeInTheDocument();
     }
     // The old blanket claims are gone.
     expect(container.textContent).not.toMatch(/Downloads are not available yet|Every download requires|Downloads will require/);
@@ -152,6 +178,7 @@ describe("store pages with the shipped catalogue", () => {
     window.localStorage.clear();
     const { container } = renderAt("/");
     await screen.findByRole("heading", { level: 1, name: /HCG Store/ });
+    await screen.findByRole("list", { name: "LifeOS pricing" }); // the flagship's prices have loaded
     const before = container.querySelector("main")!.textContent;
     fireEvent.click(screen.getAllByRole("button", { name: "Theme" })[0]!);
     const group = screen.getAllByRole("group", { name: "Theme" })[0]!;
@@ -170,26 +197,26 @@ describe("store pages with the shipped catalogue", () => {
   it("collapses homepage sections without eligible content (no news or campaigns exist; one published release)", async () => {
     renderAt("/");
     await screen.findByRole("heading", { level: 1, name: /HCG Store/ });
-    expect(within(screen.getByRole("heading", { name: "New releases" }).closest("section")!).getByText("HCG Mail")).toBeInTheDocument();
-    expect(within(screen.getByRole("heading", { name: "Recently updated" }).closest("section")!).getByText("HCG Mail")).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { name: "Available now" }).closest("section")!).getByText("HCG Mail")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Announcements" })).toBeNull();
     expect(screen.queryByText("Sponsored")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Upcoming technology" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "How HCG products connect" })).toBeInTheDocument();
-    expect(screen.getByRole("tablist", { name: "Areas" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Coming to HCG Store" })).toBeInTheDocument();
+    expect(screen.getByText("How HCG products connect")).toBeInTheDocument();
     expect(screen.queryByText(/HCG ADS|Signal Contractor|System Tester/)).toBeNull(); // drafts stay hidden
   });
 
-  it("navigation offers Discover, Products, Categories, Platforms, New releases, HCG Repo and Account", async () => {
+  it("navigation offers Discover, the LifeOS flagship, Products, Categories, Platforms, New releases, HCG Repo and Account", async () => {
     renderAt("/");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Discover", "Products", "New releases", "HCG Repo", "Account"]);
+    await within(nav).findByRole("link", { name: "LifeOS" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Discover", "LifeOS", "Products", "New releases", "HCG Repo", "Account"]);
+    expect(within(nav).getByRole("link", { name: "LifeOS" })).toHaveAttribute("href", "/apps/hcg-lifeos");
     expect(within(nav).getByRole("button", { name: "Categories" })).toHaveAttribute("aria-expanded", "false");
     expect(within(nav).getByRole("button", { name: "Platforms" })).toBeInTheDocument();
   });
 
-  it("home hero: banner first, then the wordmark heading, attribution, tagline, lead and actions", async () => {
-    renderAt("/");
+  it("home hero (STORE-UX-003): the banner carries the brand once, then tagline, lead and actions; no spotlight carousel", async () => {
+    const { container } = renderAt("/");
     const h1 = await screen.findByRole("heading", { level: 1, name: "HCG Store" });
     const banner = screen.getByRole("img", { name: /HCG STORE wordmark/ });
     expect(banner).toHaveAttribute("loading", "eager");
@@ -198,30 +225,27 @@ describe("store pages with the shipped catalogue", () => {
     expect(banner.getAttribute("srcset")).toMatch(/hcg-store-hero-800\.webp 800w/);
     expect(banner.closest("picture")?.querySelector('source[type="image/avif"]')?.getAttribute("srcset")).toMatch(/hcg-store-hero-2172\.avif 2172w/);
     expect(screen.getAllByText("Illustration").length).toBeGreaterThan(0);
-    // The wordmark image is decorative inside the h1; the heading's name comes from its text.
-    const wordmark = h1.querySelector("img")!;
-    expect(wordmark).toHaveAttribute("alt", "");
-    expect(wordmark.getAttribute("src")).toMatch(/hcg-store-wordmark-dark-1440\.webp$/);
-    // Document order: banner, wordmark heading, attribution, tagline, lead, Browse Products, Explore the ecosystem.
+    // The banner already shows the wordmark and "A Hakmi Capital Group Platform": neither is repeated beneath it.
+    expect(h1).toHaveClass("visually-hidden");
+    expect(h1.querySelector("img")).toBeNull();
     const hero = h1.closest("section")!;
+    expect(within(hero).queryByText("A Hakmi Capital Group Platform")).toBeNull();
+    expect(container.querySelector(".spotlight")).toBeNull();
     const order = [
       banner,
       h1,
-      within(hero).getByText("A Hakmi Capital Group Platform"),
       within(hero).getByText("The marketplace of an interconnected future"),
       within(hero).getByText(/Apps, infrastructure, security instruments/),
       within(hero).getByRole("link", { name: /Browse Products/ }),
       within(hero).getByRole("link", { name: "Explore the ecosystem" }),
     ];
     for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(hero).queryByText(/^Hakmi Capital Group$/)).toBeNull();
-    // Failures leave the heading readable.
-    fireEvent.error(wordmark);
-    expect(h1.querySelector("img")).toBeNull();
-    expect(within(h1).getByText("HCG Store")).not.toHaveClass("visually-hidden");
+    // If the banner cannot load, the heading itself becomes the visible brand line.
     fireEvent.error(banner);
     expect(screen.queryByRole("img", { name: /HCG STORE wordmark/ })).toBeNull();
-    expect(screen.getByRole("heading", { level: 1, name: "HCG Store" })).toBeInTheDocument();
+    const fallback = screen.getByRole("heading", { level: 1, name: "HCG Store" });
+    expect(fallback).not.toHaveClass("visually-hidden");
+    expect(within(fallback).getByText("HCG Store")).toHaveClass("hero3__brandline");
   });
 
   it("product page shows 'Coming soon', editions, and 'Downloads are not available yet.' (HCG Mail before its release)", async () => {

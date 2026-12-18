@@ -107,22 +107,21 @@ test.describe("motion", () => {
     await expect(page.locator("html")).toHaveAttribute("data-effects", "off");
   });
 
-  test("the spotlight can be paused and moved by hand", async ({ page }) => {
+  test("the hero has no rotating carousel (STORE-UX-003)", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(REAL + "/");
-    await page.getByRole("button", { name: /Pause/ }).click();
-    await expect(page.getByRole("button", { name: /Play/ })).toBeVisible();
-    await page.getByRole("button", { name: "Show HCG Server" }).click();
-    await expect(page.locator(".spotlight__title")).toHaveText("HCG Server");
+    await expect(page.getByRole("heading", { level: 2, name: /Turn your ambitions into an adventure/ })).toBeVisible();
+    await expect(page.locator(".spotlight")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Pause/ })).toHaveCount(0);
   });
 });
 
 test.describe("honest homepage", () => {
   test("drafts, releases, news and campaigns appear only when the data supports them", async ({ page }) => {
     await page.goto(REAL + "/");
-    await expect(page.getByRole("heading", { name: "Upcoming technology" })).toBeVisible();
-    // One release exists (HCG Mail 1.0.0-beta.1, published in HCG Store and current): New releases shows exactly it.
-    const newReleases = page.getByRole("heading", { name: "New releases" }).locator("xpath=ancestor::section[1]");
+    await expect(page.getByRole("heading", { name: "Coming to HCG Store" })).toBeVisible();
+    // One release exists (HCG Mail 1.0.0-beta.1, published in HCG Store and current): Available now shows exactly it.
+    const newReleases = page.getByRole("heading", { name: "Available now" }).locator("xpath=ancestor::section[1]");
     await expect(newReleases).toContainText("HCG Mail");
     await expect(newReleases.getByRole("heading", { level: 3 })).toHaveCount(1);
     await expect(page.getByRole("heading", { name: "Announcements" })).toHaveCount(0);
@@ -134,6 +133,8 @@ test.describe("honest homepage", () => {
 
   test("ecosystem explorer: choosing a product shows its stated, planned integrations", async ({ page }) => {
     await page.goto(REAL + "/");
+    // One click away since STORE-UX-003: the explorer is folded inside the ecosystem section.
+    await page.getByText("How HCG products connect").click();
     await page.getByRole("button", { name: "HCG Sentinel", exact: true }).click();
     const detail = page.locator(".eco__detail");
     await expect(detail).toContainText("HCG Server");

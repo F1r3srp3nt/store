@@ -11,20 +11,17 @@ import { useThemeId } from "../../theme/ThemeContext";
 import { storefrontStatus } from "../Badges";
 import { IconArrowRight } from "../Icons";
 import { ProductMark } from "../ProductArt";
+import { EcosystemExplorer } from "./EcosystemExplorer";
 
 /**
- * The bottom of the homepage: the HCG ecosystem as a constellation around the official HCG STORE wordmark (every
- * public product, linked to its page, with its real status), the latest approved releases, and how access really
- * works (from what HCG Store's server reports as switched on). Decorative motion is CSS only and stops for reduced
- * motion or when effects are off.
+ * The HCG ecosystem on the homepage (STORE-UX-003: one ecosystem section instead of two): every public product as a
+ * constellation around the official HCG STORE wordmark, linked to its page with its real status, and, one click away,
+ * the explorer of stated integrations (solid lines available today, dashed lines planned). Decorative motion is CSS
+ * only and stops for reduced motion or when effects are off.
  */
 export function EcosystemGateway({ catalogue }: { catalogue: Catalogue }) {
-  const health = useStoreHealth();
-  const h = health.status === "ready" ? health.health : null;
-  const lanes = accessLanes(catalogue, h);
-  const anonymous = new Set(h && h.protectedDownloads !== "disabled" ? (h.anonymousFreeProducts ?? []) : []);
   return (
-    <section className="gateway" aria-labelledby="gateway-title" data-reveal>
+    <section id="ecosystem" className="gateway" aria-labelledby="gateway-title" data-reveal>
       <div className="gateway__circuit" aria-hidden="true" />
       <div className="page-width gateway__inner">
         <header className="gateway__head">
@@ -36,41 +33,63 @@ export function EcosystemGateway({ catalogue }: { catalogue: Catalogue }) {
             Each product below is a real HCG application with its current status. Select one to open its page.
           </p>
         </header>
-
         <Constellation catalogue={catalogue} />
+        <details className="gateway__explore">
+          <summary>
+            <span className="gateway__explore-title">How HCG products connect</span>
+            <span className="gateway__explore-hint">Integrations each product&apos;s own data states. Solid lines are available today; dashed lines are planned.</span>
+          </summary>
+          <div className="gateway__explore-body">
+            <EcosystemExplorer catalogue={catalogue} />
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+}
 
-        <div className="gateway__grid">
-          <LatestReleases catalogue={catalogue} anonymous={anonymous} />
-          <section className="gateway-access" aria-labelledby="access-title">
-            <h3 id="access-title" className="gateway__subtitle">
-              How access works
-            </h3>
-            <ul className="access-lanes">
-              {lanes.map((l) => (
-                <li key={l.id} className={`access-lane access-lane--${l.tone}`} data-lane={l.id}>
-                  <p className="access-lane__state">
-                    <span className="access-lane__dot" aria-hidden="true" />
-                    {l.state}
+/**
+ * Latest release information: the newest releases approved in HCG Store, and how access really works (from what HCG
+ * Store's server reports as switched on), folded away so it does not repeat on every visit.
+ */
+export function LatestSection({ catalogue }: { catalogue: Catalogue }) {
+  const health = useStoreHealth();
+  const h = health.status === "ready" ? health.health : null;
+  const lanes = accessLanes(catalogue, h);
+  const anonymous = new Set(h && h.protectedDownloads !== "disabled" ? (h.anonymousFreeProducts ?? []) : []);
+  return (
+    <section className="section page-width latest" aria-labelledby="latest-title" data-reveal>
+      <div className="latest__grid">
+        <LatestReleases catalogue={catalogue} anonymous={anonymous} />
+        <details className="gateway-access latest__access">
+          <summary className="gateway__subtitle" id="access-title">
+            How access works
+          </summary>
+          <ul className="access-lanes">
+            {lanes.map((l) => (
+              <li key={l.id} className={`access-lane access-lane--${l.tone}`} data-lane={l.id}>
+                <p className="access-lane__state">
+                  <span className="access-lane__dot" aria-hidden="true" />
+                  {l.state}
+                </p>
+                <h4 className="access-lane__title">{l.title}</h4>
+                <p className="access-lane__text">{l.text}</p>
+                {l.products.length > 0 && (
+                  <p className="access-lane__links">
+                    {l.products.map((p) => (
+                      <Link key={p.slug} to={`/apps/${p.slug}`} className="text-link">
+                        {p.name} <IconArrowRight />
+                      </Link>
+                    ))}
                   </p>
-                  <h4 className="access-lane__title">{l.title}</h4>
-                  <p className="access-lane__text">{l.text}</p>
-                  {l.products.length > 0 && (
-                    <p className="access-lane__links">
-                      {l.products.map((p) => (
-                        <Link key={p.slug} to={`/apps/${p.slug}`} className="text-link">
-                          {p.name} <IconArrowRight />
-                        </Link>
-                      ))}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <Link to="/getting-started" className="text-link">
-              How downloads, verification and accounts work <IconArrowRight />
-            </Link>
-          </section>
-        </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <Link to="/getting-started" className="text-link">
+            How downloads, verification and accounts work <IconArrowRight />
+          </Link>
+        </details>
       </div>
     </section>
   );
@@ -172,10 +191,11 @@ function confirmedPlatforms(p: Product): string[] {
 function LatestReleases({ catalogue, anonymous }: { catalogue: Catalogue; anonymous: Set<string> }) {
   const items = newReleases(catalogue).slice(0, 3);
   return (
-    <section className="gateway-latest" aria-labelledby="latest-title">
-      <h3 id="latest-title" className="gateway__subtitle">
+    <div className="gateway-latest">
+      <p className="eyebrow">Release information</p>
+      <h2 id="latest-title" className="section__title">
         Latest releases
-      </h3>
+      </h2>
       {items.length === 0 ? (
         <p className="muted">No release has been approved in HCG Store yet.</p>
       ) : (
@@ -211,6 +231,6 @@ function LatestReleases({ catalogue, anonymous }: { catalogue: Catalogue; anonym
       <Link to="/apps?availability=released" className="text-link">
         All released products <IconArrowRight />
       </Link>
-    </section>
+    </div>
   );
 }

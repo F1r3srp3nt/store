@@ -16,6 +16,7 @@ import "./styles/launch.css";
 import "./styles/showcase.css";
 import "./styles/gateway.css";
 import "./styles/marketplace.css";
+import "./styles/flagship.css";
 import "./styles/admin.css";
 import { App } from "./App";
 

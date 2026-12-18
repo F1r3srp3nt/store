@@ -461,7 +461,7 @@
         "founding": {
           "offerId": "lifeos-founding-player",
           "headline": "The Founding Edition.",
-          "text": "The first generation of LifeOS players, at an introductory price for a limited time. One payment for a perpetual LifeOS licence for Mac, with no subscription.",
+          "text": "The first generation of LifeOS players, at an introductory price for the first 30 days after pre-orders open. One payment for a perpetual LifeOS licence for Mac, with no subscription.",
           "includes": [
             {
               "title": "Perpetual LifeOS licence for Mac",
@@ -551,7 +551,7 @@
             "lifeos-founding-player",
             "lifeos-standalone"
           ],
-          "campaign": "The Founding Edition is offered at its introductory price for a limited period at launch. HCG Payments decides when the campaign opens and closes, and HCG Store shows and enforces those dates. When the campaign ends, the Standard Edition is the price for everyone. Until pre-orders open, both prices are announced, not on sale.",
+          "campaign": "The Founding price applies for 30 full calendar days after the day pre-orders officially open (Oslo time); announcing the campaign does not start it. HCG Payments decides when it opens and closes, and HCG Store shows and enforces those dates. Afterwards the Standard Edition is the price for everyone. Until pre-orders open, both prices are announced, not on sale.",
           "notes": [
             "The Standard Edition price is the planned regular price after the Founding campaign. It is not a previous selling price."
           ]

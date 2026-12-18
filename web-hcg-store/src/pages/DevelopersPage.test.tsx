@@ -47,17 +47,21 @@ function expectNothingUnapproved(text: string) {
   }
 }
 
-describe("homepage announcement", () => {
-  it("is the first section after the hero, configured in storefront.json", () => {
-    expect(storefrontDoc.sections[0]).toBe("marketplace");
+describe("homepage announcement (compact since STORE-UX-003)", () => {
+  it("follows the flagship and released software, and comes before what is coming (storefront.json)", () => {
+    const sections = storefrontDoc.sections as string[];
+    expect(sections.indexOf("marketplace")).toBeGreaterThan(sections.indexOf("flagship"));
+    expect(sections.indexOf("marketplace")).toBeGreaterThan(sections.indexOf("available"));
+    expect(sections.indexOf("marketplace")).toBeLessThan(sections.indexOf("upcoming"));
   });
 
-  it("shows the founder-approved text word for word and links to /developers", async () => {
+  it("shows the first approved paragraph and the short facts, and links to /developers for the full text", async () => {
     renderAt("/");
     const section = (await screen.findByRole("heading", { level: 2, name: ANNOUNCEMENT.title })).closest("section")!;
     const s = within(section);
     expect(s.getByText(`${MARKETPLACE_NAME} · In development`)).toBeTruthy();
-    for (const p of ANNOUNCEMENT.paragraphs) expect(s.getByText(p)).toBeTruthy();
+    expect(s.getByText(ANNOUNCEMENT.paragraphs[0])).toBeTruthy();
+    expect(s.getByText(KEY_FACTS.official)).toBeTruthy();
     expect(s.getByText("Applications coming soon")).toBeTruthy();
     expect(s.getByRole("link", { name: /Collaborative Distribution Programme/ }).getAttribute("href")).toBe("/developers");
     expect(section.querySelectorAll("form, input, textarea, select, button").length).toBe(0);

@@ -12,7 +12,7 @@ const SIZES_ATTR = "(max-width: 1240px) 100vw, 1080px";
  * aspect ratio — never cropped or stretched — so the "HCG STORE · A HAKMI CAPITAL GROUP PLATFORM" lettering
  * stays intact at every width. AVIF first, WebP fallback; it is marketing illustration, so it is labelled.
  */
-export function HeroBanner() {
+export function HeroBanner({ onFail }: { onFail?: () => void } = {}) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   return (
@@ -30,7 +30,10 @@ export function HeroBanner() {
           loading="eager"
           fetchPriority="high"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => {
+            setFailed(true);
+            onFail?.();
+          }}
         />
       </picture>
       <figcaption className="art-label">Illustration</figcaption>

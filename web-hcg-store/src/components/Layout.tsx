@@ -12,7 +12,7 @@ import { AmbientBackground } from "../theme/AmbientBackground";
 import { ThemeProvider, useThemeId } from "../theme/ThemeContext";
 import { resolveStorefront } from "../storefront/config";
 import { ThemeChoices, ThemeMenu } from "../theme/ThemeMenu";
-import { IconChevronDown, IconClose, IconControl, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconUser } from "./Icons";
+import { IconChevronDown, IconClose, IconControl, IconExternal, IconGrid, IconMenu, IconNew, IconOrbit, IconSearch, IconSpark, IconUser } from "./Icons";
 import { canAdminister, PublishingAccessProvider, usePublishingAccess } from "../admin/publishing-access";
 import { RouteFocus } from "./RouteFocus";
 
@@ -29,6 +29,20 @@ function useFacets() {
     (x) => x.count > 0,
   );
   return { categories, platforms };
+}
+
+/**
+ * The homepage flagship (storefront.json `flagship`), linked from the header and footer so it is one click away from
+ * every page. "loading" until the catalogue is ready (the header keeps its place, so nothing shifts); null when no
+ * flagship is configured.
+ */
+function useFlagshipLink(): { to: string; label: string } | "loading" | null {
+  const state = useCatalogueState();
+  if (state.status === "loading") return "loading";
+  if (state.status !== "ready") return null;
+  const product = resolveStorefront(state.catalogue).flagship?.product;
+  if (!product) return null;
+  return { to: `/apps/${product.slug}`, label: product.name.replace(/^HCG\s+/, "") };
 }
 
 /** A header disclosure menu (Categories, Platforms). Links only; closes on navigation, Escape and outside clicks. */
@@ -118,6 +132,7 @@ function Shell() {
   const location = useLocation();
   const menuId = useId();
   const { categories, platforms } = useFacets();
+  const flagship = useFlagshipLink();
   useRevealObserver();
   useHashScroll();
   // NavLink ignores the query string, so the catalogue's own sections are matched here.
@@ -175,6 +190,20 @@ function Shell() {
                   Discover
                 </NavLink>
               </li>
+              {flagship === "loading" ? (
+                // Holds the flagship link's place while the catalogue loads, so the links after it do not jump.
+                <li className="site-nav__placeholder" aria-hidden="true">
+                  <span className="site-nav__link site-nav__link--flagship">LifeOS</span>
+                </li>
+              ) : (
+                flagship && (
+                  <li>
+                    <NavLink to={flagship.to} className="site-nav__link site-nav__link--flagship">
+                      {flagship.label}
+                    </NavLink>
+                  </li>
+                )
+              )}
               <li>
                 <Link to="/apps" className={`site-nav__link${section === "products" ? " active" : ""}`} aria-current={section === "products" ? "page" : undefined}>
                   Products
@@ -227,6 +256,7 @@ function Shell() {
           <nav aria-label="Primary (mobile)">
             <ul className="mobile-tiles">
               <MobileTile to="/" end icon={<IconOrbit />} label="Discover" />
+              {flagship && flagship !== "loading" && <MobileTile to={flagship.to} icon={<IconSpark />} label={flagship.label} />}
               <MobileTile to="/apps" icon={<IconGrid />} label="Products" active={section === "products"} />
               <MobileTile to="/apps?availability=released" icon={<IconNew />} label="New releases" active={section === "releases"} />
               <li>
@@ -539,7 +569,8 @@ function SiteFooter() {
 function footerProducts(catalogue: Catalogue) {
   const listed = listedProducts(catalogue);
   const store = resolveStorefront(catalogue);
-  const ids = [...store.spotlight, ...store.featured].map((p) => p.id);
+  // The flagship first, then the configured spotlight and featured products.
+  const ids = [...(store.flagship ? [store.flagship.product] : []), ...store.spotlight, ...store.featured].map((p) => p.id);
   return [...new Set(ids)].map((id) => listed.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p).slice(0, 3);
 }
 

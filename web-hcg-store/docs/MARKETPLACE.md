@@ -25,15 +25,16 @@ Any other working name stays internal until Legal Centre clears it. It is not us
 
 Everything public is in one file, `src/domain/marketplace.ts`; the components and tests read it.
 
-- **Homepage announcement:** `src/components/home/MarketplaceAnnouncement.tsx`.
-  - The founder-approved text, word for word.
-  - Short statements of where things stand (`KEY_FACTS`): the Collaborative Distribution Programme is coming soon;
-    developer applications are not open yet; the proposed distribution commission is 25%, subject to commercial and
-    legal approval (with its caveat). The approved text already says HCG Store remains the official destination.
+- **Homepage announcement:** `src/components/home/MarketplaceAnnouncement.tsx`, compact since STORE-UX-003
+  (docs/UX-003.md).
+  - The first approved paragraph word for word, then short statements of where things stand (`KEY_FACTS`): HCG Store
+    remains the official destination; the Collaborative Distribution Programme is coming soon; developer applications
+    are not open yet; the proposed distribution commission is 25%, subject to commercial and legal approval (with its
+    caveat). The full approved text is on `/developers`.
   - Labelled "HCG App Marketplace · In development", with an "Applications coming soon" status and a link to
     `/developers`.
-  - A homepage section like the others, placed first after the hero by `catalogue/storefront.json`
-    (`"marketplace"`). Remove it there to hide the announcement without a code change.
+  - A homepage section like the others, placed after the LifeOS flagship and the released software by
+    `catalogue/storefront.json` (`"marketplace"`). Remove it there to hide the announcement without a code change.
 - **`/developers`:** `src/pages/DevelopersPage.tsx`. "Applications coming soon", stating that applications are not
   open and that the page collects nothing. It shows:
   - the announcement, and how HCG Store and HCG App Marketplace differ;
