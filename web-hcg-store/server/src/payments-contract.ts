@@ -48,7 +48,7 @@ export interface PaymentRequestInput {
    * Payments to refund automatically, in full and once, a payment that succeeds after `expires_at`. Sent only for orders
    * whose offer carries licence entitlements (the Founding Player offer). Absent: a late payment is confirmed as today.
    */
-  late_payment_policy?: "refund";
+  late_payment_policy?: "refund" | "none";
   /**
    * delivery_consent=false (deferred delivery after the withdrawal period) is a PROPOSED amendment
    * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
@@ -298,6 +298,8 @@ export class SimulatedPayments implements PaymentGateway {
    * simulator knows no release of its own: in test mode the Store's approved release decides, so "awaiting_release"
    * is never a block here. `withdrawalOverride` (tests) replaces the record to exercise the Store's holds.
    */
+  /** Tests: HCG Payments' operator command `verification:open` (one payment request, then closed again). */
+  verificationWindowOpen = false;
   withdrawalOverride: ((storeOrderId: string, wire: ReturnType<typeof withdrawalWire>) => unknown) | null = null;
   private deliveryOf(r: PaymentRequestInput, row: { status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null; refunds?: string }) {
     const mode = r.terms.delivery_mode ?? "immediate";
@@ -344,6 +346,11 @@ export class SimulatedPayments implements PaymentGateway {
     }
     const price = this.priceOf(input.product.offer_id);
     if (!price || price.amount !== input.amount || price.currency !== input.currency) throw new GatewayError(422, "price_mismatch", "The amount is not this product's price.");
+    // HCG Payments' verification window (P-11), as the simulator stands in for it: closed unless opened, single use.
+    if (input.product.payments_product_id === "hcg-payments-verification") {
+      if (!this.verificationWindowOpen) throw new GatewayError(409, "verification_not_open", "The verification window is closed.");
+      this.verificationWindowOpen = false;
+    }
     const id = `spr_${randomToken(12)}`;
     const t = this.now();
     this.db.prepare("INSERT INTO simulated_payment_requests (id, idempotency_key, request, status, created_at, updated_at) VALUES (?, ?, ?, 'requires_payment', ?, ?)").run(id, idempotencyKey, JSON.stringify(input), t, t);

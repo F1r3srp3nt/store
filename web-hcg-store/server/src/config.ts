@@ -156,6 +156,20 @@ export interface GuestCommerceSettings {
    */
   claimsEnabled: boolean;
   /**
+   * St-10 (HCG Payments STORE-INTEGRATION-002 Q2): "at-fulfilment" (default) needs a licence-signing key before guest
+   * commerce is ready. "deferred-until-release" (HCG_STORE_LICENCE_ISSUANCE) runs with no signing key: only
+   * pre-orders of unreleased products can be bought (everything else is refused at order time, before any payment),
+   * and no licence is issued until the key ceremony configures a key before the release (Gate B). Choosing it is a
+   * founder decision: it relaxes the safeguard that a key exists before any sale.
+   */
+  licenceIssuance: "at-fulfilment" | "deferred-until-release";
+  /**
+   * St-4: the never-paid verification offer (verification-offer.ts). Null unless HCG_STORE_VERIFICATION_OFFER=authorized
+   * with the founder's authorization reference (HCG_STORE_VERIFICATION_AUTHORIZATION_REF) and HCG's support address as
+   * its only identity (HCG_STORE_VERIFICATION_EMAIL).
+   */
+  verificationOffer: { authorizationRef: string; email: string } | null;
+  /**
    * Public keys (no private key) still valid for verification besides the current signer, from
    * HCG_STORE_LICENSE_VERIFICATION_KEYS_FILE: retired keys and the announced next key (docs/contracts/hcg-license-v1.md).
    */
@@ -331,7 +345,7 @@ export const PRODUCTION_MAIL_TRANSPORTS: readonly string[] = [];
  */
 export function liveGuestCommerceProblems(
   env: Env,
-  s: { test: boolean; gateway: string; hcgPayments: boolean; mail: string; claims: string; licenceKey: { kid: string } | null },
+  s: { test: boolean; gateway: string; hcgPayments: boolean; mail: string; claims: string; licenceKey: { kid: string } | null; licenceIssuance?: string },
   approvedMailTransports: readonly string[] = PRODUCTION_MAIL_TRANSPORTS,
 ): string[] {
   const p: string[] = [];
@@ -346,7 +360,7 @@ export function liveGuestCommerceProblems(
   need(s.claims === "disabled", "account linking stays off at the opening (HCG_STORE_GUEST_CLAIMS must be disabled).");
   need(env.HCG_STORE_PAYMENTS_DEFERRED_DELIVERY === "agreed", "deferred delivery must be enabled (HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed).");
   need(env.HCG_STORE_PAYMENTS_PREORDERS === "agreed", "paid pre-orders must be agreed with HCG Payments (HCG_STORE_PAYMENTS_PREORDERS=agreed).");
-  need(!!s.licenceKey && !s.licenceKey.kid.startsWith("test-"), "a production licence-signing key must be configured (docs/LICENCE-KEY-CEREMONY.md).");
+  need((!!s.licenceKey && !s.licenceKey.kid.startsWith("test-")) || (!s.licenceKey && s.licenceIssuance === "deferred-until-release"), "a production licence-signing key must be configured (docs/LICENCE-KEY-CEREMONY.md), or licence issuance deferred until the release (HCG_STORE_LICENCE_ISSUANCE=deferred-until-release, a founder decision).");
   need(!!env.HCG_STORE_SECRET_KEY, "HCG_STORE_SECRET_KEY must be set: sealed customer data must stay readable across restarts.");
   const dir = env.HCG_STORE_DATA_DIR ?? "";
   need(dir.startsWith("/") && dir !== ":memory:", "HCG_STORE_DATA_DIR must be an absolute path to the production database volume.");
@@ -543,9 +557,24 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (mail === "test-capture" && !test) problems.push("Captured test mail can only be used in test mode.");
   const guestClaims = (env.HCG_STORE_GUEST_CLAIMS ?? "disabled").trim();
   if (guestClaims !== "disabled" && guestClaims !== "enabled") problems.push('HCG_STORE_GUEST_CLAIMS must be "disabled" or "enabled".');
+  const issuance = (env.HCG_STORE_LICENCE_ISSUANCE ?? "at-fulfilment").trim();
+  if (issuance !== "at-fulfilment" && issuance !== "deferred-until-release") problems.push('HCG_STORE_LICENCE_ISSUANCE must be "at-fulfilment" or "deferred-until-release".');
+  if (issuance === "deferred-until-release" && licenseKey && !licenseKey.kid.startsWith("test-")) problems.push("HCG_STORE_LICENCE_ISSUANCE=deferred-until-release is for running without a signing key: remove it once the key is configured.");
+  if (issuance === "deferred-until-release" && licenseKey?.kid.startsWith("test-") && !env.HCG_STORE_LICENSE_SIGNING_KEY && !env.HCG_STORE_LICENSE_SIGNING_KEY_FILE) licenseKey = null;
+  const vo = (env.HCG_STORE_VERIFICATION_OFFER ?? "disabled").trim();
+  let verificationOffer: GuestCommerceSettings["verificationOffer"] = null;
+  if (vo !== "disabled" && vo !== "authorized") problems.push('HCG_STORE_VERIFICATION_OFFER must be "disabled" or "authorized".');
+  if (vo === "authorized") {
+    const ref = env.HCG_STORE_VERIFICATION_AUTHORIZATION_REF?.trim() ?? "";
+    const email = env.HCG_STORE_VERIFICATION_EMAIL?.trim() ?? "";
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{2,63}$/.test(ref)) problems.push("The verification offer needs the founder's authorization reference (HCG_STORE_VERIFICATION_AUTHORIZATION_REF).");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push("The verification offer needs HCG's support address as its identity (HCG_STORE_VERIFICATION_EMAIL), never a customer's.");
+    if (guestMode === "disabled") problems.push("The verification offer needs guest commerce (HCG_STORE_GUEST_COMMERCE).");
+    if (ref && email) verificationOffer = { authorizationRef: ref, email };
+  }
   // St-9: live guest commerce. Every condition is checked and every failure is listed; the server does not start
   // with any of them unmet (docs/COMMERCIAL-READINESS-003.md §St-9). Setting it is a founder decision.
-  if (guestMode === "live") problems.push(...liveGuestCommerceProblems(env, { test, gateway: guestGateway, hcgPayments: !!hcgPayments, mail, claims: guestClaims, licenceKey: licenseKey }));
+  if (guestMode === "live") problems.push(...liveGuestCommerceProblems(env, { test, gateway: guestGateway, hcgPayments: !!hcgPayments, mail, claims: guestClaims, licenceKey: licenseKey, licenceIssuance: issuance }));
   const testPaymentWebhookSecret = env.HCG_STORE_TEST_PAYMENT_WEBHOOK_SECRET ?? (paymentProvider === "test" ? randomBytes(24).toString("hex") : null);
 
   const downloadsMode = env.HCG_STORE_PROTECTED_DOWNLOADS ?? "disabled";
@@ -732,6 +761,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
       licenseKey,
       licenceCanary: canary === "authorized",
       claimsEnabled: guestClaims === "enabled",
+      licenceIssuance: issuance === "deferred-until-release" ? "deferred-until-release" : "at-fulfilment",
+      verificationOffer,
       verificationKeys,
       mail,
       termsVersion: env.HCG_STORE_TERMS_VERSION ?? "draft-2026-12-13",

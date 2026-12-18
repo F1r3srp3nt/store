@@ -46,6 +46,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
 import type { Session } from "./sessions";
+import { VERIFICATION_LONG_STOP_MS, VERIFICATION_OFFER, VERIFICATION_ORDER_WINDOW_MS, audit as verificationAudit, issueVerificationLink, linkOf, reconcileVerification, verificationState } from "./verification-offer";
 
 export const ORDER_STATUSES = [
   "created", "awaiting_payment", "payment_processing", "payment_confirmed", "fulfillment_pending", "fulfilled",
@@ -116,6 +117,8 @@ interface OrderRow {
   payment_timing_hold: "held" | "resolved" | null;
   preorder_expected_delivery: number | null; preorder_long_stop: number | null;
   preorder_cancel: "requested" | "completed" | "failed" | null; preorder_cancel_reason: "customer" | "long_stop" | null;
+  /** St-4: the founder's authorization reference of a verification order; null for every real order. */
+  verification_ref: string | null;
   preorder_cancel_requested_at: number | null; preorder_cancel_updated_at: number | null; preorder_cancel_ref: string | null;
   preorder_released_at: number | null;
 }
@@ -274,6 +277,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const mailer: Mailer = createMailer(cfg, db, now);
   const emailHash = (email: string) => sha256Hex(`guest-email\n${cfg.secretKey.toString("base64")}\n${email}`);
   const priceOf = (offerId: string) => {
+    if (offerId === VERIFICATION_OFFER.offerId && g.verificationOffer) return { amount: VERIFICATION_OFFER.amount, currency: VERIFICATION_OFFER.currency };
     const o = registry.offers.find((x) => x.id === offerId);
     return o ? { amount: o.unitAmount, currency: o.currency } : null;
   };
@@ -317,7 +321,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const startup = liveStartupProblems(db, legal, legalReady);
     if (startup.length) throw new Error(`HCG Store refused to start live guest commerce:\n- ${startup.join("\n- ")}`);
   }
-  const ready = !!(g.enabled && gateway && signer && g.eventsSecret) && legalReady;
+  // St-10: without a signing key, guest commerce is ready only with licence issuance explicitly deferred until the
+  // release; then only pre-orders of unreleased products can be bought (createOrder).
+  const issuanceDeferred = g.licenceIssuance === "deferred-until-release" && !signer;
+  const ready = !!(g.enabled && gateway && (signer || issuanceDeferred) && g.eventsSecret) && legalReady;
   /** St-7: claiming into an HCG Connect account is its own switch, off by default (HCG_STORE_GUEST_CLAIMS). */
   const claimsAvailable = ready && g.claimsEnabled;
   const deferredAvailable = !!legal && g.paymentsAcceptDeferredDelivery;
@@ -368,6 +375,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const sets = Object.keys(extra).map((k) => `${k} = ?`);
     db.prepare(`UPDATE orders SET status = ?, updated_at = ?${sets.length ? ", " + sets.join(", ") : ""} WHERE id = ?`).run(to, t, ...(Object.values(extra) as (string | number | null)[]), o.id);
     db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, ?, ?)").run(o.id, t, o.status, to, cause, detail ? JSON.stringify(detail) : null);
+    // St-4: every state change of a verification order is in its audit too (ids and causes only).
+    if (o.verification_ref && o.status !== to) verificationAudit(db, t, o.verification_ref, `order_${to}`, o.id, { from: o.status, cause });
     return getOrder(o.id)!;
   }
 
@@ -425,6 +434,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     // Defence in depth: whoever calls, nothing held for the withdrawal period is delivered before HCG Payments' recorded
     // deliver_after, or while a withdrawal notice is pending.
     if (o.status === "payment_confirmed" && withdrawalHeld(o) && (!heldTimeReached(o) || (o.delivery_mode === "after-withdrawal-period" && o.withdrawal_requested_at !== null))) return o;
+    // St-4: a verification order never delivers, licenses or grants anything, whatever happens to its payment.
+    if (o.verification_ref) return o;
     // Pre-orders: nothing is delivered before the release, or once a cancellation (customer or long-stop) began.
     if (o.status === "payment_confirmed" && o.delivery_mode === "at-release" && !preorderDeliverable(o, releasedAt)) return o;
     if (o.status === "payment_confirmed") o = transaction(db, () => transition(o, "fulfillment_pending", "payment_confirmed"));
@@ -784,6 +795,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
     }
     const pre = isPreorder(offer);
+    // St-10: with licence issuance deferred (no signing key yet), only pre-orders delivered at their release can be
+    // bought; anything that would need a licence now is refused here, before any payment.
+    if (!signer && !pre) return errorJson(res, 409, "licence_issuance_deferred", "This product cannot be bought yet. Nothing was charged.");
     if (pre && !preordersAvailable) return errorJson(res, 409, "preorder_unavailable", "Pre-orders cannot be paid for yet. Nothing was charged.");
     const lang: LegalLanguage = body.language ?? "en";
     let legalDocs: SetDocument[] = [];
@@ -941,7 +955,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const c = o.guest_customer_id ? getCustomer(o.guest_customer_id) : undefined;
     return {
       orderId: o.id, reference: o.reference, status: o.status, customerType: o.customer_type,
-      product: { id: o.product_id, name: product?.name ?? o.product_id }, edition: o.edition_id ? { id: o.edition_id, name: edition?.name ?? o.edition_id } : null,
+      product: { id: o.product_id, name: product?.name ?? (o.verification_ref ? VERIFICATION_OFFER.name : o.product_id) }, verification: o.verification_ref !== null, edition: o.edition_id ? { id: o.edition_id, name: edition?.name ?? o.edition_id } : null,
       currency: o.currency, amount: o.amount, taxAmount: o.tax_amount, taxRateBasisPoints: o.tax_rate_bp, taxJurisdiction: o.tax_jurisdiction,
       createdAt: new Date(o.created_at).toISOString(), latePayment: !!o.late_payment,
       reservedUntil: new Date(o.expires_at).toISOString(),
@@ -1364,6 +1378,17 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 
   /** Fulfilment and notices after a payment decision, outside its transaction (a failure never undoes the payment). */
   function afterDecision(orderId: string, decision: string, view: PaymentRequestView) {
+    const vo = getOrder(orderId);
+    if (vo?.verification_ref) {
+      // St-4: a verification order is never paid. A payment that happens anyway is an incident: nothing is delivered,
+      // no confirmation is sent, and the full amount is refunded through the pre-order cancellation (one system refund,
+      // keyed per order, never sent twice). The long-stop refunds it otherwise.
+      if (vo.status === "payment_confirmed") {
+        verificationAudit(db, now(), vo.verification_ref, "payment_refused", vo.id, { decision, paymentRequest: vo.payment_request_id });
+        void requestPreorderRefund(vo.id, "customer").then((r) => verificationAudit(db, now(), vo.verification_ref!, "refund_requested", vo.id, { result: r }));
+      }
+      return;
+    }
     if (decision === "confirmed_founding_late") {
       notify(getOrder(orderId)!, "founding-late-refund", foundingLateText(getOrder(orderId)!));
     } else if (decision === "confirmed") {
@@ -1953,6 +1978,127 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       { "referrer-policy": "same-origin" });
   }
 
+  // ------------------------------------------------------------ St-4: the never-paid verification offer
+
+  /** The flag is on, guest commerce is ready, and this authorization's single verification is not spent. */
+  const verificationOn = () => ready && !!g.verificationOffer && !!gateway;
+
+  function verificationHtml(res: ServerResponse, status: number, title: string, bodyHtml: string) {
+    return html(res, status, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
+<style>body{font:16px system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem}.b{border:2px solid #b91c1c;padding:1rem;border-radius:.5rem}button,a.btn{font:inherit;padding:.6rem 1rem;display:inline-block;margin-top:.5rem}</style></head>
+<body><div class="b"><p><strong>HCG Payments verification — not for sale.</strong> This page is for HCG's own production check. Do not enter any payment details.</p>${bodyHtml}</div></body></html>`,
+      { "referrer-policy": "same-origin", "x-robots-tag": "noindex, nofollow" });
+  }
+
+  /**
+   * GET shows what the link does; POST (same origin) uses the link once: creates the verification store order and asks
+   * HCG Payments for its one payment request (the existing POST /v1/store-orders/payment-requests). The checkout URL is
+   * shown to this browser only, as a link (never logged or stored in the audit).
+   */
+  async function verificationPage(req: IncomingMessage, res: ServerResponse, token: string) {
+    // Off (flag, guest commerce or gateway): indistinguishable from any unknown path.
+    if (!verificationOn()) return errorJson(res, 404, "not_found", "Not found.");
+    const vo = g.verificationOffer!;
+    const link = linkOf(db, token);
+    if (!link || link.authorization_ref !== vo.authorizationRef) return errorJson(res, 404, "not_found", "Not found.");
+    const t = now();
+    if (link.used_at !== null || link.expires_at <= t) return verificationHtml(res, 410, "Verification link used", "<p>This one-time link has been used or has expired. Ask the operator for a new one if the verification has not run yet.</p>");
+    if (req.method !== "POST") {
+      const amount = `${(VERIFICATION_OFFER.amount / 100).toFixed(2)} ${VERIFICATION_OFFER.currency}`;
+      return verificationHtml(res, 200, "HCG Payments verification", `<p>Continuing creates one verification order (${escapeHtml(amount)}) and opens HCG Payments' hosted checkout once. Inspect the page, then close it <strong>without paying</strong>. HCG Payments expires it; nothing is delivered and no licence is issued.</p>
+<form method="post"><label><input type="checkbox" name="never_pay" value="yes" required> I will not enter payment details.</label><br><button>Create the verification order</button></form>`);
+    }
+    assertSameOrigin(req, cfg.publicOrigin);
+    if (new URLSearchParams(await readBody(req)).get("never_pay") !== "yes") return verificationHtml(res, 400, "Confirmation needed", "<p>Confirm that you will not enter payment details.</p>");
+    const ref = vo.authorizationRef;
+    const email = vo.email;
+    const hash = emailHash(email);
+    const created = transaction(db, () => {
+      // One use of the link, and one verification per authorization (checked and recorded in one transaction).
+      if (db.prepare("UPDATE verification_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").run(t, link.token_hash, t).changes !== 1) return { error: "link_used" as const };
+      const state = verificationState(db, ref);
+      if (state !== "open") {
+        verificationAudit(db, t, ref, "order_refused", null, { reason: state });
+        return { error: state };
+      }
+      let customer = db.prepare("SELECT * FROM guest_customers WHERE email_hash = ?").get(hash) as CustomerRow | undefined;
+      if (!customer) {
+        const cid = `gst_${randomToken(12)}`;
+        db.prepare("INSERT INTO guest_customers (id, email_hash, email_sealed, created_at) VALUES (?, ?, ?, ?)").run(cid, hash, seal(cfg.secretKey, email, `guest-email:${cid}`), t);
+        customer = getCustomer(cid)!;
+      }
+      const sessionToken = randomToken(32);
+      const sessionHash = sha256Hex(sessionToken);
+      db.prepare("INSERT INTO purchase_sessions (id_hash, kind, guest_customer_id, created_at, expires_at) VALUES (?, 'purchase', ?, ?, ?)").run(sessionHash, customer.id, t, t + PURCHASE_SESSION_MS);
+      const id = `ord_${randomToken(16)}`;
+      const reference = `HCG-V${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "X").slice(0, 3)}-${randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, "Y").slice(0, 4)}`;
+      const tax = includedTax(VERIFICATION_OFFER.amount, VERIFICATION_OFFER.tax.rateBasisPoints);
+      db.prepare(
+        `INSERT INTO orders (id, reference, customer_type, guest_customer_id, offer_id, product_id, edition_id, currency, amount, tax_amount, tax_rate_bp, tax_jurisdiction,
+           terms_version, delivery_consent_at, status, correlation_id, purchase_session_hash, created_at, expires_at, updated_at, delivery_mode, language, legal_set,
+           preorder_expected_delivery, preorder_long_stop, verification_ref)
+         VALUES (?, ?, 'guest', ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 'created', ?, ?, ?, ?, ?, 'at-release', NULL, NULL, NULL, ?, ?)`,
+      ).run(id, reference, customer.id, VERIFICATION_OFFER.offerId, VERIFICATION_OFFER.productId, VERIFICATION_OFFER.currency, VERIFICATION_OFFER.amount, tax, VERIFICATION_OFFER.tax.rateBasisPoints, VERIFICATION_OFFER.tax.jurisdiction,
+        g.termsVersion, `cor_${randomToken(12)}`, sessionHash, t, t + VERIFICATION_ORDER_WINDOW_MS, t, t + VERIFICATION_LONG_STOP_MS, ref);
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause) VALUES (?, ?, NULL, 'created', 'verification_offer')").run(id, t);
+      db.prepare("UPDATE verification_links SET order_id = ? WHERE token_hash = ?").run(id, link.token_hash);
+      verificationAudit(db, t, ref, "order_created", id, { reference, amount: VERIFICATION_OFFER.amount, currency: VERIFICATION_OFFER.currency, mode: cfg.mode });
+      return { order: getOrder(id)!, customer, sessionToken };
+    });
+    if ("error" in created) return verificationHtml(res, 409, "Verification not available", "<p>This verification has already been started or completed. Nothing was created.</p>");
+    const o = created.order;
+    const setCookie = { "set-cookie": cookie(purchaseCookie, created.sessionToken, PURCHASE_SESSION_MS) };
+    const input: PaymentRequestInput = {
+      contract: STORE_PAYMENTS_CONTRACT, store_order_id: o.id, order_reference: o.reference, correlation_id: o.correlation_id,
+      product: { store_product_id: o.product_id, store_edition_id: null, offer_id: o.offer_id, payments_product_id: VERIFICATION_OFFER.paymentsProductId, payments_price_id: null },
+      customer: { type: "guest", ref: created.customer.id, email }, currency: o.currency, amount: o.amount,
+      tax: { amount: o.tax_amount, rate_basis_points: o.tax_rate_bp, inclusive: true, jurisdiction: o.tax_jurisdiction },
+      expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS,
+      // VO-1: never released, no consent to early delivery, no late payment accepted.
+      late_payment_policy: "none",
+      terms: { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" },
+    };
+    let view: PaymentRequestView;
+    try {
+      view = await gateway!.create(input, `store-order:${o.id}`);
+    } catch (e) {
+      const code = e instanceof GatewayError ? e.code : "error";
+      transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code }));
+      verificationAudit(db, now(), ref, "payment_request_refused", o.id, { code });
+      return verificationHtml(res, 409, "Verification not started", `<p>HCG Payments did not start the verification (${escapeHtml(code)}). Nothing was created there and nothing was charged.</p>`, );
+    }
+    const checkoutOk = view.checkout_url !== null && (gateway!.kind === "simulated" ? view.checkout_url.startsWith("/api/v1/test-payments/") : safeCheckoutUrl(view.checkout_url));
+    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.status !== "requires_payment" || !checkoutOk || (cfg.mode === "test" && view.mode !== "test") || (cfg.mode !== "test" && view.mode !== "live")) {
+      transaction(db, () => transition(o, "cancelled", "payment_request_mismatch"));
+      verificationAudit(db, now(), ref, "payment_request_mismatch", o.id, { paymentRequest: view.id });
+      return verificationHtml(res, 502, "Verification not started", "<p>HCG Payments' answer did not match the order. It was cancelled; nothing was charged.</p>");
+    }
+    transaction(db, () => transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode }));
+    verificationAudit(db, now(), ref, "payment_request_created", o.id, { paymentRequest: view.id, mode: view.mode, expiresAt: view.expires_at });
+    return html(res, 200, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HCG Payments verification</title>
+<style>body{font:16px system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem}.b{border:2px solid #b91c1c;padding:1rem;border-radius:.5rem}</style></head>
+<body><div class="b"><p><strong>Verification order ${escapeHtml(o.reference)} created.</strong> Open the hosted checkout, inspect it, and close it <strong>without entering payment details</strong>.</p>
+<p><a href="${escapeHtml(view.checkout_url!)}" rel="noreferrer">Open the hosted checkout</a></p></div></body></html>`, { ...setCookie, "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
+  }
+
+  /** Operator: a one-time link for the founder (printed once by the verification CLI). */
+  function verificationLink(): { url: string; expiresAt: string } | { error: string } {
+    if (!verificationOn()) return { error: "verification_offer_off" };
+    const r = issueVerificationLink(db, g.verificationOffer!.authorizationRef, now());
+    if ("error" in r) return r;
+    return { url: `${cfg.publicOrigin}/api/v1/verification/${r.token}`, expiresAt: new Date(r.expiresAt).toISOString() };
+  }
+
+  /** V8: reconciliation with HCG Payments' read-back of each payment request. */
+  async function verificationReconcile(ref = g.verificationOffer?.authorizationRef) {
+    if (!ref) return null;
+    expireStale();
+    const prs = db.prepare("SELECT payment_request_id FROM orders WHERE verification_ref = ? AND payment_request_id IS NOT NULL").all(ref) as { payment_request_id: string }[];
+    const remote: Record<string, string | null> = {};
+    for (const { payment_request_id: id } of prs) remote[id] = gateway ? await gateway.get(id).then((v) => v.status, () => null) : null;
+    return reconcileVerification(db, ref, now(), remote);
+  }
+
   // ------------------------------------------------------------ routes
 
   async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -2023,12 +2169,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       send(res, 200, JSON.stringify(signRevocations(publicSigner, revocationIssuedAt(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
+    if ((match = /^\/api\/v1\/verification\/([A-Za-z0-9_-]{20,64})$/.exec(p)) && (m === "GET" || m === "POST")) return void (await verificationPage(req, res, match[1]!)), true;
     if ((match = /^\/api\/v1\/test-payments\/(spr_[A-Za-z0-9_-]{16})$/.exec(p)) && (m === "GET" || m === "POST")) return void (await testPaymentPage(req, res, match[1]!)), true;
     return false;
   }
 
   return {
-    route, ready, simulated, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
+    route, ready, simulated, verificationLink, verificationReconcile, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? (g.live ? "live" : `${cfg.mode}-mode`) : "disabled", accountLinking: claimsAvailable ? "enabled" : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */

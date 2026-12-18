@@ -1011,6 +1011,30 @@ const MIGRATIONS: string[] = [
      detail TEXT
    );
    CREATE TRIGGER mail_attempts_append_only BEFORE UPDATE ON mail_attempts BEGIN SELECT RAISE(ABORT, 'mail attempts are append-only'); END;`,
+  // 28: the never-paid verification offer (St-4, docs/COMMERCIAL-READINESS-003.md). A verification store order carries
+  // the founder's authorization reference; at most one per reference ever gets a payment request (one Checkout Session
+  // in HCG Payments). One-time operator links reach it; verification_audit is the append-only record of creation,
+  // expiry and reconciliation (ids only: no e-mail address, checkout URL or card data).
+  `ALTER TABLE orders ADD COLUMN verification_ref TEXT;
+   CREATE INDEX orders_verification_ref ON orders (verification_ref) WHERE verification_ref IS NOT NULL;
+   CREATE TABLE verification_links (
+     token_hash TEXT PRIMARY KEY,
+     authorization_ref TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     used_at INTEGER,
+     order_id TEXT
+   );
+   CREATE TABLE verification_audit (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at INTEGER NOT NULL,
+     authorization_ref TEXT NOT NULL,
+     order_id TEXT,
+     type TEXT NOT NULL,
+     detail TEXT
+   );
+   CREATE TRIGGER verification_audit_no_update BEFORE UPDATE ON verification_audit BEGIN SELECT RAISE(ABORT, 'the verification audit is append-only'); END;
+   CREATE TRIGGER verification_audit_no_delete BEFORE DELETE ON verification_audit BEGIN SELECT RAISE(ABORT, 'the verification audit is append-only'); END;`,
 ];
 
 /**

@@ -859,7 +859,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
     if ((p.startsWith("/api/v1/privacy/") || p.startsWith("/api/public/v1/privacy/declarations") || p === "/api/public/v1/privacy/requests/config" || /^\/api\/v1\/publishing\/releases\/rel-[a-f0-9]{16}\/privacy(?:-manifest)?$/.test(p)) && (await privacy.route(req, res, url))) return;
 
-    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p === "/api/v1/interest" || p.startsWith("/api/v1/interest/") || p.startsWith("/api/v1/test-payments/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/") || p === "/api/public/v1/legal/documents" || p.startsWith("/api/public/v1/legal/documents/")) && (await guest.route(req, res, url))) return;
+    if ((p.startsWith("/api/v1/orders") || p.startsWith("/api/v1/guest-") || p.startsWith("/api/v1/recovery/") || p.startsWith("/api/v1/claims") || p === "/api/v1/interest" || p.startsWith("/api/v1/interest/") || p.startsWith("/api/v1/test-payments/") || p.startsWith("/api/v1/verification/") || p === "/api/s2s/v1/payments/events" || p.startsWith("/api/public/v1/licences/") || p === "/api/public/v1/legal/documents" || p.startsWith("/api/public/v1/legal/documents/")) && (await guest.route(req, res, url))) return;
 
     if (p === "/api/v1/health" && m === "GET") {
       return json(res, 200, {
