@@ -97,7 +97,7 @@ const noWrites = () => {
 };
 
 describe("LifeOS page: inactive (before authorisation)", () => {
-  it("on a static host shows the announced prices and a visible but disabled 'Pre-order opening soon'", async () => {
+  it("on a static host shows the announced prices and a visible but disabled 'Pre-order (Soon)'", async () => {
     const { container } = renderAt("/apps/hcg-lifeos");
     expect(await screen.findByRole("heading", { level: 1, name: /Your life\. Your world\. Your progression\./ })).toBeInTheDocument();
     const p = await panel();
@@ -112,7 +112,8 @@ describe("LifeOS page: inactive (before authorisation)", () => {
     expect(within(p).queryByText(/per (month|year)|subscription plan/i)).toBeNull();
     expect(button()).toBeVisible();
     expect(button()).toBeDisabled();
-    expect(button()).toHaveTextContent("Pre-order opening soon");
+    expect(button()).toHaveTextContent("Pre-order (Soon)");
+    expect(button()).toHaveAttribute("data-purchase-state", "soon");
     expect(button()).toHaveAccessibleDescription(/Nothing can be bought or charged yet/);
     noCheckoutLink(container);
     expect(p.textContent).not.toMatch(DATE);
@@ -133,7 +134,7 @@ describe("LifeOS page: inactive (before authorisation)", () => {
     ["the server has no offers view (404)", "404" as Offers],
     ["the offers view fails", "fail" as Offers],
     ["the server gives prices but no button decision", doc([offer({ id: "lifeos-founding-player", status: "approved-for-sale", window: "open", purchasable: true })])],
-  ])("falls back to 'opening soon' when %s", async (_label, offers) => {
+  ])("falls back to 'Pre-order (Soon)' when %s", async (_label, offers) => {
     server = { offers };
     const { container } = renderAt("/apps/hcg-lifeos");
     const p = await panel();
@@ -167,7 +168,8 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     const link = await screen.findByTestId("preorder-button");
     expect(link.tagName).toBe("A");
     expect(link).toHaveAttribute("href", "/buy/hcg-lifeos?offer=lifeos-founding-player");
-    expect(link).toHaveTextContent(/^Pre-order Founding Edition · .*699/);
+    expect(link).toHaveTextContent(/^Pre-order Now\s*Founding Edition · .*699/);
+    expect(link).toHaveAttribute("data-purchase-state", "preorder");
     expect(within(p).getByText("Founding offer · open now")).toBeInTheDocument();
     expect(within(p).getByLabelText("Pre-order terms")).toHaveTextContent(/Paid pre-order/);
     expect(container.querySelector(".lx-sticky a")).toHaveAttribute("href", "/buy/hcg-lifeos?offer=lifeos-founding-player");
@@ -187,7 +189,7 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     const { container } = renderAt("/apps/hcg-lifeos");
     await panel();
     expect(button()).toBeDisabled();
-    expect(button()).toHaveTextContent("Pre-orders temporarily unavailable");
+    expect(button()).toHaveTextContent("Currently Unavailable");
     expect(screen.getByRole("status")).toHaveTextContent(/could not be confirmed right now, so nothing can be bought/);
     noCheckoutLink(container);
   });
@@ -199,7 +201,8 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     expect(within(p).getByText("The Founding Edition offer has ended.")).toBeInTheDocument();
     expect(within(p).queryByText(/699/)).toBeNull();
     expect(button()).toBeDisabled();
-    expect(button()).toHaveTextContent("Standard Edition opening soon");
+    expect(button()).toHaveTextContent("Founding Edition ended");
+    expect(button()).toHaveAttribute("data-purchase-state", "ended");
     noCheckoutLink(container);
   });
 
@@ -207,7 +210,7 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     const standard = offer({ id: "lifeos-standalone", status: "approved-for-sale", window: "open", purchasable: true });
     server = { offers: doc([standard], commerce({ state: "preorder-open", offerId: "lifeos-standalone", foundingEnded: true }), true) };
     renderAt("/apps/hcg-lifeos");
-    const link = await screen.findByRole("link", { name: /^Pre-order Standard Edition · .*999/ });
+    const link = await screen.findByRole("link", { name: /^Pre-order Now\s*Standard Edition · .*999/ });
     expect(link).toHaveAttribute("href", "/buy/hcg-lifeos?offer=lifeos-standalone");
     expect(screen.queryByRole("link", { name: /699/ })).toBeNull();
   });
@@ -216,7 +219,7 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     const standard = offer({ id: "lifeos-standalone", status: "approved-for-sale", window: "open", purchasable: true });
     server = { offers: doc([standard], commerce({ state: "available", offerId: "lifeos-standalone", foundingEnded: true }), true) };
     renderAt("/apps/hcg-lifeos");
-    const link = await screen.findByRole("link", { name: /^Buy Standard Edition · .*999/ });
+    const link = await screen.findByRole("link", { name: /^Purchase\s*Standard Edition · .*999/ });
     expect(link).toHaveAttribute("href", "/buy/hcg-lifeos?offer=lifeos-standalone");
     expect(screen.getByText("Available now")).toBeInTheDocument();
   });

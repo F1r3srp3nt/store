@@ -25,12 +25,15 @@ Any other working name stays internal until Legal Centre clears it. It is not us
 
 Everything public is in one file, `src/domain/marketplace.ts`; the components and tests read it.
 
-- **Homepage announcement:** `src/components/home/MarketplaceAnnouncement.tsx`.
-  - The founder-approved text, word for word.
+- **Homepage announcement:** `src/components/home/MarketplaceAnnouncement.tsx`, compact since STORE-UX-003
+  (docs/UX-003.md).
+  - The first approved paragraph word for word, then three short facts (`HOME_FACTS`): developers will be able to
+    apply, the proposed 25% commission (with its caveat), and that HCG Store remains the official destination. The
+    full approved text is on `/developers`.
   - Labelled "HCG App Marketplace · In development", with an "Applications coming soon" status and a link to
     `/developers`.
-  - A homepage section like the others, placed first after the hero by `catalogue/storefront.json`
-    (`"marketplace"`). Remove it there to hide the announcement without a code change.
+  - A homepage section like the others, placed after the LifeOS flagship and the released software by
+    `catalogue/storefront.json` (`"marketplace"`). Remove it there to hide the announcement without a code change.
 - **`/developers`:** `src/pages/DevelopersPage.tsx`. "Applications coming soon", stating that applications are not
   open and that the page collects nothing. It shows:
   - the announcement, and how HCG Store and HCG App Marketplace differ;
@@ -48,19 +51,18 @@ Everything public is in one file, `src/domain/marketplace.ts`; the components an
   - the text is verbatim;
   - nothing is collected: no form, input or button;
   - links stay inside HCG Store;
-  - no commission, comparison or internal name is published;
+  - the proposed commission appears only with its caveat, and no comparison or internal name is published;
   - iOS is mentioned only as not offered.
 - `e2e/store.spec.ts`: home → `/developers` at 1440 px and 320 px, no overflow, no form, no console errors.
 
 ## 3. Deliberately not public
 
-- **The proposed commission:**
+- **The proposed commission** (public since STORE-UX-003, where the founder asked the homepage to say "The proposed
+  distribution commission is 25%"):
   - 25% distribution commission, 75% of the agreed commission base to the developer, on qualifying sales through
     HCG's distribution.
-  - The text is ready in `PROPOSED_COMMISSION` but hidden by `SHOW_PROPOSED_COMMISSION = false`. Until then
-    `/developers` says terms will be published after legal and commercial review, before applications open.
-  - Showing it is a one-line reviewed change, after the founder decides. Recommended only once the commission base is
-    defined (§5), so the figure cannot be misread.
+  - `SHOW_PROPOSED_COMMISSION = true`. Shown on the homepage and `/developers`, always with the caveat that it is a
+    proposal and that the commission base (§5) is published before applications open. Hiding it again is one line.
 - **Any comparison with another platform's commission:**
   - Not in this repository, not even hidden, because the repository is public.
   - It may only be published after Legal Centre review (§7).

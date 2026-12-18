@@ -1,0 +1,620 @@
+/* ==========================================================================
+ * STORE-UX-003 commercial refinement: compact hero, the homepage flagship (HCG LifeOS) with its Founding Edition,
+ * the reusable purchase button, and compact secondary sections. Built from the existing tokens, glows and illuminated
+ * borders; motion is transform/opacity only and stops for reduced motion and when effects are off.
+ * ========================================================================== */
+
+/* ---------- Compact hero: the banner carries the brand, so the copy beneath it is short ---------- */
+.hero3 .hero3__visual {
+  max-width: 820px;
+}
+.hero3 .hero3__tagline {
+  margin-top: 0;
+}
+.hero3 .hero3__actions {
+  margin-top: 18px;
+}
+
+/* ---------- Purchase button (components/commerce/PurchaseButton.tsx) ---------- */
+.purchase-button__wrap {
+  display: inline-grid;
+  gap: 8px;
+  justify-items: start;
+}
+.purchase-button {
+  min-height: 50px;
+  padding-inline: 22px;
+  font-size: 16px;
+  gap: 10px;
+}
+.purchase-button__offer {
+  font-weight: 500;
+  opacity: 0.85;
+}
+/* Before opening: attractive, unmistakably not a purchase. Full contrast, a glowing gradient outline, no hover lift. */
+.purchase-button--soon:disabled,
+.purchase-button--ended:disabled,
+.purchase-button--unavailable:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  color: var(--text);
+  transform: none;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(180deg, rgb(var(--surface-rgb) / 0.92), rgb(var(--surface-rgb) / 0.8)) padding-box,
+    linear-gradient(120deg, rgb(var(--accent-rgb) / 0.85), rgb(var(--lx-violet-rgb, 169 150 255) / 0.7) 55%, rgb(var(--lx-gold-rgb, 242 196 107) / 0.75)) border-box;
+  box-shadow: 0 0 28px -10px rgb(var(--accent-rgb) / 0.7);
+}
+.purchase-button__soon {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lx-gold, #f2c46b);
+}
+.purchase-button--ended:disabled,
+.purchase-button--unavailable:disabled {
+  color: var(--text-muted);
+  background:
+    repeating-linear-gradient(135deg, rgb(var(--surface-rgb) / 0.6) 0 10px, rgb(var(--surface-rgb) / 0.4) 10px 20px) padding-box,
+    linear-gradient(120deg, rgb(var(--hairline-rgb) / 0.35), rgb(var(--hairline-rgb) / 0.2)) border-box;
+  box-shadow: none;
+}
+.purchase-button__note {
+  max-width: 46ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.lx-offer .purchase-button__wrap,
+.lx-offer .purchase-button {
+  width: 100%;
+}
+.lx-offer .purchase-button__wrap {
+  margin-top: 16px;
+}
+.lx-offer > .purchase-button {
+  margin-top: 16px;
+}
+.lx-offer__corporate {
+  display: inline-flex;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+/* ---------- Flagship ---------- */
+.flagship {
+  --lx-gold: #f2c46b;
+  --lx-gold-rgb: 242 196 107;
+  --lx-violet-rgb: 169 150 255;
+  position: relative;
+  isolation: isolate;
+  padding-block: clamp(20px, 3vw, 36px) clamp(8px, 2vw, 16px);
+}
+.flagship__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 60% at 78% 30%, rgb(var(--lx-violet-rgb) / 0.16), transparent 70%),
+    radial-gradient(40% 50% at 14% 20%, rgb(var(--accent-rgb) / 0.12), transparent 70%);
+}
+.flagship__card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-areas:
+    "copy visual"
+    "features visual";
+  gap: clamp(20px, 3vw, 40px) clamp(24px, 4vw, 56px);
+  padding: clamp(20px, 3.4vw, 44px);
+  border-radius: calc(var(--radius-lg) + 6px);
+  border: 1px solid transparent;
+  background:
+    radial-gradient(70% 90% at 100% 0%, rgb(var(--lx-violet-rgb) / 0.12), transparent 70%) padding-box,
+    linear-gradient(180deg, rgb(var(--surface-rgb) / 0.9), rgb(var(--deep-rgb, var(--surface-rgb)) / 0.78)) padding-box,
+    linear-gradient(140deg, rgb(var(--accent-rgb) / 0.7), rgb(var(--lx-violet-rgb) / 0.35) 45%, rgb(var(--lx-gold-rgb) / 0.5)) border-box;
+  box-shadow: 0 40px 100px -50px rgb(var(--accent-rgb) / 0.6), var(--shadow-panel);
+}
+.flagship__copy {
+  grid-area: copy;
+  min-width: 0;
+}
+.flagship__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.flagship__eyebrow {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+.flagship__stage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.flagship__title {
+  margin: clamp(16px, 2vw, 24px) 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.4vw, 58px);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  text-wrap: balance;
+  background: linear-gradient(100deg, #ffffff 0%, #dfe8f5 40%, rgb(var(--accent-rgb)) 75%, var(--violet) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-theme="frost"] .flagship__title {
+  background: linear-gradient(100deg, #0b1624 20%, #0070b0 65%, #6b3fd0);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.flagship__lede {
+  margin: 16px 0 0;
+  max-width: 56ch;
+  font-size: clamp(16px, 1.3vw, 18px);
+  line-height: 1.6;
+  color: var(--text);
+}
+.flagship__support {
+  margin: 10px 0 0;
+  max-width: 56ch;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.flagship__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: clamp(20px, 2.4vw, 28px);
+}
+/* The button, then "Explore", then the reason on its own line. */
+.flagship__actions .purchase-button__wrap {
+  display: contents;
+}
+.flagship__actions .purchase-button__note {
+  order: 2;
+  flex-basis: 100%;
+}
+.flagship__explore {
+  order: 1;
+  min-height: 50px;
+  padding-inline: 22px;
+  font-size: 16px;
+}
+.flagship__corporate {
+  display: inline-flex;
+  margin-top: 14px;
+  font-size: 14px;
+}
+
+.flagship__visual {
+  grid-area: visual;
+  position: relative;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+.flagship__banner {
+  margin: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #05070b;
+  box-shadow: 0 24px 60px -34px rgb(var(--accent-rgb) / 0.55);
+}
+.flagship__banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+}
+.flagship__stage-art {
+  position: relative;
+}
+.flagship__shot {
+  position: relative;
+  margin: 0;
+}
+.flagship__shot .screen-frame {
+  border-radius: 12px;
+  border-bottom: 1px solid rgb(var(--hairline-rgb) / 0.18);
+  box-shadow: 0 30px 70px -36px rgb(var(--lx-violet-rgb) / 0.6), 0 0 0 1px rgb(var(--shadow-rgb) / 0.6);
+}
+.flagship__shot .art-label {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
+.flagship__companion {
+  position: absolute;
+  left: clamp(-36px, -2.4vw, -12px);
+  bottom: clamp(-30px, -2vw, -10px);
+  width: clamp(110px, 12vw, 170px);
+  margin: 0;
+  filter: drop-shadow(0 16px 30px rgb(var(--shadow-rgb) / 0.6)) drop-shadow(0 0 24px rgb(var(--lx-violet-rgb) / 0.35));
+  animation: flagship-float 7s ease-in-out infinite;
+}
+.flagship__companion img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@keyframes flagship-float {
+  50% {
+    translate: 0 -8px;
+  }
+}
+
+.flagship__features {
+  grid-area: features;
+  align-self: end;
+  min-width: 0;
+}
+.flagship__features-title {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.flagship__features-title span {
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: var(--text-faint);
+}
+.flagship__highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.flagship__highlights li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.flagship__highlights svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--cyan);
+}
+.flagship__feature-status {
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.flagship__beta {
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+.flagship__beta-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed rgb(var(--lx-violet-rgb) / 0.6);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--violet);
+}
+
+/* Founding Edition beside the flagship */
+.flagship-founding {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: clamp(18px, 3vw, 40px);
+  align-items: start;
+  margin-top: clamp(14px, 2vw, 20px);
+  padding: clamp(20px, 3vw, 32px);
+  border-radius: var(--radius-lg);
+  border: 1px solid rgb(var(--lx-gold-rgb) / 0.35);
+  background:
+    radial-gradient(60% 120% at 0% 0%, rgb(var(--lx-gold-rgb) / 0.1), transparent 70%),
+    rgb(var(--surface-rgb) / 0.7);
+}
+.flagship-founding__title {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 30px);
+  letter-spacing: -0.015em;
+}
+.flagship-founding__text {
+  margin: 10px 0 0;
+  max-width: 52ch;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.flagship-founding__editions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.flagship-founding__editions .lx-edition__name {
+  font-size: 15px;
+}
+.flagship-founding__terms {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+.flagship-founding__more {
+  display: inline-flex;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.flagship-founding__loading,
+.flagship-founding__none {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---------- Available now ---------- */
+.available__grid {
+  display: grid;
+  gap: 16px;
+}
+/* One released product: banner beside its text, not a full-width poster. */
+.available__grid--1 > .product-card--feature {
+  flex-direction: row;
+  align-items: center;
+}
+.available__grid--1 > .product-card--feature .product-card__art {
+  flex: 0 0 50%;
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+  background: #000;
+}
+.available__grid--1 > .product-card--feature .product-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.available__grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.available__grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ---------- Compact marketplace announcement ---------- */
+.mkt-announce--compact .mkt-announce__panel {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: clamp(20px, 3.2vw, 40px);
+  align-items: center;
+}
+.mkt-announce--compact .mkt-announce__title {
+  margin-bottom: 12px;
+  font-size: clamp(22px, 2.6vw, 32px);
+}
+.mkt-announce__lede {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.mkt-announce__facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.mkt-announce__facts li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.mkt-announce__facts svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--cyan);
+}
+.mkt-announce--compact .mkt-announce__body p {
+  margin: 0;
+  font-size: inherit;
+}
+.mkt-announce--compact .mkt-announce__body .mkt-announce__status {
+  font-size: 12px;
+}
+.mkt-announce--compact .mkt-announce__body .mkt-announce__caveat {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+.mkt-announce__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 16px;
+}
+
+/* ---------- Ecosystem: one section, the integration explorer one click away ---------- */
+.gateway .constellation {
+  height: 560px;
+  margin: 56px auto 40px;
+}
+.gateway__explore {
+  margin: 0 auto 8px;
+  max-width: 1120px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: rgb(var(--surface-rgb) / 0.6);
+}
+.gateway__explore > summary {
+  display: grid;
+  gap: 4px;
+  padding: 16px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+.gateway__explore > summary::-webkit-details-marker {
+  display: none;
+}
+.gateway__explore > summary::after {
+  content: "Show";
+  justify-self: start;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cyan);
+}
+.gateway__explore[open] > summary::after {
+  content: "Hide";
+}
+.gateway__explore > summary:focus-visible {
+  outline: 2px solid var(--cyan-glow);
+  outline-offset: 3px;
+  border-radius: var(--radius-lg);
+}
+.gateway__explore-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+}
+.gateway__explore-hint {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.gateway__explore-body {
+  padding: 0 20px 20px;
+}
+
+/* ---------- Latest release information ---------- */
+.latest__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.latest .gateway-latest .section__title {
+  margin-bottom: 16px;
+}
+.latest__access {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  background: rgb(var(--surface-rgb) / 0.55);
+}
+.latest__access > summary {
+  cursor: pointer;
+}
+.latest__access[open] > summary {
+  margin-bottom: 14px;
+}
+.latest__access .access-lanes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- Phones and tablets ---------- */
+@media (max-width: 900px) {
+  .flagship__card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "copy"
+      "visual"
+      "features";
+  }
+  .flagship__visual {
+    max-width: 620px;
+  }
+  .flagship__companion {
+    left: -6px;
+    bottom: -18px;
+  }
+  .flagship-founding,
+  .mkt-announce--compact .mkt-announce__panel,
+  .latest__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .available__grid--2,
+  .available__grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .available__grid--1 > .product-card--feature {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .available__grid--1 > .product-card--feature .product-card__art {
+    flex: none;
+  }
+  .gateway .constellation {
+    height: auto;
+    margin: 24px auto 28px;
+  }
+}
+@media (max-width: 600px) {
+  /* Phones: the ecosystem is further down the page; the hero keeps one action so LifeOS starts sooner. */
+  .hero3 .hero3__ecosystem {
+    display: none;
+  }
+  .flagship {
+    padding-top: 8px;
+  }
+  .flagship__card {
+    padding: 18px 16px 22px;
+    border-radius: var(--radius-lg);
+  }
+  .flagship__title {
+    font-size: clamp(30px, 8.6vw, 38px);
+  }
+  .flagship__lede {
+    font-size: 16px;
+  }
+  .flagship__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flagship__actions .purchase-button__wrap,
+  .flagship__actions .purchase-button,
+  .flagship__explore {
+    width: 100%;
+    justify-content: center;
+  }
+  .flagship__companion {
+    width: 96px;
+    bottom: -14px;
+  }
+  .flagship__highlights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flagship-founding__editions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flagship-founding {
+    padding: 18px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flagship__companion {
+    animation: none;
+  }
+}
+html[data-effects="off"] .flagship__companion {
+  animation: none;
+}

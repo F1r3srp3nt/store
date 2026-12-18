@@ -1,17 +1,17 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useAccount } from "../account/account-context";
-import { storeApi } from "../account/api";
 import { useAdminMe } from "../admin/useAdminMe";
-import { IconArrowRight, IconCheck, IconInfo, IconLock } from "../components/Icons";
+import { IconArrowRight, IconCheck, IconInfo } from "../components/Icons";
+import { ArtPicture, ShowcaseIcon } from "../components/ArtPicture";
 import { MediaImage } from "../components/MediaImage";
 import { PageMeta } from "../components/PageMeta";
-import { ProductMark } from "../components/ProductArt";
 import { ScreenshotGallery } from "../components/ScreenshotGallery";
 import type { Catalogue } from "../domain/catalogue";
 import type { Product, Showcase } from "../domain/schema";
-import { formatAmount, snapshotCommerce, snapshotOffers, type CommerceState, type ShowcaseOffer } from "../domain/showcase-offers";
-import { assetUrl } from "../lib/format";
+import { useShowcaseOffers, type ShowcaseOffers } from "../commerce/useShowcaseOffers";
+import { CorporateLink } from "../components/commerce/CorporateLink";
+import { PurchaseButton, purchaseAction } from "../components/commerce/PurchaseButton";
+import { formatAmount, type ShowcaseOffer } from "../domain/showcase-offers";
 
 /**
  * Pre-release product showcase (catalogue `showcase`): the commercial presentation of a product HCG has announced but
@@ -26,39 +26,6 @@ import { assetUrl } from "../lib/format";
  * Only "preorder-open" and "available" link to HCG Store's checkout, which re-checks everything.
  */
 
-export type ShowcaseOffers =
-  | { status: "loading" }
-  | { status: "ready"; offers: ShowcaseOffer[]; source: "live" | "registry"; checkoutAvailable: boolean; commerce: CommerceState };
-
-function useShowcaseOffers(product: Product): ShowcaseOffers {
-  const { state: account } = useAccount();
-  const [offers, setOffers] = useState<ShowcaseOffers>({ status: "loading" });
-  const foundingId = product.showcase?.founding?.offerId ?? null;
-  useEffect(() => {
-    const fallback = () =>
-      setOffers({
-        status: "ready", offers: snapshotOffers(product.id, Date.now(), foundingId), source: "registry", checkoutAvailable: false,
-        commerce: snapshotCommerce(product.id, Date.now(), foundingId),
-      });
-    if (account.status === "loading") return;
-    if (account.status === "no-server") return fallback();
-    let on = true;
-    storeApi
-      .publicOffers(product.slug)
-      .then((d) => {
-        if (!on) return;
-        // A server that serves prices but no button decision is treated like no server: nothing can be bought.
-        if (!d.commerce) return fallback();
-        setOffers({ status: "ready", offers: d.offers, source: "live", checkoutAvailable: d.checkoutAvailable, commerce: d.commerce });
-      })
-      .catch(() => on && fallback());
-    return () => {
-      on = false;
-    };
-  }, [account.status, product.id, product.slug, foundingId]);
-  return offers;
-}
-
 const STATUS_LABEL = {
   available: "Available",
   "in-qualification": "In the release build",
@@ -70,7 +37,7 @@ const STATUS_LABEL = {
 /** "HCG LifeOS" → "LifeOS". */
 const shortName = (p: Product) => p.name.replace(/^HCG\s+/, "");
 
-export function ProductShowcase({ product }: { catalogue: Catalogue; product: Product }) {
+export function ProductShowcase({ catalogue, product }: { catalogue: Catalogue; product: Product }) {
   const sc = product.showcase!;
   const offers = useShowcaseOffers(product);
   const screenshots = product.media.filter((m) => m.kind === "screenshot");
@@ -118,7 +85,7 @@ export function ProductShowcase({ product }: { catalogue: Catalogue; product: Pr
               ))}
             </ul>
           </div>
-          <OfferPanel product={product} offers={offers} />
+          <OfferPanel catalogue={catalogue} product={product} offers={offers} />
         </div>
         {sc.chapters.length > 0 && (
           <nav className="lx-jump" aria-label="On this page">
@@ -283,29 +250,20 @@ function Character({ c }: { c: Showcase["characters"][number] }) {
   );
 }
 
-const REASON_TEXT: Record<string, string> = {
-  payments_unavailable: "The payment service is not responding right now. No order is created and nothing is charged. Try again later.",
-  checkout_not_available: "Pre-orders are paused while checkout is being prepared. Nothing can be charged.",
-  preorders_not_supported_by_payments: "Pre-orders are paused while the payment service is being prepared for them. Nothing can be charged.",
-  delivery_commitment_not_approved: "Pre-orders open once the delivery commitment and launch terms are confirmed. Nothing can be bought yet.",
-  commercial_activation_pending: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought yet.",
-  campaign_authority_unavailable: "The offer could not be confirmed right now, so nothing can be bought. Try again later.",
-  no_server: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.",
-};
-
 /**
  * The hero's commercial panel: the editions with their prices (announced or on offer, from HCG Store) and the main
  * button. Announced prices are labelled as such; only an offer HCG Store says is open is called an offer.
  */
-export function OfferPanel({ product, offers }: { product: Product; offers: ShowcaseOffers }) {
+export function OfferPanel({ catalogue, product, offers }: { catalogue: Catalogue; product: Product; offers: ShowcaseOffers }) {
   const sc = product.showcase!;
   if (offers.status === "loading") return <div className="lx-offer lx-offer--loading" role="status">Loading prices from HCG Store…</div>;
   const c = offers.commerce;
   const live = offers.source === "live";
   const named = sc.licensing.offerIds.map((id) => offers.offers.find((o) => o.id === id)).filter((o): o is ShowcaseOffer => !!o);
   const foundingId = sc.founding?.offerId ?? null;
-  const target = c.offerId ? offers.offers.find((o) => o.id === c.offerId) ?? null : null;
-  const selling = (c.state === "preorder-open" || c.state === "available") && !!target;
+  const action = purchaseAction(product, offers);
+  const target = action.offer;
+  const selling = action.href !== null && !!target;
   return (
     <section className="lx-offer" aria-labelledby="lx-offer-title" data-commerce-state={c.state} data-source={offers.source}>
       <p className="lx-offer__eyebrow">{selling ? (c.state === "available" ? "Available now" : "Pre-orders open") : "Announced pricing"}</p>
@@ -330,7 +288,17 @@ export function OfferPanel({ product, offers }: { product: Product; offers: Show
         </ul>
       )}
       {c.foundingEnded && named.length > 0 && <p className="lx-offer__ended">The Founding Edition offer has ended.</p>}
-      <MainButton product={product} c={c} target={target} />
+      <PurchaseButton product={product} offers={offers} className="lx-offer__buy" />
+      {action.kind === "preorder" && (
+        <div className="lx-offer__disclosure" aria-label="Pre-order terms">
+          <p><strong>Paid pre-order.</strong> {shortName(product)} is not released yet: you pay now and your licence is delivered when it is.</p>
+          <ul>
+            {c.preorder?.platforms.map((x) => <li key={x}>{x}</li>)}
+            <li>Expected delivery, the long-stop date and your cancellation and refund rights are shown before you pay.</li>
+          </ul>
+        </div>
+      )}
+      <CorporateLink catalogue={catalogue} product={product} className="lx-offer__corporate" />
       <p className="lx-offer__terms">
         {selling
           ? "One-time purchase, no subscription. The licence terms, delivery and refund rights are shown before you pay."
@@ -346,57 +314,14 @@ export function OfferPanel({ product, offers }: { product: Product; offers: Show
   );
 }
 
-export function MainButton({ product, c, target }: { product: Product; c: CommerceState; target: ShowcaseOffer | null }) {
-  const edition = target?.title ?? shortName(product);
-  const href = c.offerId && target ? `/buy/${encodeURIComponent(product.id)}?offer=${encodeURIComponent(c.offerId)}` : null;
-  if (c.state === "preorder-open" && href && target) {
-    const p = c.preorder;
-    return (
-      <>
-        <Link className="button button--primary lx-offer__buy" to={href} data-testid="preorder-button">
-          Pre-order {edition} · {formatAmount(target)}
-        </Link>
-        <div className="lx-offer__disclosure" aria-label="Pre-order terms">
-          <p><strong>Paid pre-order.</strong> {shortName(product)} is not released yet: you pay now and your licence is delivered when it is.</p>
-          <ul>
-            {p?.platforms.map((x) => <li key={x}>{x}</li>)}
-            <li>Expected delivery, the long-stop date and your cancellation and refund rights are shown before you pay.</li>
-          </ul>
-        </div>
-      </>
-    );
-  }
-  if (c.state === "available" && href && target) {
-    return (
-      <Link className="button button--primary lx-offer__buy" to={href} data-testid="preorder-button">
-        Buy {edition} · {formatAmount(target)}
-      </Link>
-    );
-  }
-  const label =
-    c.state === "preorder-unavailable" ? "Pre-orders temporarily unavailable" : c.state === "founding-expired" ? "Standard Edition opening soon" : "Pre-order opening soon";
-  return (
-    <>
-      <button type="button" className="button lx-offer__soon" disabled aria-describedby="lx-offer-gate" data-testid="preorder-button">
-        <IconLock /> {label}
-      </button>
-      <p id="lx-offer-gate" className="lx-offer__gate" role={c.state === "preorder-unavailable" ? "status" : undefined}>
-        {REASON_TEXT[c.reason ?? ""] ?? "Nothing can be bought or charged yet."}
-      </p>
-    </>
-  );
-}
-
 /** Phones: the server-approved main button stays in reach (only when it can really start a checkout). */
 function StickyCta({ product, offers }: { product: Product; offers: ShowcaseOffers }) {
-  if (offers.status !== "ready") return null;
-  const c = offers.commerce;
-  const target = c.offerId ? offers.offers.find((o) => o.id === c.offerId) : null;
-  if (!target || !c.offerId || (c.state !== "preorder-open" && c.state !== "available")) return null;
+  const a = purchaseAction(product, offers);
+  if (!a.href || !a.offer) return null;
   return (
     <div className="lx-sticky" aria-hidden="true">
-      <Link className="button button--primary" tabIndex={-1} to={`/buy/${encodeURIComponent(product.id)}?offer=${encodeURIComponent(c.offerId)}`}>
-        {c.state === "preorder-open" ? "Pre-order" : "Buy"} {target.title} · {formatAmount(target)}
+      <Link className="button button--primary" tabIndex={-1} to={a.href}>
+        {a.label} · {a.offer.title} · {formatAmount(a.offer)}
       </Link>
     </div>
   );
@@ -457,36 +382,6 @@ function FoundingSection({ product, founding, offers, art }: { product: Product;
         <a className="lx-founding__top" href="#lx-offer-title">Back to {shortName(product)} pricing <IconArrowRight /></a>
       </div>
     </section>
-  );
-}
-
-function ArtPicture({ image, sizes, eager, className }: { image: NonNullable<Product["artwork"]["cover"]>; sizes: string; eager?: boolean; className?: string }) {
-  const srcs = [...image.variants, { src: image.src, width: image.width }].sort((a, b) => a.width - b.width);
-  const set = (avif: boolean) => srcs.map((v) => `${assetUrl(avif ? v.src.replace(/\.webp$/, ".avif") : v.src)} ${v.width}w`).join(", ");
-  return (
-    <picture className={className}>
-      {image.avif && <source type="image/avif" srcSet={set(true)} sizes={sizes} />}
-      <img
-        src={assetUrl(image.src)}
-        srcSet={set(false)}
-        sizes={sizes}
-        width={image.width}
-        height={image.height}
-        alt={image.alt}
-        decoding="async"
-        loading={eager ? "eager" : "lazy"}
-        {...(eager ? { fetchPriority: "high" as const } : {})}
-      />
-    </picture>
-  );
-}
-
-function ShowcaseIcon({ product }: { product: Product }) {
-  const icon = product.artwork.icon;
-  if (!icon || icon.crop) return <ProductMark product={product} size="sm" />;
-  const srcs = [...icon.variants, { src: icon.src, width: icon.width }].sort((a, b) => a.width - b.width);
-  return (
-    <img className="lx-hero__icon" src={assetUrl(icon.src)} srcSet={srcs.map((v) => `${assetUrl(v.src)} ${v.width}w`).join(", ")} sizes="64px" width={64} height={64} alt="" decoding="async" />
   );
 }
 

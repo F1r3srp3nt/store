@@ -58,16 +58,27 @@ export const PRINCIPLES = [
 ] as const;
 
 /**
- * The proposed commission (founder proposal). Not shown until the founder approves showing it, because the commission
- * base (VAT, processing fees, refunds, currency conversion) is not yet defined (docs/MARKETPLACE.md §4). Turning this
- * on is a reviewed code change, deployed like any other. A comparison with any other platform's commission is NOT
- * part of this file: it may only be added after Legal Centre review.
+ * The proposed commission (founder proposal). Shown since STORE-UX-003, where the founder asked the homepage to state
+ * that "the proposed distribution commission is 25%"; always with the caveat, because the commission base (VAT,
+ * processing fees, refunds, currency conversion) is not yet defined (docs/MARKETPLACE.md §4). Turning it off again is
+ * one line. A comparison with any other platform's commission is NOT part of this file: it may only be added after
+ * Legal Centre review.
  */
-export const SHOW_PROPOSED_COMMISSION = false;
+export const SHOW_PROPOSED_COMMISSION = true;
 export const PROPOSED_COMMISSION = {
   heading: "Proposed commission",
   text: "HCG proposes a 25% distribution commission, with 75% of the agreed commission base going to the developer, on qualifying sales made through HCG's distribution. It does not apply to a developer's other revenue.",
   caveat: "A proposal, not an offer: the final terms, including what counts as a commissionable sale, taxes, fees, refunds and currency conversion, will be published before applications open.",
+} as const;
+
+/**
+ * The homepage's compact announcement (STORE-UX-003): the first approved paragraph, then these short facts, with the
+ * full approved text on /developers. Each fact restates the approved text or the founder's UX-003 direction.
+ */
+export const HOME_FACTS = {
+  apply: "Independent developers and software companies will be able to apply.",
+  commission: "The proposed distribution commission is 25%.",
+  official: "HCG Store remains the official destination for HCG software.",
 } as const;
 
 /**

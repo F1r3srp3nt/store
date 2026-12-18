@@ -10,7 +10,7 @@ import storefrontDoc from "../../catalogue/storefront.json";
 import { AccountProvider } from "../account/account-context";
 import { AppRoutes } from "../App";
 import { CatalogueStateProvider } from "../app/catalogue-context";
-import { ANNOUNCEMENT, MARKETPLACE_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "../domain/marketplace";
+import { ANNOUNCEMENT, HOME_FACTS, MARKETPLACE_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "../domain/marketplace";
 import { realCatalogue, staticProvider } from "../test/fixtures";
 
 beforeEach(() => {
@@ -47,21 +47,40 @@ function expectNothingUnapproved(text: string) {
   }
 }
 
-describe("homepage announcement", () => {
-  it("is the first section after the hero, configured in storefront.json", () => {
-    expect(storefrontDoc.sections[0]).toBe("marketplace");
+describe("homepage announcement (compact since STORE-UX-003)", () => {
+  it("follows the flagship and released software, and comes before what is coming (storefront.json)", () => {
+    const sections = storefrontDoc.sections as string[];
+    expect(sections.indexOf("marketplace")).toBeGreaterThan(sections.indexOf("flagship"));
+    expect(sections.indexOf("marketplace")).toBeGreaterThan(sections.indexOf("available"));
+    expect(sections.indexOf("marketplace")).toBeLessThan(sections.indexOf("upcoming"));
   });
 
-  it("shows the founder-approved text word for word and links to /developers", async () => {
+  it("shows the first approved paragraph and the short facts, and links to /developers for the full text", async () => {
     renderAt("/");
     const section = (await screen.findByRole("heading", { level: 2, name: ANNOUNCEMENT.title })).closest("section")!;
     const s = within(section);
     expect(s.getByText(`${MARKETPLACE_NAME} · In development`)).toBeTruthy();
-    for (const p of ANNOUNCEMENT.paragraphs) expect(s.getByText(p)).toBeTruthy();
+    expect(s.getByText(ANNOUNCEMENT.paragraphs[0])).toBeTruthy();
+    expect(s.getByText(HOME_FACTS.apply)).toBeTruthy();
+    expect(s.getByText(HOME_FACTS.official)).toBeTruthy();
     expect(s.getByText("Applications coming soon")).toBeTruthy();
     expect(s.getByRole("link", { name: /Collaborative Distribution Programme/ }).getAttribute("href")).toBe("/developers");
     expect(section.querySelectorAll("form, input, textarea, select, button").length).toBe(0);
     expectNothingUnapproved(section.textContent ?? "");
+  });
+
+  it("states the proposed 25% commission only with its caveat, and nothing else about terms", async () => {
+    renderAt("/");
+    const section = (await screen.findByRole("heading", { level: 2, name: ANNOUNCEMENT.title })).closest("section")!;
+    const text = section.textContent ?? "";
+    if (SHOW_PROPOSED_COMMISSION) {
+      expect(within(section).getByText(HOME_FACTS.commission)).toBeTruthy();
+      expect(within(section).getByText(PROPOSED_COMMISSION.caveat)).toBeTruthy();
+    } else {
+      expect(text).not.toMatch(/25\s?%/);
+    }
+    // Nothing implies the marketplace is open or that terms are agreed.
+    expect(text).not.toMatch(/apply now|sign up|open for applications|guaranteed|agreement signed/i);
   });
 });
 

@@ -1,16 +1,28 @@
 {
-  "$comment": "HCG Store storefront presentation, reviewed like the catalogue. Featured products and hero rotation only reference listed products; anything else is ignored (validate:catalogue reports it). It sets no price, release or availability: those always come from the catalogue and the Store server.",
+  "$comment": "HCG Store storefront presentation, reviewed like the catalogue. Featured, upcoming, flagship and hero products only reference listed products; anything else is ignored (validate:catalogue reports it). It sets no price, release, availability or commercial state: those always come from the catalogue, HCG Store's offer registry and the Store server. Sections not listed in `sections` are not shown on the homepage but stay available (docs/UX-003.md).",
   "schemaVersion": 1,
   "hero": {
-    "spotlight": [
-      "hcg-mail",
-      "hcg-executable-maker",
-      "hcg-terminal",
-      "hcg-server",
-      "hcg-sentinel",
-      "hcg-clarity"
-    ],
+    "spotlight": [],
     "rotateSeconds": 7
+  },
+  "flagship": {
+    "product": "hcg-lifeos",
+    "eyebrow": "Flagship · HCG LifeOS",
+    "headline": "Turn your ambitions into an adventure.",
+    "lede": "Transform everyday objectives into quests, develop your skills, earn XP and experience meaningful personal progression alongside your digital companion, PIP.",
+    "supporting": "A premium, local-first productivity experience designed to make everyday progress more engaging.",
+    "highlights": [
+      "quests-realms",
+      "daily-missions",
+      "xp-levels",
+      "golden-die",
+      "priority-planning",
+      "import-list"
+    ],
+    "corporate": {
+      "href": "https://beta.hakmicapitalgroup.com/products/hcg-lifeos",
+      "label": "HCG LifeOS at Hakmi Capital Group"
+    }
   },
   "featured": [
     "hcg-mail",
@@ -19,19 +31,20 @@
     "hcg-server",
     "hcg-clarity"
   ],
+  "upcoming": [
+    "hcg-executable-maker",
+    "hcg-terminal",
+    "hcg-server",
+    "hcg-clarity"
+  ],
   "sections": [
+    "flagship",
+    "available",
     "marketplace",
-    "new-releases",
-    "recently-updated",
-    "featured",
-    "categories",
     "upcoming",
+    "categories",
     "ecosystem",
-    "developer-tools",
-    "security",
-    "infrastructure",
-    "productivity",
-    "unleashed",
+    "latest",
     "news",
     "campaigns"
   ]

@@ -313,7 +313,10 @@ test.describe("HCG App Marketplace announcement", () => {
       await expect(page).toHaveURL(/\/developers$/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Collaborative Distribution Programme");
       await expect(page.locator("main").locator("form, input, textarea, select")).toHaveCount(0);
-      await expect(page.locator("main")).not.toContainText(/25\s?%|Apple/);
+      // The proposed commission is stated with its caveat (STORE-UX-003); no comparison with any other platform.
+      await expect(page.locator("main")).toContainText(/25%/);
+      await expect(page.locator("main")).toContainText(/A proposal, not an offer/);
+      await expect(page.locator("main")).not.toContainText(/Apple|30\s?%|percentage points/);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(errors, errors.join("\n")).toEqual([]);
     });
