@@ -2,14 +2,17 @@
  * St-4: the never-paid verification offer (docs/COMMERCIAL-READINESS-003.md §St-4; HCG Payments
  * STORE-INTEGRATION-002.md Q1, amendment VO-1 to hcg.store-payments/1).
  *
- * One live Checkout Session, opened by the founder and inspected without paying, then expired by HCG Payments. The
- * ownership is the approved one: the Store creates the store order, HCG Payments creates the financial order and the
- * only Checkout Session (POST /v1/store-orders/payment-requests) and alone expires it. The Store never calls Stripe.
+ * One live Checkout Session that nobody can pay: HCG Payments creates it and expires it in the same request, before
+ * answering (VO-1 as revised with HCG Payments, 18 Dec 2026), and returns no checkout URL. The session's settings are
+ * checked by reading it back from Stripe, on HCG Payments' side. The ownership is the approved one: the Store creates
+ * the store order, HCG Payments creates the financial order and the only Checkout Session (POST
+ * /v1/store-orders/payment-requests) and alone expires it. The Store never calls Stripe.
  *
  * The offer is not in the registry, so it is in no catalogue, search, sitemap, structured data or offer API. It is
  * reached only through a one-time operator link, while the server flag is on (HCG_STORE_VERIFICATION_OFFER=authorized
  * with the founder's authorization reference). It is a pre-order that is never released and has no licence: it never
- * delivers, licenses or grants anything, and a mistaken payment is refunded in full. Its identity is HCG's own support
+ * delivers, licenses or grants anything, whatever an event says; a payment confirmed anyway is refused here and
+ * refunded in full by HCG Payments' rule. Its identity is HCG's own support
  * address, never a customer's. Every step is recorded in verification_audit, with ids only.
  */
 import { randomToken, sha256Hex } from "./crypto";
@@ -19,12 +22,13 @@ import { transaction, type Db } from "./db";
 export const VERIFICATION_OFFER = {
   offerId: "hcg-payments-verification",
   productId: "hcg-payments-verification",
-  paymentsProductId: "hcg-payments-verification",
+  /** HCG Payments identifies it by the store product and offer id (VO-1); no Payments product or price id is sent. */
+  paymentsProductId: null,
   name: "HCG Payments verification (not for sale)",
   currency: "NOK",
   /** NOK 5.00, above Stripe's NOK minimum. Never charged by design. */
   amount: 500,
-  tax: { jurisdiction: "NO", rateBasisPoints: 2500 },
+  tax: { jurisdiction: "NO", rateBasisPoints: 0 },
 } as const;
 
 /** The store order's payment window (HCG Payments extends the provider's to Stripe's 30-minute minimum). */
@@ -101,7 +105,8 @@ export function reconcileVerification(db: Db, ref: string, now: number, payments
     if (count("SELECT COUNT(*) AS n FROM test_entitlements WHERE source LIKE 'guest:' || ? || '%'", o.id)) problems.push(`${o.id}: has an entitlement`);
     const remote = o.payment_request_id ? paymentsStatus[o.payment_request_id] : undefined;
     // A refunded mistaken payment stays "succeeded" in HCG Payments' read-back (with its refunded amount).
-    if (remote && remote !== "expired" && remote !== "cancelled" && !(o.status === "refunded" && remote === "succeeded")) problems.push(`${o.id}: HCG Payments reports ${remote}`);
+    // Still waiting on both sides (HCG Payments retrying its expiry) is pending, not a discrepancy.
+    if (remote && FINAL.includes(o.status) && remote !== "expired" && remote !== "cancelled" && !(o.status === "refunded" && remote === "succeeded")) problems.push(`${o.id}: HCG Payments reports ${remote}`);
   }
   if (orders.filter((o) => o.payment_request_id !== null).length > 1) problems.push("more than one payment request for one authorization");
   const pending = orders.some((o) => !FINAL.includes(o.status));

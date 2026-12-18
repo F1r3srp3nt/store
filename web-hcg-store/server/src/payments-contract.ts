@@ -48,7 +48,7 @@ export interface PaymentRequestInput {
    * Payments to refund automatically, in full and once, a payment that succeeds after `expires_at`. Sent only for orders
    * whose offer carries licence entitlements (the Founding Player offer). Absent: a late payment is confirmed as today.
    */
-  late_payment_policy?: "refund" | "none";
+  late_payment_policy?: "refund";
   /**
    * delivery_consent=false (deferred delivery after the withdrawal period) is a PROPOSED amendment
    * (docs/contracts/hcg-store-payments-v1.md): the Store sends it to HCG Payments only once it is agreed.
@@ -270,6 +270,9 @@ export class HcgPaymentsStoreOrders implements PaymentGateway {
  * /api/s2s/v1/payments/events verification path. It never moves money. Like HCG Payments, it refuses an amount that is
  * not the offer's price.
  */
+/** The never-paid verification offer (VO-1): HCG Payments knows it by its store product and offer id. */
+export const isVerificationRequest = (r: PaymentRequestInput) => r.product.offer_id === "hcg-payments-verification";
+
 export class SimulatedPayments implements PaymentGateway {
   readonly kind = "simulated" as const;
   constructor(
@@ -284,7 +287,7 @@ export class SimulatedPayments implements PaymentGateway {
     const r = JSON.parse(row.request) as PaymentRequestInput;
     return {
       contract: STORE_PAYMENTS_CONTRACT, id: row.id, store_order_id: r.store_order_id, status: row.status as PaymentRequestView["status"], amount: r.amount, currency: r.currency,
-      tax_amount: r.tax.amount, checkout_url: row.status === "requires_payment" ? `/api/v1/test-payments/${row.id}` : null, expires_at: r.expires_at, mode: "test",
+      tax_amount: r.tax.amount, checkout_url: row.status === "requires_payment" && !isVerificationRequest(r) ? `/api/v1/test-payments/${row.id}` : null, expires_at: r.expires_at, mode: "test",
       refunded_amount: row.refunded_amount, dispute_status: row.dispute_status as PaymentRequestView["dispute_status"],
       ...(row.succeeded_at ? { succeeded_at: new Date(row.succeeded_at).toISOString(), succeeded_at_source: "charge" as const } : {}),
       refunds: JSON.parse(row.refunds ?? "[]") as NonNullable<PaymentRequestView["refunds"]>,
@@ -298,8 +301,10 @@ export class SimulatedPayments implements PaymentGateway {
    * simulator knows no release of its own: in test mode the Store's approved release decides, so "awaiting_release"
    * is never a block here. `withdrawalOverride` (tests) replaces the record to exercise the Store's holds.
    */
-  /** Tests: HCG Payments' operator command `verification:open` (one payment request, then closed again). */
+  /** Tests: HCG Payments' operator command `verification open` (one payment request, then closed again). */
   verificationWindowOpen = false;
+  /** Tests: "unreachable" stands for a provider outage at creation (expiry retried by HCG Payments' job). */
+  verificationExpiry: "at-creation" | "unreachable" = "at-creation";
   withdrawalOverride: ((storeOrderId: string, wire: ReturnType<typeof withdrawalWire>) => unknown) | null = null;
   private deliveryOf(r: PaymentRequestInput, row: { status: string; refunded_amount: number; dispute_status: string; succeeded_at?: number | null; refunds?: string }) {
     const mode = r.terms.delivery_mode ?? "immediate";
@@ -313,6 +318,7 @@ export class SimulatedPayments implements PaymentGateway {
     if (r.late_payment_policy === "refund" && paidAt !== null && paidAt > Date.parse(r.expires_at)) blocked.push("reservation");
     if (held && (wire.deliver_after === null || t < Date.parse(wire.deliver_after))) blocked.push("withdrawal_period");
     if (row.dispute_status === "open" || row.dispute_status === "lost") blocked.push("dispute");
+    if (isVerificationRequest(r)) blocked.push("verification_offer");
     const refunds = JSON.parse(row.refunds ?? "[]") as { status: string; reason?: string | null }[];
     if (row.refunded_amount >= r.amount || refunds.some((x) => x.status !== "failed" && ["founding_late", "preorder_cancelled", "preorder_long_stop"].includes(x.reason ?? ""))) blocked.push("ended_by_refund");
     const mayDeliver = blocked.length === 0;
@@ -346,14 +352,17 @@ export class SimulatedPayments implements PaymentGateway {
     }
     const price = this.priceOf(input.product.offer_id);
     if (!price || price.amount !== input.amount || price.currency !== input.currency) throw new GatewayError(422, "price_mismatch", "The amount is not this product's price.");
-    // HCG Payments' verification window (P-11), as the simulator stands in for it: closed unless opened, single use.
-    if (input.product.payments_product_id === "hcg-payments-verification") {
-      if (!this.verificationWindowOpen) throw new GatewayError(409, "verification_not_open", "The verification window is closed.");
+    // HCG Payments' verification offer (P-11, VO-1), as the simulator stands in for it: refused unless a single-use window
+    // is open; the one session is expired before the answer (or, provider unreachable, its URL is withheld).
+    const verification = isVerificationRequest(input);
+    if (verification) {
+      if (!this.verificationWindowOpen) throw new GatewayError(409, "verification_not_open", "No verification window is open for this offer.");
       this.verificationWindowOpen = false;
     }
     const id = `spr_${randomToken(12)}`;
     const t = this.now();
-    this.db.prepare("INSERT INTO simulated_payment_requests (id, idempotency_key, request, status, created_at, updated_at) VALUES (?, ?, ?, 'requires_payment', ?, ?)").run(id, idempotencyKey, JSON.stringify(input), t, t);
+    const status = verification && this.verificationExpiry === "at-creation" ? "expired" : "requires_payment";
+    this.db.prepare("INSERT INTO simulated_payment_requests (id, idempotency_key, request, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, idempotencyKey, JSON.stringify(input), status, t, t);
     return this.view(this.row(id)!);
   }
 
@@ -422,6 +431,18 @@ export class SimulatedPayments implements PaymentGateway {
           amount: req.amount, currency: req.currency, payment_request_status: this.row(id)!.status,
         };
         if (opts.send !== false) await this.send(refundEvent);
+      }
+    }
+    // HCG Payments' rule for the verification offer: a payment confirmed anyway is refunded in full, at once.
+    if (action === "pay" && r.status !== "succeeded" && isVerificationRequest(req) && opts.send !== false) {
+      const cur = this.row(id)!;
+      if (cur.refunded_amount < req.amount) {
+        this.db.prepare("UPDATE simulated_payment_requests SET refunded_amount = ?, updated_at = ? WHERE id = ?").run(req.amount, this.now(), id);
+        this.addRefund(id, { id: `sre_${randomToken(8)}`, key: `verification:${id}`, status: "succeeded", amount: req.amount - cur.refunded_amount, currency: req.currency, reason: "verification_offer_never_sold", requested_at: new Date(this.now()).toISOString(), succeeded_at: new Date(this.now()).toISOString() });
+        await this.send({
+          contract: STORE_PAYMENTS_CONTRACT, event_id: `sevt_${randomToken(12)}`, type: "refund.succeeded", occurred_at: new Date(this.now()).toISOString(), mode: "test",
+          store_order_id: req.store_order_id, payment_request_id: id, correlation_id: req.correlation_id, refunded_amount: req.amount, refund_id: `sre_v${id.slice(-11)}`,
+        } as PaymentEvent);
       }
     }
     return event;

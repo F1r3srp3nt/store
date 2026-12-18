@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfigError, parseStoreConfig } from "../src/config";
 import { loadLegalLibrary } from "../src/legal";
+import { GatewayError } from "../src/payments-contract";
 import { capturedMail } from "../src/mailer";
 import { VERIFICATION_OFFER, verificationAudit } from "../src/verification-offer";
 import { ROOT, startHarness, type Client, type Harness, type HarnessOptions } from "./harness";
@@ -93,8 +94,8 @@ describe("St-4: off by default, explicitly authorized, narrowly scoped", () => {
   });
 });
 
-describe("St-4: one Checkout Session, never paid, expired, reconciled (J1, V5–V8)", () => {
-  it("creates one store order and one payment request, expires it, delivers nothing and reconciles", async () => {
+describe("St-4: one Checkout Session, expired before the answer, never payable (J1, V5–V8)", () => {
+  it("creates one store order and one payment request, already expired with no URL; delivers nothing and reconciles", async () => {
     h = await start(FLAG);
     h.app.guest.simulated!.verificationWindowOpen = true;
     const founder = h.anonymous();
@@ -105,7 +106,7 @@ describe("St-4: one Checkout Session, never paid, expired, reconciled (J1, V5–
     expect(page.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const text = await page.text();
     expect(text).toContain("not for sale");
-    expect(text).toContain("without paying");
+    expect(text).toContain("can never be paid");
     // Without the confirmation nothing is created.
     expect((await form(founder, l.path, "")).status).toBe(400);
     expect(vorders(h)).toHaveLength(0);
@@ -113,41 +114,44 @@ describe("St-4: one Checkout Session, never paid, expired, reconciled (J1, V5–
     const started = await form(founder, l.path);
     expect(started.status).toBe(200);
     const html = await started.text();
-    const checkout = /href="(\/api\/v1\/test-payments\/spr_[A-Za-z0-9_-]+)"/.exec(html)![1]!;
+    // No checkout page to open: HCG Payments answered with the session already expired and no URL.
+    expect(html).not.toContain("href=");
+    expect(html).toContain("expired it");
     const [o] = vorders(h);
-    expect(o).toMatchObject({ status: "awaiting_payment", verification_ref: REF, offer_id: VERIFICATION_OFFER.offerId, product_id: VERIFICATION_OFFER.productId, amount: 500, currency: "NOK", delivery_mode: "at-release", delivery_consent_at: 0, customer_type: "guest" });
+    expect(o).toMatchObject({ status: "expired", verification_ref: REF, offer_id: VERIFICATION_OFFER.offerId, product_id: VERIFICATION_OFFER.productId, amount: 500, tax_amount: 0, currency: "NOK", delivery_mode: "at-release", delivery_consent_at: 0, customer_type: "guest" });
+    expect(o!.payment_request_id).toMatch(/^spr_/);
     expect(o!.expires_at - o!.created_at).toBe(10 * 60_000);
-    // Exactly one payment request, in VO-1's shape: at release, no early-delivery consent, no late payment accepted,
-    // HCG's support address as the only identity.
+    // Exactly one payment request, in VO-1's shape: at release, no early-delivery consent, no late-payment policy,
+    // HCG's support address as the only identity, identified by its store product and offer id.
     const reqs = requests(h);
     expect(reqs).toHaveLength(1);
     expect(reqs[0]).toMatchObject({
-      store_order_id: o!.id, amount: 500, currency: "NOK", late_payment_policy: "none", customer: { type: "guest", email: SUPPORT },
-      terms: { delivery_consent: false, delivery_mode: "at-release" }, product: { payments_product_id: "hcg-payments-verification", store_edition_id: null },
+      store_order_id: o!.id, amount: 500, currency: "NOK", customer: { type: "guest", email: SUPPORT }, tax: { amount: 0, rate_basis_points: 0 },
+      terms: { delivery_consent: false, delivery_mode: "at-release" },
+      product: { store_product_id: "hcg-payments-verification", offer_id: "hcg-payments-verification", payments_product_id: null, payments_price_id: null, store_edition_id: null },
+      _status: "expired",
     });
+    expect(reqs[0]).not.toHaveProperty("late_payment_policy");
     // The single-use window closed with that request.
     expect(h.app.guest.simulated!.verificationWindowOpen).toBe(false);
     // The order page says what it is (no licence, no downloads).
     const view = await body(await founder.get(`/api/v1/orders/${o!.id}`));
-    expect(view).toMatchObject({ verification: true, product: { name: VERIFICATION_OFFER.name }, licence: null, downloads: [], entitlement: null });
+    expect(view).toMatchObject({ status: "expired", verification: true, product: { name: VERIFICATION_OFFER.name }, licence: null, downloads: [], entitlement: null });
 
-    // The founder inspects and closes the page; HCG Payments expires the session (V6) and tells the Store.
-    expect((await founder.get(checkout)).status).toBe(200);
-    await h.app.guest.simulated!.act(o!.payment_request_id, "expire");
+    // The signed payment_request.expired follows: applied idempotently with the 201 (nothing changes).
+    const ev = await h.app.guest.simulated!.act(o!.payment_request_id, "expire");
+    expect(ev.type).toBe("payment_request.expired");
     expect(vorders(h)[0]!.status).toBe("expired");
-    expect((await body(await founder.get(`/api/v1/orders/${o!.id}`))).status).toBe("expired");
+    expect((h.db.prepare("SELECT outcome FROM payment_event_receipts WHERE event_id = ?").get(ev.event_id) as Json).outcome).toBe("ignored");
     nothingDelivered(h);
-    // No confirmation or licence mail was sent to the support address.
-    expect(capturedMail(h.cfg, h.db, SUPPORT).map((m) => m.template)).not.toContain("order-confirmation");
+    expect(capturedMail(h.cfg, h.db, SUPPORT)).toHaveLength(0);
 
     // V8: reconciliation, recorded.
     const rec = await h.app.guest.verificationReconcile();
     expect(rec).toMatchObject({ authorizationRef: REF, result: "ok", problems: [], orders: [{ orderId: o!.id, status: "expired", paymentRequest: true }] });
     expect(verificationAudit(h.db, REF).map((a) => a.type)).toEqual(["link_issued", "order_created", "order_awaiting_payment", "payment_request_created", "order_expired", "reconciled"]);
-    // The audit holds ids only: no address, no checkout URL.
-    const trail = JSON.stringify(verificationAudit(h.db, REF));
-    expect(trail).not.toContain(SUPPORT);
-    expect(trail).not.toContain("test-payments");
+    // The audit holds ids only: no address.
+    expect(JSON.stringify(verificationAudit(h.db, REF))).not.toContain(SUPPORT);
 
     // Single use: the link is spent, and this authorization cannot start a second verification.
     expect((await founder.get(l.path)).status).toBe(410);
@@ -155,18 +159,46 @@ describe("St-4: one Checkout Session, never paid, expired, reconciled (J1, V5–
     expect(requests(h)).toHaveLength(1);
   });
 
-  it("the Store's own payment window also expires it if HCG Payments' event is late", async () => {
+  it("provider unreachable at creation: no URL either, the order waits for HCG Payments' expiry (or the Store's window)", async () => {
     h = await start(FLAG);
     h.app.guest.simulated!.verificationWindowOpen = true;
-    const founder = h.anonymous();
-    await form(founder, link(h).path);
+    h.app.guest.simulated!.verificationExpiry = "unreachable";
+    const r = await form(h.anonymous(), link(h).path);
+    expect(r.status).toBe(200);
+    expect(await r.text()).not.toContain("href=");
+    expect(vorders(h)[0]!.status).toBe("awaiting_payment");
+    // The URL is withheld, so the simulated checkout page is unreachable through the Store.
+    expect(requests(h)[0]!._status).toBe("requires_payment");
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("pending");
+    // HCG Payments' active expiry retries and reports it.
+    await h.app.guest.simulated!.act(vorders(h)[0]!.payment_request_id, "expire");
+    expect(vorders(h)[0]!.status).toBe("expired");
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+    nothingDelivered(h);
+  });
+
+  it("the Store's own payment window expires it if HCG Payments' event never comes; reconciliation reports the gap", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    h.app.guest.simulated!.verificationExpiry = "unreachable";
+    await form(h.anonymous(), link(h).path);
     h.clock.advance(10 * 60 + 1);
     const rec = await h.app.guest.verificationReconcile();
     expect(vorders(h)[0]!.status).toBe("expired");
-    // HCG Payments still reports its session open: a discrepancy until it expires it.
     expect(rec!.result).toBe("discrepancy");
-    await h.app.guest.simulated!.act(vorders(h)[0]!.payment_request_id, "expire").catch(() => undefined);
-    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+    expect(rec!.problems.join()).toMatch(/HCG Payments reports requires_payment/);
+  });
+
+  it("refuses an answer outside the contract (a checkout URL or a deliverable view): the order is cancelled", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const sim = h.app.guest.simulated!;
+    const orig = sim.create.bind(sim);
+    sim.create = async (input, key) => ({ ...(await orig(input, key)), status: "requires_payment", checkout_url: "/api/v1/test-payments/spr_AAAAAAAAAAAAAAAA" });
+    const r = await form(h.anonymous(), link(h).path);
+    expect(r.status).toBe(502);
+    expect(vorders(h)[0]!.status).toBe("cancelled");
+    expect(verificationAudit(h.db, REF).map((a) => a.type)).toContain("payment_request_mismatch");
   });
 });
 
@@ -222,28 +254,35 @@ describe("St-4: each lock alone refuses (J2)", () => {
   });
 });
 
-describe("St-4: a mistaken payment is never accepted (J3)", () => {
-  it("nothing is delivered or confirmed, and the full amount is refunded once", async () => {
-    h = await start(FLAG);
+describe("St-4: whatever an event says, nothing is accepted or delivered (J3)", () => {
+  it("a payment confirmed anyway: never fulfilled, licensed or granted; refunded once by HCG Payments' rule, no second refund", async () => {
+    h = await start({ ...FLAG, HCG_STORE_GUEST_CLAIMS: "enabled" });
     h.app.guest.simulated!.verificationWindowOpen = true;
     await form(h.anonymous(), link(h).path);
     const pr = vorders(h)[0]!.payment_request_id as string;
     await h.app.guest.simulated!.act(pr, "pay");
-    await new Promise((r) => setTimeout(r, 50));
-    const o = vorders(h)[0]!;
     nothingDelivered(h);
-    expect(o.preorder_cancel).not.toBeNull();
+    // The explicit guard: even calling fulfilment directly delivers nothing.
+    h.app.guest.fulfil(vorders(h)[0]!.id);
+    nothingDelivered(h);
     expect(capturedMail(h.cfg, h.db, SUPPORT).map((m) => m.template)).not.toContain("order-confirmation");
-    const types = verificationAudit(h.db, REF).map((a) => a.type);
-    expect(types).toContain("payment_refused");
-    expect(types).toContain("refund_requested");
-    // HCG Payments' refund completes it: refunded once, recorded as an incident by the reconciliation.
-    expect(vorders(h)[0]!.status).toBe("refunded");
-    expect(h.db.prepare("SELECT refunded_amount FROM simulated_payment_requests").all()).toEqual([{ refunded_amount: 500 }]);
-    expect(count(h, "SELECT COUNT(*) AS n FROM order_events WHERE cause = 'refund.succeeded'")).toBe(1);
+    expect(verificationAudit(h.db, REF).map((a) => a.type)).toContain("payment_refused");
+    // HCG Payments' rule refunded it in full, once; the Store asked for no refund of its own.
+    expect(vorders(h)[0]!).toMatchObject({ status: "refunded", preorder_cancel: null });
+    expect(h.db.prepare("SELECT refunded_amount, refunds FROM simulated_payment_requests").all().map((r: any) => [r.refunded_amount, JSON.parse(r.refunds).map((x: Json) => x.reason)])).toEqual([[500, ["verification_offer_never_sold"]]]);
     const rec = await h.app.guest.verificationReconcile();
     expect(rec!.result).toBe("discrepancy");
-    expect(rec!.problems).toEqual([`${o.id}: was paid and refunded (incident)`]);
+    expect(rec!.problems).toEqual([`${vorders(h)[0]!.id}: was paid and refunded (incident)`]);
+  });
+
+  it("fulfilment.released or any other event never delivers it", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    await form(h.anonymous(), link(h).path);
+    const pr = vorders(h)[0]!.payment_request_id as string;
+    for (const a of ["pay", "dispute", "dispute-won"] as const) await h.app.guest.simulated!.act(pr, a).catch(() => undefined);
+    h.app.guest.retryFulfilment(vorders(h)[0]!.id);
+    nothingDelivered(h);
   });
 });
 
@@ -254,12 +293,28 @@ describe("St-4: the Founding campaign and real offers are untouched", () => {
     const c = h.anonymous();
     const before = await (await c.get("/api/v1/offers")).text();
     await form(h.anonymous(), link(h).path);
-    await h.app.guest.simulated!.act(vorders(h)[0]!.payment_request_id, "expire");
+    expect(vorders(h)[0]!.status).toBe("expired");
     expect(await (await c.get("/api/v1/offers")).text()).toBe(before);
     // A real order still works as before, without the verification identity.
     const r = await c.post("/api/v1/orders", { offerId: OFFER.id, email: "ann@example.test", quote: { amount: OFFER.unitAmount, currency: OFFER.currency }, terms: { version: h.cfg.guestCommerce.termsVersion, accepted: true }, deliveryConsent: true });
     expect(r.status).toBe(201);
     expect((h.db.prepare("SELECT verification_ref FROM orders WHERE id = ?").get((await body(r)).orderId) as Json).verification_ref).toBeNull();
+  });
+});
+
+describe("J5: guest-only opening, Store side", () => {
+  it("the Store sends HCG Payments guest orders only; a refusal such as customer_type_not_available leaves no order awaiting payment", async () => {
+    h = await start(GUEST);
+    const sim = h.app.guest.simulated!;
+    sim.create = async () => {
+      throw new GatewayError(409, "customer_type_not_available", "Only guest orders are accepted.");
+    };
+    const r = await h.anonymous().post("/api/v1/orders", { offerId: OFFER.id, email: "ann@example.test", quote: { amount: OFFER.unitAmount, currency: OFFER.currency }, terms: { version: h.cfg.guestCommerce.termsVersion, accepted: true }, deliveryConsent: true });
+    expect(r.status).toBe(409);
+    expect((await body(r)).error).toEqual({ code: "customer_type_not_available", message: "The payment could not be started. Nothing was charged." });
+    expect(h.db.prepare("SELECT status FROM orders").all()).toEqual([{ status: "cancelled" }]);
+    // Guest commerce never builds a connected-customer payment request.
+    expect(readFileSync(join(ROOT, "server/src/guest-commerce.ts"), "utf8")).not.toMatch(/type: "connected"/);
   });
 });
 

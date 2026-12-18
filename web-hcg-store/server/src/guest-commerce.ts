@@ -1380,13 +1380,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   function afterDecision(orderId: string, decision: string, view: PaymentRequestView) {
     const vo = getOrder(orderId);
     if (vo?.verification_ref) {
-      // St-4: a verification order is never paid. A payment that happens anyway is an incident: nothing is delivered,
-      // no confirmation is sent, and the full amount is refunded through the pre-order cancellation (one system refund,
-      // keyed per order, never sent twice). The long-stop refunds it otherwise.
-      if (vo.status === "payment_confirmed") {
-        verificationAudit(db, now(), vo.verification_ref, "payment_refused", vo.id, { decision, paymentRequest: vo.payment_request_id });
-        void requestPreorderRefund(vo.id, "customer").then((r) => verificationAudit(db, now(), vo.verification_ref!, "refund_requested", vo.id, { result: r }));
-      }
+      // St-4: a verification order is never paid. A payment confirmed anyway is an incident: nothing is delivered and no
+      // confirmation is sent. HCG Payments refunds it in full by its own rule (verification_offer_never_sold); the Store
+      // asks for no second refund, so there is never a duplicate. Its refund event completes the order; until then the
+      // reconciliation reports it.
+      if (vo.status === "payment_confirmed") verificationAudit(db, now(), vo.verification_ref, "payment_refused", vo.id, { decision, paymentRequest: vo.payment_request_id });
       return;
     }
     if (decision === "confirmed_founding_late") {
@@ -1992,8 +1990,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 
   /**
    * GET shows what the link does; POST (same origin) uses the link once: creates the verification store order and asks
-   * HCG Payments for its one payment request (the existing POST /v1/store-orders/payment-requests). The checkout URL is
-   * shown to this browser only, as a link (never logged or stored in the audit).
+   * HCG Payments for its one payment request (the existing POST /v1/store-orders/payment-requests), which HCG Payments
+   * answers already expired, with no checkout URL.
    */
   async function verificationPage(req: IncomingMessage, res: ServerResponse, token: string) {
     // Off (flag, guest commerce or gateway): indistinguishable from any unknown path.
@@ -2005,11 +2003,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (link.used_at !== null || link.expires_at <= t) return verificationHtml(res, 410, "Verification link used", "<p>This one-time link has been used or has expired. Ask the operator for a new one if the verification has not run yet.</p>");
     if (req.method !== "POST") {
       const amount = `${(VERIFICATION_OFFER.amount / 100).toFixed(2)} ${VERIFICATION_OFFER.currency}`;
-      return verificationHtml(res, 200, "HCG Payments verification", `<p>Continuing creates one verification order (${escapeHtml(amount)}) and opens HCG Payments' hosted checkout once. Inspect the page, then close it <strong>without paying</strong>. HCG Payments expires it; nothing is delivered and no licence is issued.</p>
-<form method="post"><label><input type="checkbox" name="never_pay" value="yes" required> I will not enter payment details.</label><br><button>Create the verification order</button></form>`);
+      return verificationHtml(res, 200, "HCG Payments verification", `<p>Continuing creates one verification order (${escapeHtml(amount)}). HCG Payments creates its one Checkout Session and expires it before answering, so it can never be paid. Nothing is delivered and no licence is issued.</p>
+<form method="post"><label><input type="checkbox" name="never_pay" value="yes" required> I understand this order can never be paid or delivered.</label><br><button>Create the verification order</button></form>`);
     }
     assertSameOrigin(req, cfg.publicOrigin);
-    if (new URLSearchParams(await readBody(req)).get("never_pay") !== "yes") return verificationHtml(res, 400, "Confirmation needed", "<p>Confirm that you will not enter payment details.</p>");
+    if (new URLSearchParams(await readBody(req)).get("never_pay") !== "yes") return verificationHtml(res, 400, "Confirmation needed", "<p>Confirm that this order can never be paid or delivered.</p>");
     const ref = vo.authorizationRef;
     const email = vo.email;
     const hash = emailHash(email);
@@ -2054,8 +2052,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       customer: { type: "guest", ref: created.customer.id, email }, currency: o.currency, amount: o.amount,
       tax: { amount: o.tax_amount, rate_basis_points: o.tax_rate_bp, inclusive: true, jurisdiction: o.tax_jurisdiction },
       expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS,
-      // VO-1: never released, no consent to early delivery, no late payment accepted.
-      late_payment_policy: "none",
+      // VO-1: never released, no consent to early delivery.
       terms: { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" },
     };
     let view: PaymentRequestView;
@@ -2065,20 +2062,24 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       const code = e instanceof GatewayError ? e.code : "error";
       transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code }));
       verificationAudit(db, now(), ref, "payment_request_refused", o.id, { code });
-      return verificationHtml(res, 409, "Verification not started", `<p>HCG Payments did not start the verification (${escapeHtml(code)}). Nothing was created there and nothing was charged.</p>`, );
+      return verificationHtml(res, 409, "Verification not started", `<p>HCG Payments did not start the verification (${escapeHtml(code)}). Nothing was created there and nothing was charged.</p>`);
     }
-    const checkoutOk = view.checkout_url !== null && (gateway!.kind === "simulated" ? view.checkout_url.startsWith("/api/v1/test-payments/") : safeCheckoutUrl(view.checkout_url));
-    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.status !== "requires_payment" || !checkoutOk || (cfg.mode === "test" && view.mode !== "test") || (cfg.mode !== "test" && view.mode !== "live")) {
+    // VO-1: HCG Payments expires the session before answering and never returns its URL. "requires_payment" with no URL
+    // means the expiry is still being retried there (the provider was unreachable); it is expired by the next event.
+    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.checkout_url !== null || (view.status !== "expired" && view.status !== "requires_payment") || view.may_deliver === true || (cfg.mode === "test" && view.mode !== "test") || (cfg.mode !== "test" && view.mode !== "live")) {
       transaction(db, () => transition(o, "cancelled", "payment_request_mismatch"));
       verificationAudit(db, now(), ref, "payment_request_mismatch", o.id, { paymentRequest: view.id });
-      return verificationHtml(res, 502, "Verification not started", "<p>HCG Payments' answer did not match the order. It was cancelled; nothing was charged.</p>");
+      return verificationHtml(res, 502, "Verification not started", "<p>HCG Payments' answer did not match the verification contract. The order was cancelled; nothing was charged.</p>");
     }
-    transaction(db, () => transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode }));
-    verificationAudit(db, now(), ref, "payment_request_created", o.id, { paymentRequest: view.id, mode: view.mode, expiresAt: view.expires_at });
+    transaction(db, () => {
+      const waiting = transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode });
+      verificationAudit(db, now(), ref, "payment_request_created", o.id, { paymentRequest: view.id, mode: view.mode, status: view.status });
+      if (view.status === "expired") transition(waiting, "expired", "payment_request_expired_at_creation");
+    });
     return html(res, 200, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HCG Payments verification</title>
 <style>body{font:16px system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem}.b{border:2px solid #b91c1c;padding:1rem;border-radius:.5rem}</style></head>
-<body><div class="b"><p><strong>Verification order ${escapeHtml(o.reference)} created.</strong> Open the hosted checkout, inspect it, and close it <strong>without entering payment details</strong>.</p>
-<p><a href="${escapeHtml(view.checkout_url!)}" rel="noreferrer">Open the hosted checkout</a></p></div></body></html>`, { ...setCookie, "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
+<body><div class="b"><p><strong>Verification order ${escapeHtml(o.reference)} created.</strong> HCG Payments created its one Checkout Session and ${view.status === "expired" ? "expired it" : "is expiring it"} before answering, so nothing can be paid and there is no checkout page to open. The session's settings are checked from HCG Payments' read-back.</p>
+<p>Next: run the reconciliation (<code>verification.mjs reconcile</code>), then turn the flag off.</p></div></body></html>`, { ...setCookie, "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
   }
 
   /** Operator: a one-time link for the founder (printed once by the verification CLI). */

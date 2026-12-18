@@ -356,3 +356,25 @@ The Store's validation and fail-closed results are in docs/LIFEOS-FOUNDING-CAMPA
 offer is sold only while HCG Payments' window is open, its amount and currency equal the Store's, the campaign
 is consistent, never shortened, and followed without gap or overlap. Otherwise: `503 offer_unavailable`, nothing
 charged.
+
+## Amendment VO-1: the never-paid verification offer (agreed with HCG Payments, 18 Dec 2026; NOT activated)
+
+This mirrors HCG Payments' STORE-INTEGRATION-002 Q1 as revised in their P-11 commit. It is additive. The ownership is
+unchanged:
+- the Store creates the store order;
+- HCG Payments creates the financial order and the only Checkout Session through the existing
+  `POST /v1/store-orders/payment-requests`, and alone expires it;
+- there is no new endpoint, and the Store never calls Stripe.
+
+| Item | Value |
+| --- | --- |
+| Product and offer | `store_product_id` = `offer_id` = `hcg-payments-verification`. `payments_product_id`, `payments_price_id` and `store_edition_id` are null. HCG Payments holds it as `commercial_status: "verification_only"` |
+| Request | Guest only. `customer.email` is HCG's support address. NOK 500 (5.00), tax 0. `expires_at` = now + 10 min. `terms: { version, delivery_consent: false, delivery_mode: "at-release" }`. No `late_payment_policy` |
+| Locks (both required) | **Store:** `HCG_STORE_VERIFICATION_OFFER=authorized` with the founder's authorization reference, reached only through a one-time operator link. **HCG Payments:** `HCG_PAYMENTS_VERIFICATION=enabled` and a single-use window opened with the same authorization. Otherwise `409 verification_not_open` before anything is created |
+| Answer | `201` with `status: "expired"`, `checkout_url: null` and `may_deliver: false`, with `verification_offer` among `blocked_by`. HCG Payments creates the session and expires it before answering, and never returns its URL. If the provider is unreachable, `status: "requires_payment"` with `checkout_url: null` until active expiry succeeds |
+| Events | `payment_request.expired` follows. The Store applies it idempotently with the 201 (outcome `ignored` when the order is already expired) |
+| Idempotency | A retry with the same `Idempotency-Key: store-order:<id>` returns the final state and never a second session |
+| A payment confirmed anyway | HCG Payments refunds it in full by rule (`verification_offer_never_sold`) and escalates it as critical. The Store records `payment_refused`, never fulfils, licenses or grants, sends no confirmation, and asks for no second refund |
+
+Store records: `verification_audit`, append-only and ids only, plus `verification.mjs reconcile` (V8). See
+docs/COMMERCIAL-READINESS-003.md §St-4.

@@ -101,29 +101,28 @@ the default.
 
 ## St-4: the never-paid verification offer
 
-This follows HCG Payments STORE-INTEGRATION-002 Q1 (amendment VO-1). Order ownership is unchanged:
+This follows HCG Payments STORE-INTEGRATION-002 Q1, as revised in their P-11 commit, and is mirrored as amendment
+VO-1 in [the contract](contracts/hcg-store-payments-v1.md). Order ownership is unchanged:
 - the Store creates the **store order** and calls the existing `POST /v1/store-orders/payment-requests`;
-- HCG Payments creates the **only** financial order and Checkout Session, and **alone** expires it;
+- HCG Payments creates the **only** financial order and Checkout Session, **expires it before answering**, and never
+  returns its URL;
+- nobody can pay it, and nobody opens a hosted page;
+- the session's settings are checked from HCG Payments' Stripe read-back;
 - the Store never calls Stripe.
 
 | Requirement | Implementation |
 | --- | --- |
 | Absent from catalogues, search, sitemaps and structured data | Not in the registry or any catalogue file. `/api/v1/orders` refuses it (`not_for_sale`). Its pages are `noindex` |
-| Explicit server-side authorization, off by default | `HCG_STORE_VERIFICATION_OFFER=authorized`, plus the founder's authorization reference (`HCG_STORE_VERIFICATION_AUTHORIZATION_REF`). Reached only by a one-time operator link (`node server-dist/verification.mjs link`). With the flag off, the route is a plain 404 |
+| Explicit server-side authorization, off by default | `HCG_STORE_VERIFICATION_OFFER=authorized`, plus the founder's authorization reference (`HCG_STORE_VERIFICATION_AUTHORIZATION_REF`). Reached only by a one-time operator link (`node server-dist/verification.mjs link`). With the flag off, the route is a plain 404. HCG Payments' own window is the second lock |
 | Narrowly scoped identity | HCG's support address (`HCG_STORE_VERIFICATION_EMAIL`), never a customer's |
 | Single use | At most one payment request per authorization reference, checked and recorded in one transaction. A request HCG Payments refuses (`verification_not_open`) does not use it up |
-| Never accept or capture payment | `late_payment_policy: "none"`. The order is an at-release pre-order with no consent, a 10-minute window and a 7-day long-stop. A mistaken payment is refused: nothing is delivered or confirmed, and the full amount is refunded once through the pre-order cancellation. The long-stop refunds it otherwise |
-| Never a licence or entitlement | Fulfilment returns before anything for a verification order. The product is never released, and the offer has no licence |
+| Never accept or capture payment | Accepted answers: `expired` with no URL, or `requires_payment` with no URL (HCG Payments is still retrying the expiry). Any URL or deliverable view cancels the order. The order is an at-release pre-order with no consent. A payment confirmed anyway is refused: nothing is delivered or confirmed. HCG Payments refunds it in full by its rule, and the Store asks for no second refund |
+| Never a licence or entitlement | An explicit guard in fulfilment returns before anything for a verification order, whatever an event says. The product is never released, and the offer has no licence |
 | Never starts the Founding campaign | It touches no offer, offer window or campaign. Public offers are byte-identical before and after |
-| Auditable records | `verification_audit`, append-only, ids only (no address, checkout URL or card data): link issued or refused, order created, every state change, payment request created or refused, a refused payment, the refund request, and reconciliation (`verification.mjs reconcile`, V8, compared with HCG Payments' read-back) |
+| Auditable records | `verification_audit`, append-only, ids only (no address or card data): link issued or refused, order created, every state change, payment request created, refused or mismatched, and a refused payment. Reconciliation (`verification.mjs reconcile`, V8) compares with HCG Payments' read-back: still waiting on both sides is `pending`, and any gap is a `discrepancy` |
 
-The simulated gateway models HCG Payments' single-use verification window (P-11), so J1 to J3 run in the Store's suite.
-
-The identifiers sent are:
-- `payments_product_id` and `offer_id`: `hcg-payments-verification`;
-- `payments_price_id`: null.
-
-HCG Payments confirms these.
+The simulated gateway models HCG Payments' verification offer: the single-use window, expiry at creation, a withheld
+URL during an outage, and the full refund by rule. J1 to J4 therefore run in the Store's suite.
 
 ## Tests
 
@@ -131,10 +130,10 @@ HCG Payments confirms these.
 | --- | --- |
 | `server/test/account-linking.test.ts` (11) | St-7, St-8 |
 | `server/test/live-readiness.test.ts` (26) | St-9: every condition, test-mode payments refused in production, database separation |
-| `server/test/verification-offer.test.ts` (16) | St-4 (J1–J5 on the Store side) and St-10 (J7) |
+| `server/test/verification-offer.test.ts` (20) | St-4 (J1–J4), J5 on the Store side, and St-10 (J7) |
 
-Results at `e1d30e9`:
-- `npm run check` passes: secrets, catalogue, privacy drafts, legal, typecheck, 745 of 745 unit and server tests, and
+Results at the branch head (after VO-1 as revised):
+- `npm run check` passes: secrets, catalogue, privacy drafts, legal, typecheck, 749 of 749 unit and server tests, and
   the build;
 - the end-to-end suite (`npm run build:fixture`, then Playwright) gives 114 passed and 2 skipped (the existing
   skips);
@@ -146,7 +145,7 @@ Results at `e1d30e9`:
 | Id | Owner | Blocks |
 | --- | --- | --- |
 | St-2 | Store | Production mail transport. Live cannot start without it |
-| P-11, VO-1, D-LIVE-1 | HCG Payments | `verification_only`, the verification window, and acceptance of `late_payment_policy: "none"` |
+| P-11, D-LIVE-1 | HCG Payments | Landed on HCG Payments' branch; joint checkpoint and J1–J8 still to run |
 | LC-5 | Legal Centre | Customer wording for account linking and pre-orders |
 | Key ceremony 8.2 | Founder | Before the opening (Option A) or before the release (Option B) |
 | Partial-refund policy | Founder | Confirms "a partial refund keeps the purchase" |

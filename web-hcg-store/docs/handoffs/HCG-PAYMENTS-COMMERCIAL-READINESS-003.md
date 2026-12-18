@@ -22,34 +22,32 @@ Details are in [COMMERCIAL-READINESS-003.md](../COMMERCIAL-READINESS-003.md).
 
 ## 2. Engineering duration
 
-- **Store:** implemented. About half a day remains, once you confirm §3: joint-harness wiring for J1 to J7 and any
-  identifier changes.
+- **Store:** St-4 and St-7 to St-10 are implemented, and J1 to J7 pass on the Store side. About half a day remains for
+  joint-harness wiring at the checkpoint. St-10 is done.
 - **HCG Payments:** P-11, VO-1 and D-LIVE-1, at your estimate.
 
-## 3. Order-creation contract: agreed, with points to confirm
+## 3. Order-creation contract: agreed, and mirrored as VO-1
 
-The Store follows your Q1 answer:
+The Store follows your Q1 answer as revised in P-11, and mirrors it as amendment VO-1 in
+`docs/contracts/hcg-store-payments-v1.md`:
 - the Store creates the store order;
 - you create the financial order and the only session, through the existing `POST /v1/store-orders/payment-requests`
   with `Idempotency-Key: store-order:<id>`;
-- you alone expire it.
+- you expire it before answering.
 
-There is no new endpoint and no duplicate transaction record. Please confirm:
+There is no new endpoint and no duplicate transaction record.
 
-1. The identifiers: `product.offer_id` = `product.store_product_id` = `product.payments_product_id` =
-   `hcg-payments-verification`, `payments_price_id: null` and `store_edition_id: null`.
-2. That `late_payment_policy: "none"` is accepted. It is a new value; until now `/1` had only `"refund"` or the field
-   absent.
-3. The terms: `{ version, delivery_consent: false, delivery_mode: "at-release" }` with the Store's general terms version.
-   The verification offer has no legal set.
-4. The refusal code: 409 `verification_not_open` while your window is closed. The Store cancels its order, records the
-   code and does not spend the authorization reference.
-5. **Mistaken payment:** the Store refuses it and immediately requests the full refund through the existing pre-order
-   cancellation (`gateway.cancelPreorder`, one system refund). This is J3 without waiting for the founder. If you prefer
-   the founder to cancel by hand, say so.
-6. The Store's own payment window is 10 minutes, so its order may reach `expired` before your `payment_request.expired`
-   arrives. That event is then recorded as `ignored`. Reconciliation reports a discrepancy until your read-back says
-   `expired`.
+What the Store sends and expects:
+1. **Request:** `store_product_id` = `offer_id` = `hcg-payments-verification`, with `payments_product_id`,
+   `payments_price_id` and `store_edition_id` null. NOK 500, tax 0, guest with the support address. `terms` is
+   `{ version, delivery_consent: false, delivery_mode: "at-release" }`, and there is no `late_payment_policy`.
+2. **Accepted answers:** `201 expired` with `checkout_url: null`, or `requires_payment` with `checkout_url: null`
+   during an outage. Any URL, `may_deliver: true` or other mismatch cancels the Store order. `409
+   verification_not_open` cancels it without spending the authorization reference.
+3. **`payment_request.expired`** is applied idempotently with the 201 (outcome `ignored`).
+4. **A payment confirmed anyway:** the Store records `payment_refused`, never fulfils, licenses or grants, and asks for
+   **no** refund of its own. Your rule refund (`verification_offer_never_sold`) completes the order. The Store's J3
+   asserts exactly one refund, with that reason.
 
 ## 4. Gate A and Gate B: licence-signing dependency
 
@@ -67,9 +65,11 @@ St-10 implements your condition 1 as an explicit alternative:
 ## 5. Integration tests
 
 **Store suite (simulated HCG Payments):**
-- **J1:** one session; unpaid; expired; nothing delivered; reconciled; single use.
+- **J1:** one session, answered expired with no URL; the event is idempotent; nothing delivered; reconciled; single
+  use. The outage path (a withheld URL, then expiry) is covered too.
 - **J2:** each lock refuses alone; concurrent links give one session.
-- **J3:** a mistaken payment is refused and refunded once.
+- **J3:** a payment confirmed anyway is never fulfilled, licensed or granted (an explicit guard, even when called
+  directly), and is refunded once by your rule.
 - **J4:** the offer is invisible; public offers are unchanged.
 - **J5:** existing tests cover the guest-only path.
 - **J6:** `account-linking.test.ts`.
