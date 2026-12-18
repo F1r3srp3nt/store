@@ -27,6 +27,9 @@ Everything public is in one file, `src/domain/marketplace.ts`; the components an
 
 - **Homepage announcement:** `src/components/home/MarketplaceAnnouncement.tsx`.
   - The founder-approved text, word for word.
+  - Short statements of where things stand (`KEY_FACTS`): the Collaborative Distribution Programme is coming soon;
+    developer applications are not open yet; the proposed distribution commission is 25%, subject to commercial and
+    legal approval (with its caveat). The approved text already says HCG Store remains the official destination.
   - Labelled "HCG App Marketplace · In development", with an "Applications coming soon" status and a link to
     `/developers`.
   - A homepage section like the others, placed first after the hero by `catalogue/storefront.json`
@@ -37,7 +40,7 @@ Everything public is in one file, `src/domain/marketplace.ts`; the components an
   - the intended workflow, marked as not open;
   - programme principles, as intentions;
   - platforms under investigation, with iOS/iPadOS explicitly not offered;
-  - commercial terms, as "being prepared".
+  - commercial terms: the proposed commission with its caveat.
 - **Footer:** a "For developers" link.
 - **Design:** new styles in `src/styles/marketplace.css`, built from existing tokens (glass panel, hairline gradient,
   gateway title, circuit texture, status dot). It works in every theme, at 320–1440 px, and with reduced motion and
@@ -48,19 +51,22 @@ Everything public is in one file, `src/domain/marketplace.ts`; the components an
   - the text is verbatim;
   - nothing is collected: no form, input or button;
   - links stay inside HCG Store;
-  - no commission, comparison or internal name is published;
+  - the announcement states the five required points (in development, HCG Store official, programme coming soon,
+    25% subject to commercial and legal approval, applications not open);
+  - the proposed commission appears only with its caveat, and no comparison or internal name is published;
   - iOS is mentioned only as not offered.
 - `e2e/store.spec.ts`: home → `/developers` at 1440 px and 320 px, no overflow, no form, no console errors.
+- `build/hosting-plugin.test.ts`: `/developers` is in `sitemap.xml` (written only by builds that allow indexing).
 
-## 3. Deliberately not public
+## 3. The proposed commission, and what is deliberately not public
 
-- **The proposed commission:**
+- **The proposed commission** is public at the founder's direction ("The proposed distribution commission is 25%,
+  subject to commercial and legal approval"):
   - 25% distribution commission, 75% of the agreed commission base to the developer, on qualifying sales through
     HCG's distribution.
-  - The text is ready in `PROPOSED_COMMISSION` but hidden by `SHOW_PROPOSED_COMMISSION = false`. Until then
-    `/developers` says terms will be published after legal and commercial review, before applications open.
-  - Showing it is a one-line reviewed change, after the founder decides. Recommended only once the commission base is
-    defined (§5), so the figure cannot be misread.
+  - `SHOW_PROPOSED_COMMISSION = true`. It is always shown with the caveat: a proposal, not an offer, subject to
+    commercial and legal approval, with the commission base (§5) published before applications open. Hiding it again
+    is one line.
 - **Any comparison with another platform's commission:**
   - Not in this repository, not even hidden, because the repository is public.
   - It may only be published after Legal Centre review (§7).
@@ -175,7 +181,7 @@ route-coverage test. When this branch and either of them both reach `main`:
 - add `/developers` to `STOREFRONT_ROUTES` and `SITE_PAGES`, with its own title and description;
 - add a snapshot for crawlers (SEO-002);
 - add the homepage announcement to the home snapshot, with the same text;
-- `SECTION_IDS` gains `marketplace`: keep it first in `storefront.json`.
+- `SECTION_IDS` gains `marketplace`.
 
 The route-coverage test points at anything missing.
 

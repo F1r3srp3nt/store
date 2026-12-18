@@ -29,6 +29,11 @@ export function knownRoutes(slugs: string[]): string[] {
   ];
 }
 
+/** The public pages listed in sitemap.xml (relative to the base path; "" is the homepage). */
+export function sitemapPaths(slugs: string[]): string[] {
+  return ["", "apps", "getting-started", "developers", ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`])];
+}
+
 /** CSP for a <meta> tag: frame-ancestors is not allowed there (X-Frame-Options cannot be set either). */
 export function metaCsp(headers: Record<string, string>): string {
   return (headers["Content-Security-Policy"] ?? "")
@@ -150,7 +155,7 @@ export function hcgHostingPlugin({ env, catalogueDir, basePath, hostingTarget = 
       this.emitFile({ type: "asset", fileName: "robots.txt", source: robots });
 
       if (cfg.indexingAllowed && cfg.publicOrigin) {
-        const paths = ["", "apps", "getting-started", ...readSlugs(catalogueDir).flatMap((s) => [`apps/${s}`, `apps/${s}/releases`])];
+        const paths = sitemapPaths(readSlugs(catalogueDir));
         const urls = paths.map((p) => `  <url><loc>${cfg.publicOrigin}${base}${p}</loc></url>`).join("\n");
         this.emitFile({
           type: "asset",

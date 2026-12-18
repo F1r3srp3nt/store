@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { ANNOUNCEMENT, MARKETPLACE_NAME, PROGRAMME_NAME } from "../../domain/marketplace";
-import { IconArrowRight } from "../Icons";
+import { ANNOUNCEMENT, KEY_FACTS, MARKETPLACE_NAME, PROGRAMME_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "../../domain/marketplace";
+import { IconArrowRight, IconCheck } from "../Icons";
 
 /**
  * Homepage announcement of HCG App Marketplace (founder-approved text, src/domain/marketplace.ts). It informs only:
@@ -8,6 +8,8 @@ import { IconArrowRight } from "../Icons";
  * removing "marketplace" there hides it.
  */
 export function MarketplaceAnnouncement() {
+  // The approved paragraphs already say that HCG Store remains the official destination.
+  const facts = [KEY_FACTS.programme, KEY_FACTS.applications, ...(SHOW_PROPOSED_COMMISSION ? [KEY_FACTS.commission] : [])];
   return (
     <section className="section page-width mkt-announce" aria-labelledby="mkt-title" data-reveal>
       <div className="mkt-announce__panel">
@@ -27,6 +29,14 @@ export function MarketplaceAnnouncement() {
           {ANNOUNCEMENT.paragraphs.map((p) => (
             <p key={p}>{p}</p>
           ))}
+          <ul className="mkt-announce__facts" aria-label="Where the marketplace stands">
+            {facts.map((f) => (
+              <li key={f}>
+                <IconCheck /> <span>{f}</span>
+              </li>
+            ))}
+          </ul>
+          {SHOW_PROPOSED_COMMISSION && <p className="mkt-announce__caveat">{PROPOSED_COMMISSION.caveat}</p>}
           <Link to="/developers" className="text-link">
             About the {PROGRAMME_NAME} <IconArrowRight />
           </Link>

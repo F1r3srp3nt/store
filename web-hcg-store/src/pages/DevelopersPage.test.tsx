@@ -10,7 +10,7 @@ import storefrontDoc from "../../catalogue/storefront.json";
 import { AccountProvider } from "../account/account-context";
 import { AppRoutes } from "../App";
 import { CatalogueStateProvider } from "../app/catalogue-context";
-import { ANNOUNCEMENT, MARKETPLACE_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "../domain/marketplace";
+import { ANNOUNCEMENT, KEY_FACTS, MARKETPLACE_NAME, PROPOSED_COMMISSION, SHOW_PROPOSED_COMMISSION } from "../domain/marketplace";
 import { realCatalogue, staticProvider } from "../test/fixtures";
 
 beforeEach(() => {
@@ -63,6 +63,23 @@ describe("homepage announcement", () => {
     expect(section.querySelectorAll("form, input, textarea, select, button").length).toBe(0);
     expectNothingUnapproved(section.textContent ?? "");
   });
+
+  it("says where things stand: in development, HCG Store official, programme coming soon, 25% subject to approval, applications not open", async () => {
+    renderAt("/");
+    const section = (await screen.findByRole("heading", { level: 2, name: ANNOUNCEMENT.title })).closest("section")!;
+    const s = within(section);
+    const text = section.textContent ?? "";
+    expect(text).toMatch(/In development/);
+    expect(text).toMatch(/HCG Store remains the official destination/);
+    expect(s.getByText(KEY_FACTS.programme)).toBeTruthy();
+    expect(s.getByText(KEY_FACTS.applications)).toBeTruthy();
+    expect(SHOW_PROPOSED_COMMISSION).toBe(true);
+    expect(s.getByText(KEY_FACTS.commission)).toBeTruthy();
+    expect(KEY_FACTS.commission).toMatch(/25%, subject to commercial and legal approval/);
+    expect(s.getByText(PROPOSED_COMMISSION.caveat)).toBeTruthy();
+    // Nothing implies the marketplace is open or that terms are agreed.
+    expect(text).not.toMatch(/apply now|sign up|open for applications|guaranteed|agreement signed/i);
+  });
 });
 
 describe("/developers", () => {
@@ -78,12 +95,15 @@ describe("/developers", () => {
     expect(document.title).toBe(`${MARKETPLACE_NAME} for developers · HCG Store`);
   });
 
-  it("publishes no commission or comparison before approval, and makes no unsupported platform claim", async () => {
+  it("states the proposed commission only with its caveat, publishes no comparison, and makes no unsupported platform claim", async () => {
     renderAt("/developers");
     await screen.findByRole("heading", { level: 1 });
     const text = (document.querySelector("main") ?? document.body).textContent ?? "";
     expectNothingUnapproved(text);
-    if (!SHOW_PROPOSED_COMMISSION) {
+    if (SHOW_PROPOSED_COMMISSION) {
+      expect(text).toContain(PROPOSED_COMMISSION.text);
+      expect(text).toContain(PROPOSED_COMMISSION.caveat);
+    } else {
       expect(text).toMatch(/terms are being prepared and will be published, after legal and commercial review, before applications open/);
       expect(text).not.toContain(PROPOSED_COMMISSION.text);
     }

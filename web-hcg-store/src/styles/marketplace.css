@@ -104,6 +104,30 @@ html[data-effects="off"] .mkt-announce__dot {
 .mkt-announce__body p:first-child {
   color: var(--text);
 }
+.mkt-announce__facts {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.mkt-announce__facts li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.mkt-announce__facts svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--cyan);
+}
+.mkt-announce__body .mkt-announce__caveat {
+  margin: 12px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
 .mkt-announce__body .text-link {
   margin-top: 6px;
   white-space: normal;

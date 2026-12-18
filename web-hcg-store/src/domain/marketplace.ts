@@ -58,16 +58,28 @@ export const PRINCIPLES = [
 ] as const;
 
 /**
- * The proposed commission (founder proposal). Not shown until the founder approves showing it, because the commission
- * base (VAT, processing fees, refunds, currency conversion) is not yet defined (docs/MARKETPLACE.md §4). Turning this
- * on is a reviewed code change, deployed like any other. A comparison with any other platform's commission is NOT
+ * The proposed commission (founder proposal). Public, because the founder asked the announcement to state that "the
+ * proposed distribution commission is 25%, subject to commercial and legal approval". It is always shown with the
+ * caveat: the commission base (VAT, processing fees, refunds, currency conversion) is not yet defined
+ * (docs/MARKETPLACE.md §4). Hiding it again is this one line. A comparison with any other platform's commission is NOT
  * part of this file: it may only be added after Legal Centre review.
  */
-export const SHOW_PROPOSED_COMMISSION = false;
+export const SHOW_PROPOSED_COMMISSION = true;
 export const PROPOSED_COMMISSION = {
   heading: "Proposed commission",
   text: "HCG proposes a 25% distribution commission, with 75% of the agreed commission base going to the developer, on qualifying sales made through HCG's distribution. It does not apply to a developer's other revenue.",
-  caveat: "A proposal, not an offer: the final terms, including what counts as a commissionable sale, taxes, fees, refunds and currency conversion, will be published before applications open.",
+  caveat: "A proposal, not an offer, and subject to commercial and legal approval. The final terms, including what counts as a commissionable sale, taxes, fees, refunds and currency conversion, will be published before applications open.",
+} as const;
+
+/**
+ * Where things stand, in short sentences for the announcement. Each one restates the approved text or the founder's
+ * direction; none suggests that anything is open or agreed.
+ */
+export const KEY_FACTS = {
+  official: "HCG Store remains the official destination for HCG software.",
+  programme: `The ${PROGRAMME_NAME} is coming soon.`,
+  applications: "Developer applications are not open yet. Independent developers and software companies will be able to apply when the programme opens.",
+  commission: "The proposed distribution commission is 25%, subject to commercial and legal approval.",
 } as const;
 
 /**
