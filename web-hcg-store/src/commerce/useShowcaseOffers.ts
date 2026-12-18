@@ -13,7 +13,7 @@ import { snapshotCommerce, snapshotOffers, type CommerceState, type ShowcaseOffe
  * and that is never purchasable ("coming-soon", reason `no_server`): the page fails closed.
  *
  * The decision is read again whenever the tab becomes visible, so a page left open moves from "Pre-order (Soon)" to
- * "Pre-order Now" (or back) when HCG Store's state changes, with no redeploy. It is still only a presentation: the
+ * "Pre-order" (or back) when HCG Store's state changes, with no redeploy. It is still only a presentation: the
  * checkout re-checks everything on the server.
  */
 export type ShowcaseOffers =

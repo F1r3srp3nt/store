@@ -15,6 +15,47 @@
   margin-top: 18px;
 }
 
+/* On wide screens the hero gives way to the flagship: a smaller banner, so the LifeOS headline and its button sit
+   higher on the first screen. Phones keep the full-width banner. */
+@media (min-width: 901px) {
+  .hero3 {
+    padding-top: 18px;
+  }
+  .hero3 .hero3__visual {
+    max-width: 620px;
+  }
+  /* The tagline stays; the descriptive line gives way to the flagship below (phones keep it). */
+  .hero3 .hero3__lead {
+    display: none;
+  }
+  /* Keep the floating product symbols clear of the banner's attribution line and "Illustration" label at this size. */
+  .hero3 .hero3__symbol--2 {
+    left: 5%;
+  }
+  .hero3 .hero3__symbol--4 {
+    right: 24%;
+  }
+}
+
+/* ---------- Header: the flagship one click away from every page ---------- */
+.site-nav__link--flagship {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+}
+.site-nav__placeholder {
+  visibility: hidden;
+}
+.site-nav__link--flagship::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.8);
+}
+
 /* ---------- Purchase button (components/commerce/PurchaseButton.tsx) ---------- */
 .purchase-button__wrap {
   display: inline-grid;
@@ -439,6 +480,16 @@ html[data-theme="frost"] .flagship__title {
   margin-top: 16px;
 }
 
+/* ---------- "Coming to HCG Store": four selected cards in one row on wide screens ---------- */
+@media (min-width: 1101px) {
+  .shelf--fit .shelf__track {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-columns: auto;
+    overflow-x: visible;
+  }
+}
+
 /* ---------- Ecosystem: one section, the integration explorer one click away ---------- */
 .gateway .constellation {
   height: 560px;
@@ -604,3 +655,21 @@ html[data-theme="frost"] .flagship__title {
 html[data-effects="off"] .flagship__companion {
   animation: none;
 }
+
+/* Wide screens: more room for the copy, so the headline sits on two lines and the button rises into the first screen. */
+@media (min-width: 1101px) {
+  .flagship__card {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.9fr);
+  }
+  .flagship__title {
+    margin-top: 16px;
+    font-size: clamp(32px, 3.8vw, 54px);
+  }
+  .flagship {
+    padding-top: 8px;
+  }
+  .flagship__card {
+    padding-top: 34px;
+  }
+}
+

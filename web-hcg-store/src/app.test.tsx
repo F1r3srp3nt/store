@@ -205,10 +205,12 @@ describe("store pages with the shipped catalogue", () => {
     expect(screen.queryByText(/HCG ADS|Signal Contractor|System Tester/)).toBeNull(); // drafts stay hidden
   });
 
-  it("navigation offers Discover, Products, Categories, Platforms, New releases, HCG Repo and Account", async () => {
+  it("navigation offers Discover, the LifeOS flagship, Products, Categories, Platforms, New releases, HCG Repo and Account", async () => {
     renderAt("/");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Discover", "Products", "New releases", "HCG Repo", "Account"]);
+    await within(nav).findByRole("link", { name: "LifeOS" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Discover", "LifeOS", "Products", "New releases", "HCG Repo", "Account"]);
+    expect(within(nav).getByRole("link", { name: "LifeOS" })).toHaveAttribute("href", "/apps/hcg-lifeos");
     expect(within(nav).getByRole("button", { name: "Categories" })).toHaveAttribute("aria-expanded", "false");
     expect(within(nav).getByRole("button", { name: "Platforms" })).toBeInTheDocument();
   });

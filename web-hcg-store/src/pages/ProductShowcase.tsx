@@ -275,7 +275,7 @@ export function OfferPanel({ catalogue, product, offers }: { catalogue: Catalogu
           {named.map((o) => {
             const founding = o.id === foundingId;
             const current = selling && o.id === target!.id;
-            const tag = current ? (founding ? "Founding offer · open now" : "On sale") : live && o.window === "open" && o.purchasable ? "Open" : founding ? "Introductory · limited time" : "After the Founding campaign";
+            const tag = current ? (founding ? "Founding offer · open now" : "On sale") : live && o.window === "open" && o.purchasable ? "Open" : founding ? "Introductory · first 30 days" : "After the Founding campaign";
             return (
               <li key={o.id} className={`lx-edition${founding ? " lx-edition--founding" : ""}${current ? " is-current" : ""}`} data-offer={o.id}>
                 <span className="lx-edition__tag">{tag}</span>

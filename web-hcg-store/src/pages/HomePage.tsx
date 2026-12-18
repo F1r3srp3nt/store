@@ -106,6 +106,7 @@ function Home({ catalogue }: { catalogue: Catalogue }) {
           title="Coming to HCG Store"
           intro="Selected applications in development at HCG. Nothing here is released yet; each page says exactly where it stands."
           more={{ to: "/apps?availability=coming-soon", label: "Everything coming soon" }}
+          fit
         >
           {items.map((p) => (
             <ProductCard key={p.id} catalogue={catalogue} product={p} />
@@ -147,9 +148,26 @@ function SectionSlot({ children }: { children: ReactNode }) {
 }
 
 /** A horizontal, snap-scrolling shelf of cards: dense on phones, a grid-like row on desktop. */
-function Shelf({ id, kicker, title, intro, more, children }: { id: string; kicker: string; title: string; intro?: string; more?: { to: string; label: string }; children: ReactNode }) {
+function Shelf({
+  id,
+  kicker,
+  title,
+  intro,
+  more,
+  fit = false,
+  children,
+}: {
+  id: string;
+  kicker: string;
+  title: string;
+  intro?: string;
+  more?: { to: string; label: string };
+  /** A short, fixed selection: on wide screens every card fits in one row, with nothing cut off at the edge. */
+  fit?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="section page-width shelf" aria-labelledby={id} data-reveal>
+    <section className={`section page-width shelf${fit ? " shelf--fit" : ""}`} aria-labelledby={id} data-reveal>
       <SectionHead id={id} kicker={kicker} title={title} intro={intro} more={more} />
       <div className="shelf__track" role="list">
         {Array.isArray(children)

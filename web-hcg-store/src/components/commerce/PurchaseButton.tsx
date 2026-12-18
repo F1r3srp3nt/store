@@ -13,7 +13,7 @@ import { IconArrowRight, IconLock } from "../Icons";
  * on this page, a presentation setting or a client flag:
  *
  *   commerce "coming-soon"           → "Pre-order (Soon)"      disabled, nothing can start
- *   commerce "preorder-open"         → "Pre-order Now"         link to HCG Store's checkout page for the server's offer
+ *   commerce "preorder-open"         → "Pre-order"             link to HCG Store's checkout page for the server's offer
  *   commerce "available"             → "Purchase"              link to HCG Store's checkout page for the server's offer
  *   commerce "preorder-unavailable"  → "Currently Unavailable" disabled
  *   commerce "founding-expired"      → "Founding Edition ended" disabled, expired-offer presentation
@@ -39,7 +39,7 @@ export interface PurchaseAction {
 
 export const PURCHASE_LABELS: Record<PurchaseKind, string> = {
   soon: "Pre-order (Soon)",
-  preorder: "Pre-order Now",
+  preorder: "Pre-order",
   purchase: "Purchase",
   unavailable: "Currently Unavailable",
   ended: "Founding Edition ended",

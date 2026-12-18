@@ -2,7 +2,7 @@
  * The reusable purchase button (STORE-UX-003). Every state comes from HCG Store's commercial decision; the fixtures
  * below are isolated, synthetic server answers. Nothing here touches a real server, HCG Payments or Stripe.
  *
- * The activation test is the one the founder asked for: the homepage moves from "Pre-order (Soon)" to "Pre-order Now"
+ * The activation test is the one the founder asked for: the homepage moves from "Pre-order (Soon)" to "Pre-order"
  * because the server's decision changed, with no code change or redeploy, and falls back to "Soon" when the decision
  * can no longer be verified.
  */
@@ -52,9 +52,9 @@ describe("purchaseAction: every commercial state, in isolation", () => {
     expect(a.note).toMatch(/once HCG approves the commercial launch/);
   });
 
-  it("pre-order open: 'Pre-order Now', linked to HCG Store's checkout page for the server's offer only", () => {
+  it("pre-order open: 'Pre-order', linked to HCG Store's checkout page for the server's offer only", () => {
     const a = purchaseAction(lifeos, ready(commerce({ state: "preorder-open", offerId: "lifeos-founding-player" }), [OPEN_FOUNDING, ANNOUNCED[1]!]));
-    expect(a).toMatchObject({ kind: "preorder", label: "Pre-order Now", href: "/buy/hcg-lifeos?offer=lifeos-founding-player" });
+    expect(a).toMatchObject({ kind: "preorder", label: "Pre-order", href: "/buy/hcg-lifeos?offer=lifeos-founding-player" });
     expect(a.offer?.id).toBe("lifeos-founding-player");
   });
 
@@ -173,7 +173,7 @@ describe("homepage flagship: the button follows HCG Store's decision", () => {
     // HCG Store (following HCG Payments) authorises the Founding pre-order. Same build, same page.
     answer = doc([OPEN_FOUNDING, ANNOUNCED[1]!], commerce({ state: "preorder-open", offerId: "lifeos-founding-player" }));
     await tabBecomesVisible();
-    const now = await within(f).findByRole("link", { name: /^Pre-order Now\s*Founding Edition · 699 NOK/ });
+    const now = await within(f).findByRole("link", { name: /^Pre-order\s*Founding Edition · 699 NOK/ });
     expect(now).toHaveAttribute("href", "/buy/hcg-lifeos?offer=lifeos-founding-player");
     expect(within(f).getByText("Open now")).toBeInTheDocument();
 

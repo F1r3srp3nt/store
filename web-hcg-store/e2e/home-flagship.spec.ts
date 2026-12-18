@@ -25,6 +25,8 @@ for (const [label, width, height] of [["desktop", 1440, 900], ["iPhone", 393, 85
     const button = flagship.getByTestId("preorder-button");
     await expect(button).toBeDisabled();
     await expect(button).toHaveText(/Pre-order \(Soon\)/);
+    // On a 1440 × 900 laptop the pre-order button itself is in the first screen too.
+    if (width >= 1440) expect((await button.boundingBox())!.y).toBeLessThan(height);
     await expect(flagship.getByText("Nothing can be bought or charged yet.", { exact: false })).toBeVisible();
     await expect(flagship.locator(".flagship-founding")).toContainText("699 NOK");
     await expect(flagship.locator(".flagship-founding")).toContainText("999 NOK");
@@ -64,4 +66,25 @@ test("the integration explorer is one click away and keyboard reachable", async 
   await page.keyboard.press("Enter");
   await expect(page.locator("details.gateway__explore")).toHaveAttribute("open", "");
   await expect(page.locator(".eco__detail")).toBeVisible();
+});
+
+test("LifeOS is one click away from every page: header link on desktop, menu tile on phones, first in the footer", async ({ browser }) => {
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await desk.newPage();
+  await page.goto(REAL + "/developers");
+  const link = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "LifeOS" });
+  await expect(link).toBeVisible();
+  await expect(page.locator("footer").getByRole("link", { name: "HCG LifeOS" }).first()).toHaveAttribute("href", "/apps/hcg-lifeos");
+  await link.click();
+  await expect(page).toHaveURL(/\/apps\/hcg-lifeos$/);
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "LifeOS" })).toHaveAttribute("aria-current", "page");
+  await desk.close();
+
+  const phone = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  const mobile = await phone.newPage();
+  await mobile.goto(REAL + "/apps");
+  await mobile.getByRole("button", { name: "Open menu" }).click();
+  await mobile.getByRole("navigation", { name: "Primary (mobile)" }).getByRole("link", { name: "LifeOS" }).click();
+  await expect(mobile).toHaveURL(/\/apps\/hcg-lifeos$/);
+  await phone.close();
 });

@@ -159,7 +159,7 @@ function FoundingOffer({ product, offers }: { product: Product; offers: Showcase
             {named.map((o) => {
               const isFounding = o.id === founding.offerId;
               const current = selling && o.id === action.offer?.id;
-              const tag = current ? "Open now" : isFounding ? "Introductory · limited time" : "After the Founding campaign";
+              const tag = current ? "Open now" : isFounding ? "Introductory · first 30 days" : "After the Founding campaign";
               return (
                 <li key={o.id} className={`lx-edition${isFounding ? " lx-edition--founding" : ""}${current ? " is-current" : ""}`} data-offer={o.id}>
                   <span className="lx-edition__tag">{tag}</span>
