@@ -21,6 +21,7 @@ export function knownRoutes(slugs: string[]): string[] {
   return [
     "apps",
     "getting-started",
+    "developers",
     "account",
     "library",
     "checkout/return",

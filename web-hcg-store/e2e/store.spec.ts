@@ -298,3 +298,24 @@ test.describe("honesty checks on the shipped catalogue", () => {
     }
   });
 });
+
+test.describe("HCG App Marketplace announcement", () => {
+  for (const vp of [{ width: 1440, height: 900 }, { width: 320, height: 760 }]) {
+    test(`announced on the homepage and /developers at ${vp.width}px, collecting nothing`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await page.setViewportSize(vp);
+      await page.goto(REAL + "/");
+      const section = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "The next generation of software distribution" }) });
+      await expect(section.getByText("Applications coming soon")).toBeVisible();
+      await expect(section.locator("form, input, textarea, select, button")).toHaveCount(0);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      await section.getByRole("link", { name: /Collaborative Distribution Programme/ }).click();
+      await expect(page).toHaveURL(/\/developers$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Collaborative Distribution Programme");
+      await expect(page.locator("main").locator("form, input, textarea, select")).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText(/25\s?%|Apple/);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+});

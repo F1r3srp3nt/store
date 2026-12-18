@@ -7,6 +7,7 @@ import { AccountPage } from "./pages/AccountPage";
 import { BrowsePage } from "./pages/BrowsePage";
 import { CheckoutReturnPage } from "./pages/CheckoutReturnPage";
 import { ControlCenterPage } from "./pages/ControlCenterPage";
+import { DevelopersPage } from "./pages/DevelopersPage";
 import { GettingStartedPage } from "./pages/GettingStartedPage";
 import { HomePage } from "./pages/HomePage";
 import { ReleaseManagerPage } from "./pages/ReleaseManagerPage";
@@ -25,6 +26,7 @@ export function AppRoutes() {
         <Route path="apps/:slug" element={<ProductPage />} />
         <Route path="apps/:slug/releases" element={<ReleaseHistoryPage />} />
         <Route path="getting-started" element={<GettingStartedPage />} />
+        <Route path="developers" element={<DevelopersPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="release-manager" element={<ReleaseManagerPage />} />

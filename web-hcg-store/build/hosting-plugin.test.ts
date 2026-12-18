@@ -6,7 +6,7 @@ describe("GitHub Pages hosting helpers", () => {
   it("lists every storefront route, including each product and its release history", () => {
     const r = knownRoutes(["hcg-terminal", "hcg-nexus"]);
     expect(r).toEqual(
-      expect.arrayContaining(["apps", "getting-started", "account", "library", "checkout/return", "apps/hcg-terminal", "apps/hcg-terminal/releases", "apps/hcg-nexus"]),
+      expect.arrayContaining(["apps", "getting-started", "developers", "account", "library", "checkout/return", "apps/hcg-terminal", "apps/hcg-terminal/releases", "apps/hcg-nexus"]),
     );
     expect(r.every((x) => !x.startsWith("/"))).toBe(true);
   });

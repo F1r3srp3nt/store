@@ -20,6 +20,7 @@
     "hcg-clarity"
   ],
   "sections": [
+    "marketplace",
     "new-releases",
     "recently-updated",
     "featured",
