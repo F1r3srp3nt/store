@@ -307,15 +307,17 @@ test.describe("HCG App Marketplace announcement", () => {
       await page.goto(REAL + "/");
       const section = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "The next generation of software distribution" }) });
       await expect(section.getByText("Applications coming soon")).toBeVisible();
+      await expect(section).toContainText("Developer applications are not open yet.");
+      await expect(section).toContainText("The proposed distribution commission is 25%, subject to commercial and legal approval.");
       await expect(section.locator("form, input, textarea, select, button")).toHaveCount(0);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       await section.getByRole("link", { name: /Collaborative Distribution Programme/ }).click();
       await expect(page).toHaveURL(/\/developers$/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Collaborative Distribution Programme");
       await expect(page.locator("main").locator("form, input, textarea, select")).toHaveCount(0);
-      // The proposed commission is stated with its caveat (STORE-UX-003); no comparison with any other platform.
+      // The proposed commission is stated with its caveat; no comparison with any other platform.
       await expect(page.locator("main")).toContainText(/25%/);
-      await expect(page.locator("main")).toContainText(/A proposal, not an offer/);
+      await expect(page.locator("main")).toContainText(/subject to commercial and legal approval/);
       await expect(page.locator("main")).not.toContainText(/Apple|30\s?%|percentage points/);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(errors, errors.join("\n")).toEqual([]);

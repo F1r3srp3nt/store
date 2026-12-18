@@ -414,23 +414,9 @@ html[data-theme="frost"] .flagship__title {
   line-height: 1.6;
   color: var(--text-muted);
 }
-.mkt-announce__facts {
-  list-style: none;
+/* The facts list itself is styled in marketplace.css. */
+.mkt-announce--compact .mkt-announce__facts {
   margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-}
-.mkt-announce__facts li {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  line-height: 1.45;
-}
-.mkt-announce__facts svg {
-  flex: none;
-  margin-top: 3px;
-  color: var(--cyan);
 }
 .mkt-announce--compact .mkt-announce__body p {
   margin: 0;
