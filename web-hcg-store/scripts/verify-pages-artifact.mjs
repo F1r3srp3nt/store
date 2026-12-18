@@ -27,7 +27,7 @@ if (/npm run dev|HCG Store \(web storefront\)/i.test(shell)) problems.push("inde
 if (!/http-equiv="Content-Security-Policy"/.test(shell)) problems.push("index.html has no Content-Security-Policy meta tag (Pages cannot send headers).");
 
 const products = JSON.parse(readFileSync(join(process.cwd(), process.env.HCG_CATALOGUE_DIR ?? "catalogue", "products.json"), "utf8")).products;
-const routes = ["apps", "getting-started", "account", "library", "checkout/return", ...products.flatMap((p) => [`apps/${p.slug}`, `apps/${p.slug}/releases`])];
+const routes = ["apps", "getting-started", "developers", "account", "library", "checkout/return", ...products.flatMap((p) => [`apps/${p.slug}`, `apps/${p.slug}/releases`])];
 for (const r of [...routes.map((r) => `${r}.html`), "404.html"]) {
   if (!existsSync(join(dir, r))) problems.push(`missing route page ${r}`);
   else if (read(r) !== shell) problems.push(`${r} differs from index.html`);

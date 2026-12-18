@@ -5,6 +5,7 @@ import { storefrontStatus } from "../components/Badges";
 import { CinematicHero } from "../components/home/CinematicHero";
 import { EcosystemExplorer } from "../components/home/EcosystemExplorer";
 import { EcosystemGateway } from "../components/home/EcosystemGateway";
+import { MarketplaceAnnouncement } from "../components/home/MarketplaceAnnouncement";
 import { NewsAnnouncements, PromotionSlot } from "../components/home/Placements";
 import { IconArrowRight, IconExternal, IconSearch, IconTerminal } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
@@ -50,6 +51,7 @@ function Home({ catalogue }: { catalogue: Catalogue }) {
   });
 
   const sections: Record<SectionId, () => ReactNode> = {
+    marketplace: () => <MarketplaceAnnouncement />,
     "new-releases": () => {
       const items = newReleases(catalogue);
       return items.length ? (

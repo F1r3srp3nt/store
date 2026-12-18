@@ -447,6 +447,7 @@ function SiteFooter() {
         { label: "All products", to: "/apps" },
         { label: "New releases", to: "/apps?availability=released" },
         { label: "Coming soon", to: "/apps?availability=coming-soon" },
+        { label: "For developers", to: "/developers" },
       ],
     },
     {

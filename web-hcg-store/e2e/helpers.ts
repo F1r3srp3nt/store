@@ -15,6 +15,7 @@ export const ROUTES = [
   { path: "/library", h1: /Your library/ },
   { path: "/checkout/return?checkout=chk_forged", h1: /Checkout not found/ },
   { path: "/getting-started", h1: /Getting started/ },
+  { path: "/developers", h1: /Collaborative Distribution Programme/ },
   { path: "/account", h1: /Account & Connections/ },
   { path: "/apps?platform=macos&category=developer-tools", h1: /Browse apps/ },
   { path: "/definitely/not/a/page", h1: /Page not found/ },

@@ -9,7 +9,7 @@ import { listedProducts } from "../domain/model";
 import type { Product } from "../domain/schema";
 
 export const SECTION_IDS = [
-  "new-releases", "recently-updated", "featured", "categories", "upcoming", "ecosystem", "developer-tools", "security",
+  "marketplace", "new-releases", "recently-updated", "featured", "categories", "upcoming", "ecosystem", "developer-tools", "security",
   "infrastructure", "productivity", "unleashed", "news", "campaigns",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
