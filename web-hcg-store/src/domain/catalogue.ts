@@ -32,6 +32,20 @@ function formatIssues(prefix: string, error: z.ZodError, doc: unknown): string[]
 /** First path segments the storefront itself uses; a product short path cannot take one. */
 export const RESERVED_SHORT_PATHS = ["apps", "getting-started", "privacy", "terms", "account", "library", "checkout", "control", "admin", "api", "auth", "media", "assets", "test-checkout", "sileo", "repo", "releases", "release-manager", "control-center", "buy", "404", "index", "robots.txt", "sitemap.xml"];
 
+/**
+ * Claims that fixed catalogue text (SEO metadata, FAQ answers) must never make: prices and dates come from HCG Payments
+ * and release records; ratings, reviews, download counts and rankings are never stated by HCG Store.
+ */
+export function claimProblems(value: string): string[] {
+  const out: string[] = [];
+  if (/\b(NOK|kr|USD|EUR)\b|[$€£]|\b\d{3,}\s*(,-|kr)/i.test(value)) out.push("a price");
+  if (/\b20\d\d\b|\b(january|february|april|june|july|august|september|october|november|december)\b/i.test(value)) out.push("a date");
+  // "review" and "download" as verbs are fine ("review it before it becomes quests", "free download"); claims are not.
+  if (/\b(rated|ratings?|\d[\d.,]*\s*stars?|five-star|reviews|reviewers|downloads|downloaded by|bestsell\w*|number one)\b|#1\b/i.test(value))
+    out.push("ratings, reviews, download counts or rankings");
+  return out;
+}
+
 /** Validates both catalogue documents and all cross-references. Pure: safe in Node and the browser. */
 export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): ValidationResult {
   const errors: string[] = [];
@@ -159,8 +173,26 @@ export function validateCatalogue(productsDoc: unknown, releasesDoc: unknown): V
         errors.push(`Product "${product.id}" showcase founding offer "${sc.founding.offerId}" is not one of its licensing offers.`);
       if (sc.roadmap) dupes(sc.roadmap.items.map((i) => i.id), `showcase roadmap id in "${product.id}"`);
       for (const c of sc.characters) if (c.image.kind !== "official") errors.push(`Product "${product.id}" showcase character "${c.id}" must use official artwork.`);
+      dupes(sc.faq.map((q) => q.id), `showcase FAQ id in "${product.id}"`);
+      for (const q of sc.faq)
+        for (const problem of claimProblems(`${q.question} ${q.answer}`))
+          errors.push(`Product "${product.id}" showcase FAQ "${q.id}" must not state ${problem}.`);
       if (sc.social.shortPath && RESERVED_SHORT_PATHS.includes(sc.social.shortPath))
         errors.push(`Product "${product.id}" short path "/${sc.social.shortPath}" is a storefront route.`);
+    }
+    if (product.seo) {
+      const seo = product.seo;
+      for (const f of seo.formerSlugs) {
+        if (products.some((x) => x.slug === f)) errors.push(`Product "${product.id}" former slug "${f}" is a current product slug.`);
+        if (products.some((x) => x !== product && x.seo?.formerSlugs.includes(f))) errors.push(`Former slug "${f}" is claimed by more than one product.`);
+      }
+      if (product.visibility === "draft" && (seo.title || seo.description)) errors.push(`Draft product "${product.id}" has no page, so it cannot have SEO metadata.`);
+      // Prices, dates and ratings come from HCG Payments and release records, never from fixed metadata text.
+      for (const [field, value] of [["title", seo.title], ["description", seo.description]] as const) {
+        if (!value) continue;
+        for (const problem of claimProblems(value)) errors.push(`Product "${product.id}" seo.${field} must not state ${problem}.`);
+      }
+      if (seo.image && !product.artwork.cover && !product.media.length) warnings.push(`Product "${product.id}" seo.image: check it is approved artwork.`);
     }
     if (product.visibility === "draft") {
       if (product.currentReleaseId) errors.push(`Draft product "${product.id}" cannot have a current release.`);

@@ -264,6 +264,15 @@
 .lx-notes { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; color: var(--text-faint); }
 
 .lx-platform__statement { margin: 16px 0 0; max-width: 70ch; line-height: 1.6; color: var(--text-muted); }
+.lx-faq__items { margin: clamp(20px, 3vw, 32px) 0 0; display: grid; gap: 10px; max-width: 78ch; }
+.lx-faq__item { border-radius: var(--radius); border: 1px solid rgb(var(--lx-violet-rgb) / 0.22); background: rgb(var(--lx-violet-rgb) / 0.04); }
+.lx-faq__item summary { cursor: pointer; padding: 16px 20px; list-style: none; display: flex; gap: 12px; align-items: baseline; }
+.lx-faq__item summary::-webkit-details-marker { display: none; }
+.lx-faq__item summary::before { content: "▸"; flex: none; color: var(--text-muted); transition: transform 0.15s ease; }
+.lx-faq__item[open] summary::before { transform: rotate(90deg); }
+.lx-faq__item summary h3 { margin: 0; font-size: 16px; line-height: 1.4; }
+.lx-faq__item summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius); }
+.lx-faq__item p { margin: 0; padding: 0 20px 18px calc(32px + 0.6em); line-height: 1.6; color: var(--text-muted); }
 .lx-disclaimer { margin-top: clamp(40px, 6vw, 72px); font-size: 13px; color: var(--text-faint); }
 
 .lx-sticky { display: none; }
@@ -287,6 +296,7 @@
   .lx-sticky .button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .lx-faq__item summary::before { transition: none; }
   .lx-feature { transition: none; }
 }
 

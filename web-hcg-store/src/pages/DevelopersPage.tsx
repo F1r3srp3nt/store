@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { PageMeta } from "../components/PageMeta";
 import {
   ANNOUNCEMENT,
+  DEVELOPERS_PAGE,
   MARKETPLACE_NAME,
   PLANNED_WORKFLOW,
   PLATFORMS_UNDER_INVESTIGATION,
@@ -18,10 +19,7 @@ import {
 export function DevelopersPage() {
   return (
     <>
-      <PageMeta
-        title={`${MARKETPLACE_NAME} for developers`}
-        description={`${MARKETPLACE_NAME} is in development. Applications for the ${PROGRAMME_NAME} will open after qualification; HCG Store remains the official destination for HCG software.`}
-      />
+      <PageMeta title={DEVELOPERS_PAGE.title} description={DEVELOPERS_PAGE.description} />
       <div className="page-width page-pad developers">
         <header className="page-head">
           <p className="eyebrow eyebrow--accent">{MARKETPLACE_NAME} · For developers</p>

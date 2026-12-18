@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { findSecretLikePublicEnvNames, parseDeploymentConfig, type DeploymentConfig } from "../src/config/deployment";
+import { validateCatalogue } from "../src/domain/catalogue";
+import { robotsTxt, sitemapFile, SITEMAP_FILES } from "../src/domain/seo";
 
 interface Options {
   env: Record<string, string>;
@@ -27,11 +29,6 @@ export function knownRoutes(slugs: string[]): string[] {
     "checkout/return",
     ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`]),
   ];
-}
-
-/** The public pages listed in sitemap.xml (relative to the base path; "" is the homepage). */
-export function sitemapPaths(slugs: string[]): string[] {
-  return ["", "apps", "getting-started", "developers", ...slugs.flatMap((s) => [`apps/${s}`, `apps/${s}/releases`])];
 }
 
 /** CSP for a <meta> tag: frame-ancestors is not allowed there (X-Frame-Options cannot be set either). */
@@ -149,19 +146,16 @@ export function hcgHostingPlugin({ env, catalogueDir, basePath, hostingTarget = 
     },
     generateBundle() {
       const base = basePath.endsWith("/") ? basePath : `${basePath}/`;
-      const robots = cfg.indexingAllowed
-        ? `User-agent: *\nAllow: /\nSitemap: ${cfg.publicOrigin}${base}sitemap.xml\n`
-        : "# Non-production build: indexing disabled.\nUser-agent: *\nDisallow: /\n";
-      this.emitFile({ type: "asset", fileName: "robots.txt", source: robots });
+      const origin = cfg.publicOrigin ? `${cfg.publicOrigin}${base.replace(/\/$/, "")}` : null;
+      this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(cfg.indexingAllowed, origin) });
 
-      if (cfg.indexingAllowed && cfg.publicOrigin) {
-        const paths = sitemapPaths(readSlugs(catalogueDir));
-        const urls = paths.map((p) => `  <url><loc>${cfg.publicOrigin}${base}${p}</loc></url>`).join("\n");
-        this.emitFile({
-          type: "asset",
-          fileName: "sitemap.xml",
-          source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
-        });
+      if (cfg.indexingAllowed && origin) {
+        // Same pages as the server's sitemap: public products only (no drafts, superseded or noindex products).
+        const read = (f: string) => JSON.parse(readFileSync(join(catalogueDir, f), "utf8")) as unknown;
+        const result = validateCatalogue(read("products.json"), read("releases.json"));
+        if (!result.ok) throw new Error(`[hcg-hosting] sitemap.xml: the catalogue is invalid:\n - ${result.errors.join("\n - ")}`);
+        // The index and its four files, as the server serves them (a static host has no live publications).
+        for (const f of ["sitemap.xml", ...SITEMAP_FILES]) this.emitFile({ type: "asset", fileName: f, source: sitemapFile(f, origin, result.catalogue)! });
       }
 
       const headers = securityHeaders(cfg, env);

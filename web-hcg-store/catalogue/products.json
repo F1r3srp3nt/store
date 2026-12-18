@@ -581,7 +581,88 @@
           "description": "Turn real-world ambitions into quests, missions and measurable progression. A premium, local-first Mac app from Hakmi Capital Group.",
           "shortPath": "lifeos"
         },
-        "disclaimer": "Prices and offer details may be updated before pre-orders open. Only what checkout lists as included is part of a purchase."
+        "disclaimer": "Prices and offer details may be updated before pre-orders open. Only what checkout lists as included is part of a purchase.",
+        "faq": [
+          {
+            "id": "who-for",
+            "question": "Who is HCG LifeOS for?",
+            "answer": "For anyone who wants to turn real-world ambitions, responsibilities and everyday tasks into quests with visible progress, on a Mac. Choose the Executive Mode theme for plain wording and no effects, or a game world if that motivates you."
+          },
+          {
+            "id": "how-progression",
+            "question": "How does progression work?",
+            "answer": "Every ambition becomes a quest with a realm, a priority and a reward. Completing quests earns XP, recorded once in an append-only progression ledger, and XP raises your level over time. Achievements mark your milestones, and your history records what you completed and when."
+          },
+          {
+            "id": "account-offline",
+            "question": "Do I need an account or an internet connection?",
+            "answer": "No. LifeOS is local-first: your quests and progress are stored on your Mac, it works offline and no account is needed. Sync between your devices through HCG Connect is planned as a separate, optional addition."
+          },
+          {
+            "id": "privacy",
+            "question": "Where is my data, and can I take it with me?",
+            "answer": "On your Mac. You can export your data at any time, and LifeOS makes a verified backup before changes such as imports."
+          },
+          {
+            "id": "import",
+            "question": "Can I bring my existing to-do list?",
+            "answer": "Yes. Import an existing list and review it before it becomes quests. You can also paste a list from an AI assistant."
+          },
+          {
+            "id": "ai",
+            "question": "Does LifeOS use AI?",
+            "answer": "No. LifeOS itself calls no AI. Priority Planning ranks your quests with a planning engine that runs on your Mac and explains why. Smarter quests are on the roadmap: not part of LifeOS 1.0 or of a licence unless HCG confirms it."
+          },
+          {
+            "id": "pip",
+            "question": "Who is PIP?",
+            "answer": "PIP is the snow-white LifeOS fox with the golden die. PIP keeps you company in the app, celebrates completed quests and level-ups, and can roll the golden die to pick one of your eligible quests when you cannot choose."
+          },
+          {
+            "id": "themes",
+            "question": "Which themes are there?",
+            "answer": "Cyber Empire (dark graphite, cyan and silver), Fantasy Kingdom (deep purple and bronze, with quest boards and lore) and Executive Mode (minimal and professional). Switching theme never changes your data."
+          },
+          {
+            "id": "macs",
+            "question": "Which Macs does LifeOS run on?",
+            "answer": "macOS 14 Sonoma or later, on Apple silicon and Intel Macs. The signed release build reconfirms this before sale. The iPhone Companion is a separate app and not part of the Mac purchase."
+          },
+          {
+            "id": "subscription",
+            "question": "Is LifeOS a subscription?",
+            "answer": "No. LifeOS is a one-time purchase of a perpetual licence for Mac, activated offline in the app, on the licence terms shown before you pay."
+          },
+          {
+            "id": "founding-vs-beta",
+            "question": "What is the difference between the Founding Edition and the Founders Beta?",
+            "answer": "The Founding Edition is the LifeOS licence for Mac at its introductory price during the Founding campaign. The Founders Beta is where experiments such as the PIP wardrobe are tried; they are not for sale and not part of a licence unless HCG confirms it."
+          },
+          {
+            "id": "when",
+            "question": "When can I buy LifeOS?",
+            "answer": "When HCG opens pre-orders. HCG Payments decides when the Founding campaign opens and closes, and this page shows those dates once they are set. Until pre-orders open, both prices are announced, not on sale."
+          }
+        ]
+      },
+      "seo": {
+        "title": "HCG LifeOS – Gamify Your Life | RPG Productivity for Mac",
+        "description": "Turn your ambitions into quests, earn XP and level up as you finish them. HCG LifeOS is a local-first productivity RPG for Mac, preparing for release.",
+        "image": null,
+        "applicationCategory": "LifestyleApplication",
+        "noindex": false,
+        "related": [
+          {
+            "kind": "corporate",
+            "url": "https://beta.hakmicapitalgroup.com/products/hcg-lifeos",
+            "title": "HCG LifeOS: Gamified Productivity Environment (Hakmi Capital Group)"
+          },
+          {
+            "kind": "news",
+            "url": "https://news.hakmicapitalgroup.com/technology/from-vision-to-commerce",
+            "title": "From Vision to Commerce: HCG Reaches a Software Milestone (HCG News)"
+          }
+        ]
       }
     },
     {

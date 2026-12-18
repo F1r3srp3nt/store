@@ -258,8 +258,10 @@ describe("launch page data: live publications and the server-rendered product he
     const ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)![1]!) as Record<string, unknown>;
     expect(ld).toMatchObject({ "@type": "SoftwareApplication", name: "HCG Mail", softwareVersion: "1.0.0-beta.1", operatingSystem: "Windows (x64)", applicationCategory: "CommunicationApplication", offers: { price: "0", priceCurrency: "NOK" } });
     expect(JSON.stringify(ld)).not.toMatch(/aggregateRating|review|download/i);
-    // Other pages keep the default head; the file itself is unchanged and still downloads without an account.
-    expect(await (await visitor.get("/apps")).text()).toContain("<title>HCG Store</title>");
+    // Store pages get their own head (never a product's); the file itself is unchanged and still downloads without an account.
+    const apps = await (await visitor.get("/apps")).text();
+    expect(apps).toContain("<title>Browse apps · HCG Store</title>");
+    expect(apps).not.toContain("SoftwareApplication");
     const dl = await visitor.get(`/api/v1/downloads/${r.artifacts[0]!.id}`);
     expect(sha(Buffer.from(await dl.arrayBuffer()))).toBe(sha(f.bytes));
   });

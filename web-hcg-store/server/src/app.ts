@@ -24,7 +24,10 @@
  *   /api/s2s/v1/repo/*                         HCG Repo server-to-server contract (repo-s2s.ts; HMAC; off by default)
  */
 import { resolveRelease, ResolutionError } from "./release-resolution";
-import { productHead, withProductHead } from "./product-head";
+import { productHead, releasesHead, siteHead, withPageHtml } from "./product-head";
+import { appsPageKind, findPublicProduct, firstSegment, formerSlugTarget, isPrivatePath, robotsTxt, shortLinkTarget, sitemapFile, STOREFRONT_ROUTES } from "../../src/domain/seo";
+import { appsSnapshot, developersSnapshot, gettingStartedSnapshot, homeSnapshot, productSnapshot, releasesSnapshot } from "../../src/domain/seo-snapshot";
+import { filterProducts, queryFromParams } from "../../src/domain/query";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
@@ -772,27 +775,103 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     return h;
   }
 
-  function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string, preview = false) {
+  /** Whether this build may be indexed (hcg-build.json, written by the build: production with VITE_ALLOW_INDEXING). */
+  const indexingAllowed = (() => {
+    if (!staticRoot) return false;
+    try {
+      return (JSON.parse(readFileSync(join(staticRoot, "hcg-build.json"), "utf8")) as { indexingAllowed?: unknown }).indexingAllowed === true;
+    } catch {
+      return false;
+    }
+  })();
+
+  /**
+   * What a storefront path (one with no file behind it) is: a page the app renders, a short link, or not found. Used
+   * for the HTTP status only; the app itself still renders every path, including its own "not found" page.
+   */
+  function classifyPage(rel: string): { status: 200 | 404 } | { redirect: string } {
+    const seg = rel.split("/").filter(Boolean);
+    const first = firstSegment(rel);
+    if (seg.length === 0) return { status: 200 };
+    if (first === "apps") {
+      if (seg.length === 1) return { status: 200 };
+      const product = registry.catalogue.products.find((x) => x.slug === seg[1] && x.visibility !== "draft");
+      if (!product) {
+        // A renamed product: its old URLs move permanently to the new ones.
+        const moved = formerSlugTarget(registry.catalogue, seg[1]!);
+        if (moved && (seg.length === 2 || (seg.length === 3 && seg[2] === "releases"))) return { redirect: ["", "apps", moved.slug, ...seg.slice(2)].join("/") };
+        return { status: 404 };
+      }
+      if (seg.length === 2 || (seg.length === 3 && seg[2] === "releases")) return { status: 200 };
+      return { status: 404 };
+    }
+    if (first === "control-center") return { status: 200 };
+    if (first === "checkout") return { status: seg.length === 2 && seg[1] === "return" ? 200 : 404 };
+    if (seg.length === 1 && STOREFRONT_ROUTES.includes(first)) return { status: 200 };
+    if (seg.length === 1) {
+      const target = shortLinkTarget(registry.catalogue, seg[0]!);
+      if (target) return { redirect: `/apps/${target.slug}` };
+    }
+    return { status: 404 };
+  }
+
+  function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string, preview = false, search = "") {
     if (!staticRoot) return errorJson(res, 404, "not_found", "Not found.");
     const staticHeaders = preview ? previewFraming(baseStaticHeaders) : baseStaticHeaders;
     let rel = decodeURIComponent(pathname);
+    // One URL per page: "/apps/x/" redirects to "/apps/x". Leading slashes collapse, so this never leaves the site.
+    if (!preview && rel.length > 1 && rel.endsWith("/")) {
+      // Built from the still-encoded path, so the Location header never carries a decoded control character.
+      const target = `/${pathname.replace(/^\/+/, "").replace(/\/+$/, "")}`;
+      if (!existsSync(resolve(staticRoot, `.${rel}index.html`))) return send(res, 301, "", { location: `${target}${search}` });
+    }
+    const page = rel;
     if (rel.endsWith("/")) rel += "index.html";
     let file = resolve(staticRoot, "." + rel);
     if (!file.startsWith(staticRoot + sep)) return errorJson(res, 404, "not_found", "Not found.");
-    if (!existsSync(file) || !statSync(file).isFile()) {
+    if (page === "/" || !existsSync(file) || !statSync(file).isFile()) {
       file = join(staticRoot, "index.html"); // SPA fallback
-      // Product pages: the product's own title, description, social image and SoftwareApplication data in the HTML.
-      const slug = /^\/apps\/([a-z0-9-]+)\/?$/.exec(rel)?.[1];
-      if (slug) {
-        const product = registry.catalogue.products.find((x) => x.slug === slug);
-        const live = product && registry.published ? publishing.currentPublishedFor(product.id) : [];
-        const head = productHead({ catalogue: registry.catalogue, slug, origin: cfg.publicOrigin, live });
-        if (head) {
-          const html = withProductHead(readFileSync(file, "utf8"), head);
-          res.writeHead(200, { ...staticHeaders, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
-          return res.end(req.method === "HEAD" ? undefined : html);
+      const kind = preview ? { status: 200 as const } : classifyPage(page);
+      if ("redirect" in kind) return send(res, 301, "", { location: `${kind.redirect}${search}` });
+      const headers: Record<string, string> = { ...staticHeaders, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" };
+      // Not-found pages are never indexed; nor is a product that has been replaced by another (its page points there).
+      const slug = /^\/apps\/([a-z0-9-]+)$/.exec(page)?.[1];
+      const product = slug ? registry.catalogue.products.find((x) => x.slug === slug) : undefined;
+      if (kind.status === 404 || (product && !findPublicProduct(registry.catalogue, product.slug))) headers["x-robots-tag"] = "noindex, nofollow";
+      // Another host name for the same site (e.g. the Fly.io app address): never a search result of its own.
+      if (indexingAllowed && !onCanonicalHost(req)) headers["x-robots-tag"] = "noindex, nofollow";
+      let html = readFileSync(file, "utf8");
+      if (kind.status === 200) {
+        // The page's own head, and its server-rendered snapshot inside #root for crawlers and visitors without
+        // JavaScript (src/domain/seo-snapshot.ts). Same sources as the app: the catalogue, HCG Store's live
+        // publications and the offer registry the server has loaded.
+        const live = (id: string) => (registry.published ? publishing.currentPublishedFor(id) : []);
+        const liveIds = liveProductIds();
+        const snap = { catalogue: registry.catalogue, live, liveIds, offers: { offers: registry.offers }, now: now(), storefront: storefrontDoc() };
+        let head: string | null = null;
+        let snapshot: string | null = null;
+        const releasesSlug = /^\/apps\/([a-z0-9-]+)\/releases$/.exec(page)?.[1];
+        if (releasesSlug) {
+          head = releasesHead({ catalogue: registry.catalogue, slug: releasesSlug, origin: cfg.publicOrigin, live: [], indexingAllowed });
+          snapshot = releasesSnapshot(snap, releasesSlug);
+        } else if (slug) {
+          head = productHead({ catalogue: registry.catalogue, slug, origin: cfg.publicOrigin, live: product ? live(product.id) : [], indexingAllowed });
+          snapshot = productSnapshot(snap, slug);
+        } else {
+          head = siteHead(page, cfg.publicOrigin, indexingAllowed, { catalogue: registry.catalogue, search, liveProductIds: liveIds });
+          if (page === "/") snapshot = homeSnapshot(snap);
+          else if (page === "/getting-started") snapshot = gettingStartedSnapshot();
+          else if (page === "/developers") snapshot = developersSnapshot();
+          else if (page === "/apps") {
+            const params = new URLSearchParams(search);
+            const k = appsPageKind(params);
+            snapshot = appsSnapshot(snap, k.kind === "category" ? k.category : null, k.kind === "filtered" ? filterProducts(registry.catalogue, queryFromParams(params)) : null);
+          }
         }
+        html = withPageHtml(html, head, snapshot);
       }
+      res.writeHead(kind.status, headers);
+      return res.end(req.method === "HEAD" ? undefined : html);
     }
     const ext = extname(file);
     const immutable = rel.startsWith("/assets/");
@@ -803,6 +882,40 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     });
     if (req.method === "HEAD") return res.end();
     createReadStream(file).pipe(res);
+  }
+
+  /** catalogue/storefront.json (the homepage's flagship and selections), for the homepage snapshot; none if unreadable. */
+  function storefrontDoc(): unknown {
+    try {
+      return JSON.parse(readFileSync(join(cfg.catalogueDir, "storefront.json"), "utf8")) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Products HCG Store currently delivers a release of (its own publication records). */
+  function liveProductIds(): string[] {
+    return registry.published ? registry.catalogue.products.filter((x) => publishing.currentPublishedFor(x.id).length).map((x) => x.id) : [];
+  }
+
+  /** The request names the public origin's host (not, say, the Fly.io app address). */
+  function onCanonicalHost(req: IncomingMessage): boolean {
+    try {
+      return (req.headers.host ?? "").toLowerCase() === new URL(cfg.publicOrigin).host.toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * sitemap.xml (an index) and its four files, from the live catalogue and publications, so they follow every approved
+   * change without a rebuild. Only in a build that may be indexed.
+   */
+  function serveSitemap(req: IncomingMessage, res: ServerResponse, name: string) {
+    const body = indexingAllowed ? sitemapFile(name, cfg.publicOrigin, registry.catalogue, liveProductIds()) : null;
+    if (!body) return errorJson(res, 404, "not_found", "Not found.");
+    res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
+    res.end(req.method === "HEAD" ? undefined : body);
   }
 
   // ---------------------------------------------------------------- router
@@ -1009,7 +1122,17 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (p.startsWith("/repo-api/v1/files/")) return errorJson(res, 410, "gone", "This download link is no longer valid. Start the download again in your package manager.");
     if (p.startsWith("/api/v1/account/")) return account(req, res, p, m);
     if (p.startsWith("/api/") || p.startsWith("/auth/") || p.startsWith("/repo-api/")) return errorJson(res, 404, "not_found", "Not found.");
-    if (m === "GET" || m === "HEAD") return serveStatic(req, res, p, url.searchParams.has("pagePreview"));
+    if (/^\/sitemap(-[a-z]+)?\.xml$/.test(p) && (m === "GET" || m === "HEAD")) return serveSitemap(req, res, p.slice(1));
+    if (cfg.indexNow && p === `/${cfg.indexNow.key}.txt` && (m === "GET" || m === "HEAD")) {
+      // IndexNow key file: proves to participating search engines that submissions for this host come from its owner.
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" });
+      return res.end(req.method === "HEAD" ? undefined : cfg.indexNow.key);
+    }
+    if (p === "/robots.txt" && (m === "GET" || m === "HEAD") && staticRoot) {
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" });
+      return res.end(req.method === "HEAD" ? undefined : robotsTxt(indexingAllowed, cfg.publicOrigin));
+    }
+    if (m === "GET" || m === "HEAD") return serveStatic(req, res, p, url.searchParams.has("pagePreview"), url.search);
     return errorJson(res, 405, "method_not_allowed", "Method not allowed.");
   }
 
@@ -1019,6 +1142,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     try {
+      // Accounts, purchases, administration, sign-in and APIs are never search results (robots is not access control:
+      // each route still checks the session itself).
+      if (isPrivatePath(new URL(req.url ?? "/", "http://store.invalid").pathname)) res.setHeader("x-robots-tag", "noindex, nofollow");
       await route(req, res);
     } catch (e) {
       if (res.headersSent) return void res.destroy();

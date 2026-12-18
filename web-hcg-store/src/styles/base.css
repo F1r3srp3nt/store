@@ -106,6 +106,32 @@ select {
   font-family: system-ui, sans-serif;
 }
 
+/*
+ * Server-rendered page snapshot (src/domain/seo-snapshot.ts): for crawlers and visitors without JavaScript. With
+ * JavaScript, theme-boot.js sets data-theme before the first paint, so the snapshot is never shown and the app
+ * replaces it on start: the design is unchanged.
+ */
+html[data-theme] .hcg-snapshot {
+  display: none;
+}
+.hcg-snapshot {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.55;
+}
+.hcg-snapshot a {
+  color: inherit;
+}
+.hcg-snapshot dt {
+  font-weight: 600;
+}
+.hcg-snapshot dd {
+  margin: 0 0 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

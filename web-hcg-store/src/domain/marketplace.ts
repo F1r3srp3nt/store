@@ -82,6 +82,12 @@ export const KEY_FACTS = {
   commission: "The proposed distribution commission is 25%, subject to commercial and legal approval.",
 } as const;
 
+/** /developers' title and description, shared by the page's own PageMeta and the server-rendered head (SEO). */
+export const DEVELOPERS_PAGE = {
+  title: `${MARKETPLACE_NAME} for developers`,
+  description: `${MARKETPLACE_NAME} is in development. Applications for the ${PROGRAMME_NAME} will open after qualification; HCG Store remains the official destination for HCG software.`,
+} as const;
+
 /**
  * Platforms under investigation. Nothing here is a promise of support; iOS and iPadOS are not listed as planned
  * because distribution there needs separate technical qualification and regulatory authorisation.

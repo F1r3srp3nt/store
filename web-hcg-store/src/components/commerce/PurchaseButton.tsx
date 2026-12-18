@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Link } from "react-router-dom";
 import type { ShowcaseOffers } from "../../commerce/useShowcaseOffers";
 import type { Product } from "../../domain/schema";
-import { formatAmount, type CommerceStateId, type ShowcaseOffer } from "../../domain/showcase-offers";
+import { formatAmount, REASON_TEXT, type CommerceStateId, type ShowcaseOffer } from "../../domain/showcase-offers";
 import { IconArrowRight, IconLock } from "../Icons";
 
 /**
@@ -45,16 +45,8 @@ export const PURCHASE_LABELS: Record<PurchaseKind, string> = {
   ended: "Founding Edition ended",
 };
 
-/** Why the button is disabled, by the server's reason code. */
-export const REASON_TEXT: Record<string, string> = {
-  payments_unavailable: "The payment service is not responding right now. No order is created and nothing is charged. Try again later.",
-  checkout_not_available: "Pre-orders are paused while checkout is being prepared. Nothing can be charged.",
-  preorders_not_supported_by_payments: "Pre-orders are paused while the payment service is being prepared for them. Nothing can be charged.",
-  delivery_commitment_not_approved: "Pre-orders open once the delivery commitment and launch terms are confirmed. Nothing can be bought yet.",
-  commercial_activation_pending: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought yet.",
-  campaign_authority_unavailable: "The offer could not be confirmed right now, so nothing can be bought. Try again later.",
-  no_server: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.",
-};
+/** Why the button is disabled, by the server's reason code (one copy, shared with the crawlable snapshots). */
+export { REASON_TEXT };
 const NOTE_FALLBACK = "Nothing can be bought or charged yet.";
 const NOTE_UNVERIFIED = "Availability could not be confirmed, so nothing can be bought right now. Try again later.";
 const NOTE_ENDED = "The Founding Edition offer has ended. The Standard Edition opens later; nothing can be bought yet.";

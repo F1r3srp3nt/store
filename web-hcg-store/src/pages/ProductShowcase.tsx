@@ -48,7 +48,7 @@ export function ProductShowcase({ catalogue, product }: { catalogue: Catalogue; 
 
   return (
     <div className="lx" data-product={product.id}>
-      <PageMeta title={sc.social.title.replace(/^HCG LifeOS: /, `${product.name}: `)} description={sc.social.description} />
+      <PageMeta title={product.seo?.title ?? sc.social.title.replace(/^HCG LifeOS: /, `${product.name}: `)} fullTitle={!!product.seo?.title} description={product.seo?.description ?? sc.social.description} noindex={product.seo?.noindex} />
       <div className="lx__backdrop" aria-hidden="true" />
 
       {/* ------------------------------------------------------------------ hero */}
@@ -196,6 +196,20 @@ export function ProductShowcase({ catalogue, product }: { catalogue: Catalogue; 
         <p className="lx-platform__statement">{sc.platform.statement}</p>
         {sc.licensing.notes.length > 0 && <ul className="lx-notes">{sc.licensing.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       </Section>
+
+      {/* ---------------------------------------------------------------- faq */}
+      {sc.faq.length > 0 && (
+        <Section id="faq" eyebrow="Questions" title="Frequently asked questions" className="lx-faq">
+          <div className="lx-faq__items">
+            {sc.faq.map((q) => (
+              <details key={q.id} id={`faq-${q.id}`} className="lx-faq__item">
+                <summary><h3>{q.question}</h3></summary>
+                <p>{q.answer}</p>
+              </details>
+            ))}
+          </div>
+        </Section>
+      )}
 
       {sc.disclaimer && <p className="lx-disclaimer page-width">{sc.disclaimer}</p>}
       <StickyCta product={product} offers={offers} />

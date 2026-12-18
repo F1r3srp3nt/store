@@ -25,6 +25,7 @@ import {
   PLATFORMS,
   PLATFORM_SUPPORT,
 } from "../domain/taxonomy";
+import { formerSlugTarget } from "../domain/seo";
 import { assetUrl } from "../lib/format";
 import { NotFoundContent } from "./NotFoundPage";
 import { ProductLaunch } from "./ProductLaunch";
@@ -32,6 +33,7 @@ import { ProductShowcase } from "./ProductShowcase";
 
 export function ProductPage() {
   const { slug = "" } = useParams();
+  const { search, hash } = useLocation();
   return (
     <CatalogueGate>
       {(c) => {
@@ -42,6 +44,8 @@ export function ProductPage() {
         // from HCG Store. An announced product with a showcase and no release yet gets the showcase. Every other product
         // keeps the detail page.
         const released = product ? !!currentRelease(c, product) : false;
+        // A renamed product (catalogue seo.formerSlugs); the server answers 301 before the app loads.
+        const moved = product ? null : formerSlugTarget(c, slug);
         return product ? (
           product.landing && released ? (
             <ProductLaunch catalogue={c} product={product} />
@@ -50,6 +54,8 @@ export function ProductPage() {
           ) : (
             <ProductDetail catalogue={c} product={product} />
           )
+        ) : moved ? (
+          <Navigate to={{ pathname: `/apps/${moved.slug}`, search, hash }} replace />
         ) : (
           <NotFoundContent what="product" />
         );
@@ -86,7 +92,7 @@ function ProductDetail({
 
   return (
     <>
-      <PageMeta title={product.name} description={product.summary} />
+      <PageMeta title={product.seo?.title ?? product.name} fullTitle={!!product.seo?.title} description={product.seo?.description ?? product.summary} noindex={product.seo?.noindex} />
       {/* The product's atmosphere is decoration behind the page; it never changes controls, prices or availability. */}
       <div
         className="page-width page-pad product-atmos"

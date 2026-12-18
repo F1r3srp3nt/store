@@ -78,3 +78,43 @@ describe("URL parameters", () => {
     expect(parsed).toEqual(q({ platforms: ["windows"] }));
   });
 });
+
+describe("search: aliases, features, publisher and ranking (STORE-SEO-002)", () => {
+  const c = realCatalogue();
+
+  it("everyday platform words find the platform's apps", () => {
+    const mac = filterProducts(c, q({ q: "mac" }));
+    expect(mac.map((p) => p.id)).toContain("hcg-lifeos");
+    // Products for macOS rank above products that only mention a Mac in their text (HCG News: iOS and iPadOS).
+    const onMac = mac.map((p) => p.platforms.some((x) => x.platform === "macos"));
+    expect(onMac.indexOf(false)).toBeGreaterThan(onMac.lastIndexOf(true));
+    expect(ids(c, q({ q: "iphone" }))).toContain("hcg-news");
+    // A short term counts only at the start of a word.
+    expect(ids(c, q({ q: "ach" }))).not.toContain("hcg-news");
+  });
+
+  it("finds products by their features and by publisher", () => {
+    expect(ids(c, q({ q: "quests" }))[0]).toBe("hcg-lifeos");
+    expect(ids(c, q({ q: "hakmi" }))).toHaveLength(filterProducts(c, EMPTY_QUERY).length);
+  });
+
+  it("does not surface a product for a feature it only plans to have", () => {
+    // HCG Nexus plans "Deep links to HCG Terminal"; searching "terminal" finds HCG Terminal alone.
+    const nexus = c.products.find((p) => p.id === "hcg-nexus");
+    expect(nexus?.plannedFeatures.join(" ")).toMatch(/Terminal/);
+    expect(ids(c, q({ q: "terminal" }))).toEqual(["hcg-terminal"]);
+  });
+
+  it("ranks the product named by the whole query first, deterministically", () => {
+    const a = ids(c, q({ q: "hcg lifeos" }));
+    expect(a[0]).toBe("hcg-lifeos");
+    expect(ids(c, q({ q: "hcg lifeos" }))).toEqual(a);
+  });
+
+  it("never returns drafts or superseded products, whatever the query", () => {
+    for (const term of ["hcg", "ads", "reprompter", "app"]) {
+      const found = filterProducts(c, q({ q: term }));
+      expect(found.every((p) => p.visibility !== "draft" && !p.supersededBy), term).toBe(true);
+    }
+  });
+});

@@ -280,6 +280,57 @@ export const ShowcaseSchema = z.strictObject({
     shortPath: kebab.nullable().default(null),
   }),
   disclaimer: text.max(400).nullable().default(null),
+  /**
+   * Frequently asked questions, shown on the page and in its no-JavaScript content. Answers restate what the page and
+   * the release state; no prices or dates (those come from HCG Payments), no promises about the roadmap.
+   */
+  faq: z.array(z.strictObject({ id: kebab, question: text.max(140), answer: text.max(600) })).max(12).default([]),
+});
+
+/** schema.org applicationCategory values that Google documents for SoftwareApplication. */
+export const SEO_APPLICATION_CATEGORIES = [
+  "BusinessApplication", "CommunicationApplication", "DeveloperApplication", "FinanceApplication", "LifestyleApplication",
+  "ReferenceApplication", "SecurityApplication", "UtilitiesApplication", "EducationalApplication", "HealthApplication",
+] as const;
+
+/**
+ * Search and social metadata overrides (STORE-SEO-001). Everything is optional: without a block, the title, description
+ * and image come from the product's own content (see src/domain/seo.ts). Never a price, date, rating, review or
+ * availability: those come from HCG Payments and HCG Store's release records only.
+ */
+export const SeoSchema = z.strictObject({
+  /** The complete <title> and social title, used as written (no " · HCG Store" suffix). */
+  title: text.max(70).nullable().default(null),
+  /** Meta and social description. Must describe what the visible page says, nothing more. */
+  description: text.min(50).max(170).nullable().default(null),
+  /** Social preview image from approved artwork, ideally 1200×630 JPEG or PNG. */
+  image: z
+    .strictObject({ src: relativeAsset, width: z.number().int().positive(), height: z.number().int().positive(), alt: text.max(200) })
+    .nullable()
+    .default(null),
+  applicationCategory: z.enum(SEO_APPLICATION_CATEGORIES).nullable().default(null),
+  /** Keep the product page out of search results even in an indexable production build. */
+  noindex: z.boolean().default(false),
+  /** Earlier slugs of this product: /apps/<former> answers 301 to /apps/<slug>, so old links and rankings carry over. */
+  formerSlugs: z.array(kebab).max(10).default([]),
+  /**
+   * Public HCG pages about this product (STORE-SEO-002): the corporate product description (`sameAs`, the same product)
+   * and editorial coverage (`subjectOf`). Only https pages on hakmicapitalgroup.com hosts, checked to exist before
+   * they are added. They tie the product's identity together across HCG sites; they are not shown as new page content.
+   */
+  related: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["corporate", "news"]),
+        url: z
+          .string()
+          .url()
+          .refine((u) => /^https:\/\/([a-z0-9-]+\.)*hakmicapitalgroup\.com\//.test(u), "must be an https page on a hakmicapitalgroup.com host"),
+        title: text.max(140),
+      }),
+    )
+    .max(6)
+    .default([]),
 });
 
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */
@@ -362,6 +413,8 @@ export const ProductSchema = z.strictObject({
   landing: LandingSchema.nullable().default(null),
   /** Pre-release showcase (see ShowcaseSchema). Shown while the product has no current release. */
   showcase: ShowcaseSchema.nullable().default(null),
+  /** Search and social metadata overrides (see SeoSchema). */
+  seo: SeoSchema.nullable().default(null),
 });
 
 export const ArtifactSchema = z

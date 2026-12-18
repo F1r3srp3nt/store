@@ -59,6 +59,11 @@ export interface StoreConfig {
   hcgConnect: HcgConnectSettings | null;
   ecosystem: EcosystemSettings | null;
   /**
+   * IndexNow (STORE-SEO-002): the key whose file the server serves at /<key>.txt. Public by design (search engines
+   * fetch it); null = off. Submissions are made by the operator (server/src/indexnow-cli.ts), never per request.
+   */
+  indexNow: { key: string } | null;
+  /**
    * HCG's purchase grant endpoint (decision D5, PROPOSED). The environment is this server's mode;
    * the credential is bound to it by HCG. Null = verified purchases are not reported to HCG.
    */
@@ -212,6 +217,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
   }
   const test = mode === "test";
 
+  const indexNowKey = (env.HCG_STORE_INDEXNOW_KEY ?? "").trim();
+  if (indexNowKey && !/^[a-zA-Z0-9-]{8,128}$/.test(indexNowKey)) problems.push("HCG_STORE_INDEXNOW_KEY must be 8–128 characters: letters, digits and hyphens.");
   const publicOrigin = origin(env.HCG_STORE_PUBLIC_ORIGIN ?? (test ? "http://127.0.0.1:8787" : ""), "HCG_STORE_PUBLIC_ORIGIN", problems, test) ?? "";
   if (!publicOrigin && !test) problems.push("HCG_STORE_PUBLIC_ORIGIN is required.");
   const repoOrigins = (env.HCG_STORE_REPO_ORIGINS ?? "")
@@ -449,6 +456,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
   return {
     mode,
     publicOrigin,
+    indexNow: indexNowKey && /^[a-zA-Z0-9-]{8,128}$/.test(indexNowKey) ? { key: indexNowKey } : null,
     repoOrigins,
     port: int("PORT", 8787, 1, 65535),
     host: env.HOST ?? "127.0.0.1",
