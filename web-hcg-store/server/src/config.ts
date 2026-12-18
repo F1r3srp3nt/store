@@ -131,6 +131,11 @@ export interface StoreConfig {
  */
 export interface GuestCommerceSettings {
   enabled: boolean;
+  /**
+   * St-9: HCG_STORE_GUEST_COMMERCE=live (production only). The server refuses to start unless every readiness
+   * condition in liveGuestCommerceProblems holds, including the founder's explicit approval. Off by default.
+   */
+  live: boolean;
   /** "simulated": the Store's own simulated payment service (test mode only). "hcg-payments": HCG Payments' store-orders API. */
   gateway: "simulated" | "hcg-payments";
   /** HMAC key HCG Payments signs its payment events to the Store with (never a payment provider key). */
@@ -314,6 +319,41 @@ function origin(value: string, name: string, problems: string[], allowLoopbackHt
   return u ? new URL(u).origin : null;
 }
 
+/**
+ * Customer e-mail transports approved for production (St-2). None is wired yet, so live guest commerce cannot start:
+ * customers must receive their order confirmation and recovery codes.
+ */
+export const PRODUCTION_MAIL_TRANSPORTS: readonly string[] = [];
+
+/**
+ * St-9: the readiness conditions for live guest commerce, each as a problem when unmet. Static configuration only;
+ * the legal texts and the database are checked again when the server starts (guest-commerce.ts, liveStartupProblems).
+ */
+export function liveGuestCommerceProblems(
+  env: Env,
+  s: { test: boolean; gateway: string; hcgPayments: boolean; mail: string; claims: string; licenceKey: { kid: string } | null },
+  approvedMailTransports: readonly string[] = PRODUCTION_MAIL_TRANSPORTS,
+): string[] {
+  const p: string[] = [];
+  const need = (ok: boolean, msg: string) => void (ok || p.push(`Live guest commerce: ${msg}`));
+  need(!s.test, "only in production mode (HCG_STORE_MODE=production). Test mode uses HCG_STORE_GUEST_COMMERCE=test.");
+  need(env.HCG_STORE_GUEST_COMMERCE_APPROVED === "founder-approved", "commercial activation needs the founder's explicit authorization (HCG_STORE_GUEST_COMMERCE_APPROVED=founder-approved).");
+  need(s.gateway === "hcg-payments" && s.hcgPayments, "HCG Payments must be the payment provider (HCG_STORE_GUEST_PAYMENTS=hcg-payments with HCG_STORE_PAYMENTS_URL, _CLIENT_ID and _CLIENT_SECRET).");
+  need(!env.HCG_STORE_PAYMENTS_URL || env.HCG_STORE_PAYMENTS_URL.startsWith("https://"), "HCG_STORE_PAYMENTS_URL must be https.");
+  need(!!env.HCG_STORE_PAYMENTS_EVENTS_SECRET, "HCG_STORE_PAYMENTS_EVENTS_SECRET must be set (the key HCG Payments signs its events with).");
+  need(!!env.HCG_STORE_LEGAL_DIR?.trim(), "the approved legal documents must be configured (HCG_STORE_LEGAL_DIR).");
+  need(approvedMailTransports.includes(s.mail), "customer confirmation e-mails need an approved production mail transport (St-2); none is configured.");
+  need(s.claims === "disabled", "account linking stays off at the opening (HCG_STORE_GUEST_CLAIMS must be disabled).");
+  need(env.HCG_STORE_PAYMENTS_DEFERRED_DELIVERY === "agreed", "deferred delivery must be enabled (HCG_STORE_PAYMENTS_DEFERRED_DELIVERY=agreed).");
+  need(env.HCG_STORE_PAYMENTS_PREORDERS === "agreed", "paid pre-orders must be agreed with HCG Payments (HCG_STORE_PAYMENTS_PREORDERS=agreed).");
+  need(!!s.licenceKey && !s.licenceKey.kid.startsWith("test-"), "a production licence-signing key must be configured (docs/LICENCE-KEY-CEREMONY.md).");
+  need(!!env.HCG_STORE_SECRET_KEY, "HCG_STORE_SECRET_KEY must be set: sealed customer data must stay readable across restarts.");
+  const dir = env.HCG_STORE_DATA_DIR ?? "";
+  need(dir.startsWith("/") && dir !== ":memory:", "HCG_STORE_DATA_DIR must be an absolute path to the production database volume.");
+  need(!env.HCG_STORE_SIMULATED_PAYMENTS_OFFERS_FILE, "no simulated-payments settings may be present.");
+  return p;
+}
+
 export function parseStoreConfig(env: Env): StoreConfig {
   const problems: string[] = [];
   const mode: StoreMode = env.HCG_STORE_MODE === "test" ? "test" : "production";
@@ -432,7 +472,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
     if (url && clientId && secret.length >= 32 && !/\s/.test(secret)) hcgPayments = { url: url.replace(/\/$/, ""), clientId, secret };
   }
   const guestMode = env.HCG_STORE_GUEST_COMMERCE ?? "disabled";
-  if (!["disabled", "test"].includes(guestMode)) problems.push('HCG_STORE_GUEST_COMMERCE must be "disabled" or "test". Live guest purchases need the founder\'s approval.');
+  if (!["disabled", "test", "live"].includes(guestMode)) problems.push('HCG_STORE_GUEST_COMMERCE must be "disabled", "test" or "live".');
   if (guestMode === "test" && !test) problems.push("Guest commerce can only be used in test mode. Live purchases need the founder's explicit approval.");
   const guestGateway = (env.HCG_STORE_GUEST_PAYMENTS ?? "simulated") as GuestCommerceSettings["gateway"];
   if (!["simulated", "hcg-payments"].includes(guestGateway)) problems.push('HCG_STORE_GUEST_PAYMENTS must be "simulated" or "hcg-payments".');
@@ -503,6 +543,9 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (mail === "test-capture" && !test) problems.push("Captured test mail can only be used in test mode.");
   const guestClaims = (env.HCG_STORE_GUEST_CLAIMS ?? "disabled").trim();
   if (guestClaims !== "disabled" && guestClaims !== "enabled") problems.push('HCG_STORE_GUEST_CLAIMS must be "disabled" or "enabled".');
+  // St-9: live guest commerce. Every condition is checked and every failure is listed; the server does not start
+  // with any of them unmet (docs/COMMERCIAL-READINESS-003.md §St-9). Setting it is a founder decision.
+  if (guestMode === "live") problems.push(...liveGuestCommerceProblems(env, { test, gateway: guestGateway, hcgPayments: !!hcgPayments, mail, claims: guestClaims, licenceKey: licenseKey }));
   const testPaymentWebhookSecret = env.HCG_STORE_TEST_PAYMENT_WEBHOOK_SECRET ?? (paymentProvider === "test" ? randomBytes(24).toString("hex") : null);
 
   const downloadsMode = env.HCG_STORE_PROTECTED_DOWNLOADS ?? "disabled";
@@ -682,7 +725,8 @@ export function parseStoreConfig(env: Env): StoreConfig {
     testPaymentWebhookSecret,
     hcgPayments,
     guestCommerce: {
-      enabled: guestMode === "test",
+      enabled: guestMode === "test" || guestMode === "live",
+      live: guestMode === "live",
       gateway: guestGateway,
       eventsSecret,
       licenseKey,

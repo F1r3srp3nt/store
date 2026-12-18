@@ -241,6 +241,22 @@ export function checkoutUrlAllowed(u: string, mode: string, testOrigins: readonl
   }
 }
 
+/**
+ * St-9: conditions for live guest commerce that can only be checked when the server starts. The approved legal texts
+ * (with a seller support contact) must be present, and the database must hold no trace of test purchases: no test-mode
+ * payment, no licence signed with a "test-" key, no simulated payment request.
+ */
+export function liveStartupProblems(db: Db, legal: LegalLibrary | null, legalReady: boolean): string[] {
+  const p: string[] = [];
+  if (!legal) p.push("the approved legal documents could not be loaded (HCG_STORE_LEGAL_DIR).");
+  else if (!legalReady) p.push(`the legal documents are not ready for live sales: ${legal.problems.length ? legal.problems.slice(0, 3).join("; ") : "no seller support contact"}.`);
+  const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+  if (n("SELECT COUNT(*) AS n FROM orders WHERE payment_mode = 'test'") > 0) p.push("the database contains test-mode payments; live sales need a separate production database.");
+  if (n("SELECT COUNT(*) AS n FROM licences WHERE kid LIKE 'test-%'") > 0) p.push("the database contains licences signed with a test key; live sales need a separate production database.");
+  if (n("SELECT COUNT(*) AS n FROM simulated_payment_requests") > 0) p.push("the database contains simulated payments; live sales need a separate production database.");
+  return p;
+}
+
 export function createGuestCommerce(deps: GuestCommerceDeps) {
   const { cfg, db, registry, now } = deps;
   const g = cfg.guestCommerce;
@@ -295,6 +311,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const seller = legal?.seller ?? null;
   // Live checkout needs a verified seller with a customer-support contact (ehandelsloven § 8) and intact legal texts.
   const legalReady = !legal || (legal.problems.length === 0 && (legalMode === "test" || !!seller?.supportContact));
+  // St-9: live guest commerce refuses to start unless the legal texts are approved and the database was never used for
+  // test purchases (production credentials and data are kept apart from test ones).
+  if (g.live) {
+    const startup = liveStartupProblems(db, legal, legalReady);
+    if (startup.length) throw new Error(`HCG Store refused to start live guest commerce:\n- ${startup.join("\n- ")}`);
+  }
   const ready = !!(g.enabled && gateway && signer && g.eventsSecret) && legalReady;
   /** St-7: claiming into an HCG Connect account is its own switch, off by default (HCG_STORE_GUEST_CLAIMS). */
   const claimsAvailable = ready && g.claimsEnabled;
@@ -896,7 +918,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       return errorJson(res, status, e instanceof GatewayError ? e.code : "payments_error", "The payment could not be started. Nothing was charged.", setCookie);
     }
     const checkoutOk = view.checkout_url !== null && (gateway.kind === "simulated" ? view.checkout_url.startsWith("/api/v1/test-payments/") : safeCheckoutUrl(view.checkout_url));
-    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.status !== "requires_payment" || !checkoutOk || (cfg.mode === "test" && view.mode !== "test")) {
+    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.status !== "requires_payment" || !checkoutOk || (cfg.mode === "test" && view.mode !== "test") || (cfg.mode !== "test" && view.mode !== "live")) {
       transaction(db, () => transition(o, "cancelled", "payment_request_mismatch"));
       return errorJson(res, 502, "payments_contract_mismatch", "The payment could not be started safely. Nothing was charged.", setCookie);
     }
@@ -1150,6 +1172,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!parsedEvent.success) return err(400, "bad_event", "The event is not a hcg.store-payments/1 event.");
     const event: PaymentEvent = parsedEvent.data;
     if (cfg.mode === "test" && event.mode !== "test") return err(422, "wrong_mode", "This Store accepts test-mode payment events only.");
+    // St-9: a production Store never treats a test-mode payment as paid (it would deliver a live licence for free).
+    if (cfg.mode !== "test" && event.mode !== "live") return err(422, "wrong_mode", "This Store accepts live-mode payment events only.");
     if (db.prepare("SELECT 1 FROM payment_event_receipts WHERE event_id = ?").get(event.event_id)) return { status: 200, body: { outcome: "duplicate" } };
     const o = getOrder(event.store_order_id);
     if (!o || o.payment_request_id !== event.payment_request_id) return err(404, "order_not_found", "No such order for this payment request.");
@@ -2006,7 +2030,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   return {
     route, ready, simulated, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
-    health: () => ({ guestCommerce: ready ? `${cfg.mode}-mode` : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
+    health: () => ({ guestCommerce: ready ? (g.live ? "live" : `${cfg.mode}-mode`) : "disabled", accountLinking: claimsAvailable ? "enabled" : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */
     emailOf: (customerId: string) => {
       const c = getCustomer(customerId);
