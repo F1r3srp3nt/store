@@ -216,9 +216,37 @@ release's readiness panel.
 here is allow-listed. The name only labels the upload source: `uploadSource.app`, `whoami.client` and the publisher
 row of `parties`. It grants nothing. `HCG_STORE_PUBLISHING_CLIENT_IDS` still allow-lists clients without a name.
 
+## 8a. Sign-in outcomes for desktop apps (AUTH-02)
+
+A desktop app sends its HCG Connect access token as `Authorization: Bearer …`. HCG Store checks it against HCG
+Connect's published signing keys (JWKS). There are three possible failures, and they are deliberately different:
+
+| Answer | Meaning | What the app does |
+| --- | --- | --- |
+| `401 invalid_token`, `error.retryable: false`, `WWW-Authenticate: Bearer error="invalid_token"` | HCG Connect's keys prove this token is not valid. `error.reason` is one of `expired`, `invalid_signature`, `invalid_claims`, `malformed`, `unknown_signing_key`, `no_subject`, `client_not_allowed` | For `expired`, refresh the token with HCG Connect. Sign out only if HCG Connect itself refuses the refresh (`invalid_grant`, `session_not_found` …). Never sign out because of a 401 alone if a refresh has not been tried |
+| `503 hcg_unavailable`, `error.retryable: true`, `Retry-After: 30` | The token could not be checked: the keys could not be fetched (`jwks_network`, `jwks_timeout`, `jwks_http_<status>`, `jwks_malformed`) or the token uses a key HCG Connect had not yet published when the keys were last fetched (`signing_key_not_yet_known`, during a key rotation) | Keep the saved sign-in. Show "HCG could not be reached", and retry after `Retry-After` or when the network returns |
+| `500 sign_in_check_failed`, `error.retryable: true` | An unexpected failure inside HCG Store while checking | Keep the saved sign-in and retry later. HCG Store logs the failure (never the token) |
+
+None of these grants access, and none changes anything. Before AUTH-02 every failure was a 401, so a desktop app
+that woke from sleep before its network was ready, or that called during an HCG Connect outage, was told its
+sign-in was invalid.
+
+- **Key caching.** The keys are cached for 1 hour. While cached keys are fresh, an HCG Connect outage does not affect
+  desktop calls. After the cache expires, the keys must be fetched again: there is no "use stale keys" grace period,
+  so that a key HCG Connect withdraws stops working within the hour even during an outage.
+- **Key rotation.** A token naming an unknown key makes HCG Store fetch the keys again (at most every 30 seconds).
+  If the key is still missing from a freshly fetched set, the answer is 401 `unknown_signing_key`. If the keys were
+  fetched within the last 30 seconds, it is 503 `signing_key_not_yet_known`, so a rotation in progress never looks
+  like a sign-out.
+- **Capability.** `authOutcomes: true` in `capabilities` and `whoami`. A client that sees it can trust that a 401
+  is a real verdict on the token.
+- **Tests:** `server/test/auth-resilience.test.ts`. It covers network interruption, JWKS timeout, error and
+  maintenance answers, cache expiry, key rotation (published, not yet published, never published, retired),
+  invalid signatures, expired and malformed tokens, unexpected failures, and recovery once the network returns.
+
 ## 9. Capability flags (contract 2)
 
-`shipPlan`, `draftsListing`, `idempotentRetries`, `signingReports`, `parties`, `hashBoundApproval`. Together with the
+`shipPlan`, `draftsListing`, `idempotentRetries`, `signingReports`, `parties`, `hashBoundApproval`, `authOutcomes` (§8a). Together with the
 contract-1 flags (`resumableUploads`, `passports`, `submission`, `approval`, `publication`, …), they are in
 `GET /api/v1/publishing/capabilities` and `GET /api/v1/publishing/whoami`.
 

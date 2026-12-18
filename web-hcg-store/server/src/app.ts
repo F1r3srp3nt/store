@@ -35,7 +35,7 @@ import { recordAuthEvent, type Db } from "./db";
 import { fetchMe, type EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
 import type { HcgConnectClient } from "./hcg-connect";
-import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, parseCookies, readBody, readJson, redirect, safeReturnTo, send } from "./http";
+import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, sendHttpError, parseCookies, readBody, readJson, redirect, safeReturnTo, send } from "./http";
 import { PaymentLedger, signTestEvent, TEST_SIGNATURE_HEADER, verifyTestEvent, type PaymentEventType } from "./payments";
 import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, type ProtectedArtifact, type Registry } from "./registry";
 import { getProfile } from "./profiles";
@@ -1022,7 +1022,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       await route(req, res);
     } catch (e) {
       if (res.headersSent) return void res.destroy();
-      if (e instanceof HttpError) return errorJson(res, e.status, e.code, e.message);
+      if (e instanceof HttpError) return sendHttpError(res, e);
       console.error("HCG Store server error:", e instanceof Error ? e.message : e);
       errorJson(res, 500, "server_error", "Something went wrong. Nothing was changed.");
     }

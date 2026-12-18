@@ -10,7 +10,7 @@ import { openDatabase } from "../src/db";
 import { HcgEcosystemAuthority, NoAuthority, TestLedgerAuthority, type EntitlementAuthority } from "../src/entitlements";
 import { CentralGrantOutbox } from "../src/grants";
 import type { Db } from "../src/db";
-import { HcgConnectClient } from "../src/hcg-connect";
+import { HcgConnectClient, type JwksOptions } from "../src/hcg-connect";
 import { loadRegistry } from "../src/registry";
 import { MockHcgConnect, type MockUser } from "./mock-hcg-connect";
 
@@ -108,6 +108,8 @@ export interface HarnessOptions {
   withStaticDir?: string;
   /** Offers added to TEST_OFFERS (e.g. an "announced" price, which must never be sellable). */
   extraOffers?: unknown[];
+  /** HCG Connect key-set caching and timeout (AUTH-02 tests). */
+  jwks?: JwksOptions;
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -157,7 +159,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   });
   const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: true });
   const db = openDatabase(cfg.dataDir);
-  const connect = new HcgConnectClient(cfg.hcgConnect!, fetch, clock.now);
+  const connect = new HcgConnectClient(cfg.hcgConnect!, fetch, clock.now, opts.jwks);
   const authority =
     authorityKind === "test-ledger"
       ? new TestLedgerAuthority(db, clock.now)

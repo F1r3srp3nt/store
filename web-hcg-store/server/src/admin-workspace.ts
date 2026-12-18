@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import type { StoreConfig } from "./config";
 import type { Db } from "./db";
 import { MIGRATION_COUNT } from "./db";
-import { errorJson, HttpError, json } from "./http";
+import { HttpError, json, sendHttpError } from "./http";
 import { auditChainIntact } from "./release-records";
 import { findProduct, type Registry } from "./registry";
 import type { Actor } from "./publishing";
@@ -197,7 +197,7 @@ export function createAdminWorkspace(deps: { cfg: StoreConfig; db: Db; registry:
       if (p === "/api/v1/admin/status") { json(res, 200, status()); return true; }
       throw new HttpError(404, "not_found", "Not found.");
     } catch (e) {
-      if (e instanceof HttpError) { errorJson(res, e.status, e.code, e.message); return true; }
+      if (e instanceof HttpError) { sendHttpError(res, e); return true; }
       throw e;
     }
   }

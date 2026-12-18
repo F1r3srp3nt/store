@@ -22,9 +22,16 @@ export class HttpError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** Extra response headers (e.g. Retry-After, WWW-Authenticate) and extra fields for the `error` object. */
+    public readonly extra: { headers?: Record<string, string>; details?: Record<string, unknown> } = {},
   ) {
     super(message);
   }
+}
+
+/** Answers with an HttpError: its status, `{ error: { code, message, ...details } }` and its headers. */
+export function sendHttpError(res: ServerResponse, e: HttpError) {
+  json(res, e.status, { error: { code: e.code, message: e.message, ...e.extra.details } }, e.extra.headers ?? {});
 }
 
 export function send(res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>) {

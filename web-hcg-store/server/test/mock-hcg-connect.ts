@@ -34,6 +34,15 @@ export class MockHcgConnect {
   down = false;
   private key!: CryptoKey;
   private jwk!: JWK;
+  private kid = "mock-key-1";
+  /** Keys published in the key set, newest last. */
+  private published: JWK[] = [];
+  /**
+   * How the key-set endpoint answers (AUTH-02 tests): normally; "hang" never answers (a timeout); "reset" drops the
+   * connection (network interruption); "html" answers 200 with a maintenance page; a number answers with that status.
+   */
+  jwksMode: "ok" | "hang" | "reset" | "html" | number = "ok";
+  jwksRequests = 0;
   private codes = new Map<string, CodeRecord>();
   /** refresh token → { user, session id } */
   private refresh = new Map<string, { user: MockUser; sid: string; clientId: string }>();
@@ -54,6 +63,7 @@ export class MockHcgConnect {
     const { privateKey, publicKey } = await generateKeyPair("ES256");
     this.key = privateKey;
     this.jwk = { ...(await exportJWK(publicKey)), kid: "mock-key-1", alg: "ES256", use: "sig" };
+    this.published = [this.jwk];
     this.server = createServer((req, res) => void this.handle(req, res));
     await new Promise<void>((ok) => this.server.listen(port, "127.0.0.1", ok));
     const addr = this.server.address();
@@ -62,6 +72,7 @@ export class MockHcgConnect {
   }
 
   stop() {
+    this.server.closeAllConnections();
     return new Promise<void>((ok) => this.server.close(() => ok()));
   }
 
@@ -70,10 +81,38 @@ export class MockHcgConnect {
     for (const sid of this.sessionsBySub.get(sub) ?? []) this.endedSessions.add(sid);
   }
 
+  /**
+   * Rotates the signing key: a new key signs from now on. `publish: "now"` adds it to the key set at once (keeping the
+   * old key, as providers do during rotation); "later" signs with it before the key set shows it.
+   */
+  async rotateKey(opts: { publish: "now" | "later"; retireOld?: boolean } = { publish: "now" }) {
+    const { privateKey, publicKey } = await generateKeyPair("ES256");
+    const n = this.published.length + 1;
+    this.kid = `mock-key-${n}`;
+    this.key = privateKey;
+    this.jwk = { ...(await exportJWK(publicKey)), kid: this.kid, alg: "ES256", use: "sig" };
+    if (opts.retireOld) this.published = [];
+    if (opts.publish === "now") this.published.push(this.jwk);
+    return { publish: () => void this.published.push(this.jwk) };
+  }
+
+  /** A token that claims the current key ID but is signed with a different key (a forged or corrupted signature). */
+  async forgedAccessToken(user: MockUser, clientId: string) {
+    const { privateKey } = await generateKeyPair("ES256");
+    const iat = Math.floor(this.now() / 1000);
+    return new SignJWT({ sub: user.sub, email: user.email, role: "authenticated", client_id: clientId })
+      .setProtectedHeader({ alg: "ES256", kid: this.kid })
+      .setIssuer(this.issuer)
+      .setAudience("authenticated")
+      .setIssuedAt(iat)
+      .setExpirationTime(iat + this.accessTtlSeconds)
+      .sign(privateKey);
+  }
+
   private async sign(claims: Record<string, unknown>, aud: string, ttl: number) {
     const iat = Math.floor(this.now() / 1000);
     return new SignJWT(claims)
-      .setProtectedHeader({ alg: "ES256", kid: "mock-key-1" })
+      .setProtectedHeader({ alg: "ES256", kid: this.kid })
       .setIssuer(this.issuer)
       .setAudience(aud)
       .setIssuedAt(iat)
@@ -116,7 +155,17 @@ export class MockHcgConnect {
       return res.end();
     }
     if (this.down) return send(503, { error: "unavailable" });
-    if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [this.jwk] });
+    if (url.pathname === "/auth/v1/.well-known/jwks.json") {
+      this.jwksRequests++;
+      if (this.jwksMode === "hang") return; // never answers
+      if (this.jwksMode === "reset") return void req.socket.destroy();
+      if (this.jwksMode === "html") {
+        res.writeHead(200, { "content-type": "text/html" });
+        return res.end("<html><body>Down for maintenance</body></html>");
+      }
+      if (typeof this.jwksMode === "number") return send(this.jwksMode, { error: "unavailable" });
+      return send(200, { keys: this.published });
+    }
     if (url.pathname === "/auth/v1/oauth/userinfo") {
       const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
       try {
