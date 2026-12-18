@@ -7,8 +7,8 @@
  * response for them also carries `X-Robots-Tag: noindex`. User-initiated fetchers (a person asking an assistant to open
  * a page) may not consult robots.txt at all; their operators say so in their documentation.
  *
- * Tokens and purposes as documented by each operator (sources and dates in docs/SEO-002.md §4). Not listed, so they follow
- * the `User-agent: *` group: Amazonbot (Amazon does not say clearly whether it trains models; founder decision).
+ * Tokens and purposes as documented by each operator (sources and dates in docs/SEO-002.md §4). The disallowed list matches
+ * HCG News's published robots.txt (checked 18 Dec 2026), so the HCG sites answer every crawler the same way.
  */
 export type CrawlerPurpose = "search" | "ai-search" | "user-fetch" | "training";
 export type CrawlerPolicy = "allow" | "disallow";
@@ -58,6 +58,13 @@ export const CRAWLERS: CrawlerRule[] = [
   rule("CCBot", "Common Crawl", "training", "Open dataset widely used to train models."),
   rule("meta-externalagent", "Meta", "training", "Meta documents it for training and for indexing in its products."),
   rule("Bytespider", "ByteDance", "training"),
+  // Also refused by HCG News: kept identical across HCG sites.
+  rule("anthropic-ai", "Anthropic", "training", "Older Anthropic training token, still honoured by some deployments."),
+  rule("Amazonbot", "Amazon", "training", "Amazon does not separate search from model training clearly; refused as HCG News does."),
+  rule("cohere-ai", "Cohere", "training"),
+  rule("Diffbot", "Diffbot", "training", "Builds a commercial knowledge graph and datasets."),
+  rule("Omgilibot", "Webz.io", "training", "Collects web data sold as datasets, including for model training."),
+  rule("AI2Bot", "Allen Institute for AI", "training"),
 ];
 
 /** The robots.txt groups for crawlers this policy disallows (the rest follow the `User-agent: *` group). */

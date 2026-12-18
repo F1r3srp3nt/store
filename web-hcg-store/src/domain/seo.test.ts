@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { clone, raw, realCatalogue } from "../test/fixtures";
 import { validateCatalogue } from "./catalogue";
+import { CRAWLERS } from "./crawlers";
 import { isPrivatePath, isPublicProduct, productSeo, robotsTxt, sitemapPaths, STOREFRONT_ROUTES } from "./seo";
 
 const ORIGIN = "https://store.example.test";
@@ -39,6 +40,19 @@ describe("SEO metadata from the shipped catalogue", () => {
     for (const claim of ["quest", "XP", "level", "local-first", "Mac"]) expect(page.toLowerCase()).toContain(claim.toLowerCase());
   });
 
+  it("LifeOS links its corporate page (sameAs) and its HCG News article (subjectOf), published by HCG", () => {
+    const app = productSeo({ catalogue: c, slug: "hcg-lifeos", origin: ORIGIN, live: [] })!.jsonLd[0]!;
+    expect(app.sameAs).toEqual(["https://beta.hakmicapitalgroup.com/products/hcg-lifeos"]);
+    expect(app.subjectOf).toEqual([
+      expect.objectContaining({ "@type": "NewsArticle", url: "https://news.hakmicapitalgroup.com/technology/from-vision-to-commerce" }),
+    ]);
+    // No other product claims these pages.
+    for (const p of c.products.filter((x) => x.id !== "hcg-lifeos" && isPublicProduct(x))) {
+      const ld = productSeo({ catalogue: c, slug: p.slug, origin: ORIGIN, live: [] })!.jsonLd[0];
+      expect(JSON.stringify(ld), p.id).not.toContain("from-vision-to-commerce");
+    }
+  });
+
   it("drafts and superseded products have no product SEO and are not in the sitemap", () => {
     const paths = sitemapPaths(c);
     for (const p of c.products.filter((x) => !isPublicProduct(x))) {
@@ -55,7 +69,11 @@ describe("SEO metadata from the shipped catalogue", () => {
     // The group every crawler follows keeps public pages crawlable; only AI-training crawlers get "Disallow: /".
     const groups = prod.split(/\n(?=User-agent: )/);
     expect(groups.find((g) => g.startsWith("User-agent: *"))).not.toMatch(/^Disallow: \/$/m);
-    for (const g of groups.filter((x) => /^Disallow: \/$/m.test(x))) expect(g).toMatch(/^User-agent: (GPTBot|ClaudeBot|Google-Extended|Applebot-Extended|CCBot|meta-externalagent|Bytespider)\n/);
+    const training = new Set(CRAWLERS.filter((c) => c.purpose === "training").map((c) => c.token));
+    const refused = groups.filter((x) => /^Disallow: \/$/m.test(x)).map((g) => g.match(/^User-agent: (.+)$/m)![1]);
+    expect(new Set(refused)).toEqual(training);
+    // The same crawlers HCG News refuses (its robots.txt, 18 Dec 2026), so the HCG sites answer every crawler alike.
+    for (const t of ["GPTBot", "ClaudeBot", "anthropic-ai", "Google-Extended", "Applebot-Extended", "CCBot", "Bytespider", "meta-externalagent", "Amazonbot", "cohere-ai", "Diffbot", "Omgilibot", "AI2Bot"]) expect(training, t).toContain(t);
     expect(prod).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
   });
 });
