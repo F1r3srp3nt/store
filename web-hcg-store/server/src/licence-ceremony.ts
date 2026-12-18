@@ -249,3 +249,105 @@ export const describeCanary = (token: string) => {
   const p = storedLicensePayload(token);
   return { lic: p.lic, prod: p.prod, ed: p.ed, mode: p.mode, kid: p.kid, exp: p.exp, ent: p.ent ?? null, pat: p.pat ?? null, pref: p.pref };
 };
+
+// ------------------------------------------------------------------------------------------------ verification licence
+
+/**
+ * LC-F27: the non-commercial verification licence. One production licence for a real product, issued to an
+ * HCG-controlled Mac so HCG can show, before the first paying buyer, that production licensing works end to end
+ * (signature, key, product check, revocation). It is deliberately not a way to sell or grant:
+ * - only from the operator command on the server, never over HTTP, and only when the server is configured for it
+ *   (HCG_STORE_VERIFICATION_LICENCE=authorized; outside test mode also HCG_STORE_VERIFICATION_LICENCE_APPROVED=
+ *   founder-approved and the production signing key, so not before the key ceremony);
+ * - only for a product on VERIFICATION_LICENCE_PRODUCTS that is a catalogue product; no edition, no entitlement keys
+ *   (no Founding), no purchase time, and the purchase reference "HCG-VERIFICATION";
+ * - never an order, payment, licence row, entitlement, grant or download; its id starts "lic_hcgverify";
+ * - at most one unrevoked at a time; it does not expire (so its revoked state stays checkable) but carries the time by
+ *   which it must be revoked; revoking publishes it in the signed revocation list; the record is kept forever;
+ * - every step is recorded in the hash-chained ceremony audit with who authorised and who performed it.
+ */
+export const VERIFICATION_LICENCE_PRODUCTS: readonly string[] = ["hcg-lifeos"];
+export const VERIFICATION_LICENCE_PREF = "HCG-VERIFICATION";
+export const VERIFICATION_LICENCE_ID_PREFIX = "lic_hcgverify";
+export const VERIFICATION_MAX_REVOKE_HOURS = 168;
+/** The update terms carried: the 1.x line only, the narrowest a 1.0 build accepts (no "all updates" promise). */
+export const VERIFICATION_LICENCE_UPDATES = { policy: "same-major", major: 1 } as const;
+
+export interface VerificationLicenceSettings { enabled: boolean; mode: "test" | "live" }
+
+export interface VerificationLicenceRow {
+  id: string; kid: string; product_id: string; token: string; issued_at: number; revoke_by: number;
+  authorised_by: string; performed_by: string; reason: string; revoked_at: number | null; revoked_reason: string | null;
+}
+
+export function issueVerificationLicence(
+  db: Db, signer: LicenseSigner, registry: Registry, settings: VerificationLicenceSettings,
+  req: { product: string; revokeWithinHours: number } & Who, now: number,
+): { id: string; token: string; revokeBy: number; fingerprint: string } {
+  if (!settings.enabled) throw new CeremonyError("The verification licence is not authorised on this server (HCG_STORE_VERIFICATION_LICENCE=authorized; outside test mode also HCG_STORE_VERIFICATION_LICENCE_APPROVED=founder-approved and the production signing key).");
+  checkWho(req);
+  if (!VERIFICATION_LICENCE_PRODUCTS.includes(req.product)) throw new CeremonyError(`A verification licence is only for ${VERIFICATION_LICENCE_PRODUCTS.join(", ")} (got "${req.product}").`);
+  if (!registry.catalogue.products.some((p) => p.id === req.product)) throw new CeremonyError(`"${req.product}" is not a catalogue product on this server.`);
+  if (!Number.isInteger(req.revokeWithinHours) || req.revokeWithinHours < 1 || req.revokeWithinHours > VERIFICATION_MAX_REVOKE_HOURS) throw new CeremonyError(`A verification licence is revoked within 1 to ${VERIFICATION_MAX_REVOKE_HOURS} hours.`);
+  if (settings.mode === "live" && isTestKid(signer.kid)) throw new CeremonyError("A verification licence needs the production signer: a test key is refused.");
+  return transaction(db, () => {
+    const active = db.prepare("SELECT id FROM verification_licences WHERE revoked_at IS NULL").get() as { id: string } | undefined;
+    if (active) throw new CeremonyError(`Verification licence ${active.id} is not revoked yet. Revoke it first; there is never more than one.`);
+    const id = `${VERIFICATION_LICENCE_ID_PREFIX}${randomBytes(12).toString("base64url")}`;
+    const iat = Math.floor(now / 1000);
+    const revokeBy = now + req.revokeWithinHours * 3600_000;
+    // No `ent`, no `pat`, no edition: it grants nothing and records no purchase. `pref` tells support what it is.
+    const token = signLicense(signer, { lic: id, prod: req.product, ed: null, typ: "perpetual", pref: VERIFICATION_LICENCE_PREF, iat, nbf: iat, exp: null, upd: { ...VERIFICATION_LICENCE_UPDATES }, mode: settings.mode });
+    db.prepare("INSERT INTO verification_licences (id, kid, product_id, token, issued_at, revoke_by, authorised_by, performed_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, signer.kid, req.product, token, now, revokeBy, req.authorisedBy, req.performedBy, req.reason);
+    recordCeremony(db, now, "verification-licence.issued", req, { kid: signer.kid, product: req.product, edition: null, mode: settings.mode, pref: VERIFICATION_LICENCE_PREF, entitlements: [], revokeBy: new Date(revokeBy).toISOString(), tokenSha256: tokenSha256(token) }, id);
+    return { id, token, revokeBy, fingerprint: fingerprintOf(signer.publicKey) };
+  });
+}
+
+export function revokeVerificationLicence(db: Db, id: string, who: Who, now: number): VerificationLicenceRow {
+  checkWho(who);
+  return transaction(db, () => {
+    const row = db.prepare("SELECT * FROM verification_licences WHERE id = ?").get(id) as unknown as VerificationLicenceRow | undefined;
+    if (!row) throw new CeremonyError(`No verification licence ${id}.`);
+    if (row.revoked_at !== null) throw new CeremonyError(`Verification licence ${id} is already revoked.`);
+    db.prepare("UPDATE verification_licences SET revoked_at = ?, revoked_reason = ? WHERE id = ?").run(now, who.reason.slice(0, 300), id);
+    recordCeremony(db, now, "verification-licence.revoked", who, { product: row.product_id, overdue: now > row.revoke_by }, id);
+    return db.prepare("SELECT * FROM verification_licences WHERE id = ?").get(id) as unknown as VerificationLicenceRow;
+  });
+}
+
+const verificationState = (row: VerificationLicenceRow, now: number) => (row.revoked_at !== null ? "revoked" : now > row.revoke_by ? "overdue-for-revocation" : "active");
+
+export function listVerificationLicences(db: Db, now = Date.now()) {
+  return (db.prepare("SELECT * FROM verification_licences ORDER BY issued_at").all() as unknown as VerificationLicenceRow[])
+    .map(({ token, ...row }) => ({ ...row, state: verificationState({ token, ...row }, now), token_sha256: tokenSha256(token) }));
+}
+
+/**
+ * The complete sanitized record of one verification licence, safe to paste into evidence (no token, no key): what it
+ * carries, its state, that nothing commercial refers to it, every ceremony-audit entry about it, and the chain check.
+ */
+export function verificationLicenceRecord(db: Db, id: string, now = Date.now()) {
+  const row = db.prepare("SELECT * FROM verification_licences WHERE id = ?").get(id) as unknown as VerificationLicenceRow | undefined;
+  if (!row) throw new CeremonyError(`No verification licence ${id}.`);
+  const audit = (db.prepare("SELECT seq, at, action, authorised_by, performed_by, reason, detail, hash FROM licence_ceremony_audit WHERE target = ? ORDER BY seq").all(id) as { seq: number; at: number; action: string; authorised_by: string; performed_by: string; reason: string; detail: string; hash: string }[])
+    .map((a) => ({ seq: a.seq, at: new Date(a.at).toISOString(), action: a.action, authorisedBy: a.authorised_by, performedBy: a.performed_by, reason: a.reason, detail: JSON.parse(a.detail) as unknown, hash: a.hash }));
+  const inLicences = (db.prepare("SELECT COUNT(*) AS n FROM licences WHERE id = ?").get(id) as { n: number }).n;
+  return {
+    format: "hcg.store.verification-licence-record/1",
+    id: row.id, kid: row.kid, product: row.product_id,
+    carries: describeCanary(row.token),
+    tokenSha256: tokenSha256(row.token),
+    issuedAt: new Date(row.issued_at).toISOString(), revokeBy: new Date(row.revoke_by).toISOString(),
+    state: verificationState(row, now),
+    revokedAt: row.revoked_at !== null ? new Date(row.revoked_at).toISOString() : null, revokedReason: row.revoked_reason,
+    authorisedBy: row.authorised_by, performedBy: row.performed_by, reason: row.reason,
+    grants: { purchase: false, payment: false, order: false, entitlements: [] as string[], founding: false, download: false },
+    commercialRecords: { licenceRows: inLicences },
+    audit, auditChain: verifyCeremonyAudit(db),
+  };
+}
+
+/** Revoked verification-licence ids, for the signed revocation list. */
+export const revokedVerificationLicenceIds = (db: Db) => (db.prepare("SELECT id FROM verification_licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id);

@@ -11,11 +11,21 @@
  *   node server-dist/licence-canary.mjs record-keys --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
  *   node server-dist/licence-canary.mjs verify-audit
  *
- * The canary token is printed once, on issue, for the operator to hand to the application under test.
+ * LC-F27 verification licence (one non-commercial hcg-lifeos production licence for an HCG-controlled Mac):
+ *   node server-dist/licence-canary.mjs issue-verification --product hcg-lifeos [--revoke-within-hours 72]
+ *        --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs revoke-verification --id lic_hcgverify… --reason-b64 … --authorised-by-b64 … --performed-by-b64 …
+ *   node server-dist/licence-canary.mjs verification-record --id lic_hcgverify…   (sanitized record: no token, no key)
+ *   node server-dist/licence-canary.mjs list-verification
+ *
+ * The canary or verification token is printed once, on issue, for the operator to hand to the application under test.
  */
 import { parseStoreConfig } from "./config";
 import { openDatabase } from "./db";
-import { canaryRecord, CeremonyError, describeCanary, issueCanary, listCanaries, recordKeyInstallation, revokeCanary, tokenSha256, verifyCeremonyAudit } from "./licence-ceremony";
+import {
+  canaryRecord, CeremonyError, describeCanary, issueCanary, issueVerificationLicence, listCanaries, listVerificationLicences, recordKeyInstallation,
+  revokeCanary, revokeVerificationLicence, tokenSha256, verificationLicenceRecord, verifyCeremonyAudit,
+} from "./licence-ceremony";
 import { licenseSigner } from "./licensing";
 import { loadRegistry } from "./registry";
 
@@ -49,6 +59,18 @@ try {
     process.stdout.write(JSON.stringify({ record: canaryRecord(db, arg("--id") ?? "") }) + "\n");
   } else if (cmd === "list") {
     process.stdout.write(JSON.stringify({ canaries: listCanaries(db).map((c) => ({ ...c, issued_at: iso(c.issued_at), expires_at: iso(c.expires_at), revoked_at: iso(c.revoked_at) })) }) + "\n");
+  } else if (cmd === "issue-verification") {
+    if (!signer) throw new CeremonyError("No licence signing key is configured.");
+    const registry = loadRegistry({ catalogueDir: cfg.catalogueDir, offersFile: cfg.offersFile, artifactsFile: cfg.artifactsFile, testMode: cfg.mode === "test" });
+    const v = issueVerificationLicence(db, signer, registry, { enabled: cfg.guestCommerce.licenceVerification, mode: cfg.mode === "test" ? "test" : "live" }, { product: arg("--product") ?? "", revokeWithinHours: Number(arg("--revoke-within-hours") ?? "72"), ...who }, now);
+    process.stdout.write(JSON.stringify({ issued: { id: v.id, revokeBy: iso(v.revokeBy), signerFingerprint: v.fingerprint, carries: describeCanary(v.token), tokenSha256: tokenSha256(v.token) }, token: v.token, note: "Non-commercial HCG verification licence (LC-F27): no order, no payment, no entitlements. The token is printed only here: install it on the HCG-controlled Mac, never into evidence (use `verification-record`). Revoke it after verification." }) + "\n");
+  } else if (cmd === "revoke-verification") {
+    const r = revokeVerificationLicence(db, arg("--id") ?? "", who, now);
+    process.stdout.write(JSON.stringify({ revoked: { id: r.id, revokedAt: iso(r.revoked_at) }, note: "Listed in /api/public/v1/licences/revocations from now on." }) + "\n");
+  } else if (cmd === "verification-record") {
+    process.stdout.write(JSON.stringify({ record: verificationLicenceRecord(db, arg("--id") ?? "", now) }) + "\n");
+  } else if (cmd === "list-verification") {
+    process.stdout.write(JSON.stringify({ verificationLicences: listVerificationLicences(db, now).map((v) => ({ ...v, issued_at: iso(v.issued_at), revoke_by: iso(v.revoke_by), revoked_at: iso(v.revoked_at) })) }) + "\n");
   } else if (cmd === "record-keys") {
     if (!signer) throw new CeremonyError("No licence signing key is configured.");
     process.stdout.write(JSON.stringify({ recorded: recordKeyInstallation(db, signer, cfg.guestCommerce.verificationKeys, who, now) }) + "\n");
@@ -57,7 +79,7 @@ try {
     process.stdout.write(JSON.stringify(v) + "\n");
     if (v.brokenAt !== null) process.exitCode = 1;
   } else {
-    throw new CeremonyError("Use: issue | revoke | list | record-keys | verify-audit");
+    throw new CeremonyError("Use: issue | revoke | record | list | issue-verification | revoke-verification | verification-record | list-verification | record-keys | verify-audit");
   }
 } catch (e) {
   process.stdout.write(JSON.stringify({ error: (e as Error).message }) + "\n");
