@@ -5,6 +5,9 @@ Search indexing stays off in production until the founder approves it (§9). Not
 withdrawal handling, customer delivery, the Founding campaign, or the A1-W1/A1-W2 qualification pairs: the branch does
 not touch `server/src/offer-windows.ts`, the HCG Payments client, `offers.json` or any contract.
 
+**STORE-SEO-002** builds on this branch (crawlable page snapshots, the structured-data graph, sitemap index, crawler
+policy, IndexNow, search and code splitting): see [SEO-002.md](SEO-002.md). Where the two differ, SEO-002.md is current.
+
 Having metadata does not mean a page is indexed. Indexing is only confirmed by Google Search Console and Bing Webmaster
 Tools after production allows it (§8).
 
@@ -213,7 +216,8 @@ No account was connected, no DNS record was changed and no tracking was added.
      follow redirects to it) or a meta tag on the home page. Either is a small Store change (the file is public, not a
      secret), deployed like any other.
    - Google recommends keeping more than one verification method, in case one breaks.
-2. Sitemaps → submit `https://store.hakmicapitalgroup.com/sitemap.xml`. Expect "Success" and 15 discovered URLs.
+2. Sitemaps → submit `https://store.hakmicapitalgroup.com/sitemap.xml`. Expect "Success": since STORE-SEO-002 it is a sitemap index of
+   four sitemaps (see [SEO-002.md](SEO-002.md) §4).
 3. URL Inspection → `/apps/hcg-lifeos` → "Test live URL" → check "Page can be indexed", the rendered HTML and the
    detected structured data (Breadcrumbs). Then "Request indexing" for the home page and LifeOS.
 4. Rich Results Test (search.google.com/test/rich-results) and validator.schema.org on the LifeOS URL: expect valid

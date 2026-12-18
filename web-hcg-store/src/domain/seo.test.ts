@@ -52,7 +52,10 @@ describe("SEO metadata from the shipped catalogue", () => {
     expect(robotsTxt(false, ORIGIN)).toMatch(/^Disallow: \/$/m);
     expect(robotsTxt(true, null)).toMatch(/^Disallow: \/$/m);
     const prod = robotsTxt(true, ORIGIN);
-    expect(prod).not.toMatch(/^Disallow: \/$/m);
+    // The group every crawler follows keeps public pages crawlable; only AI-training crawlers get "Disallow: /".
+    const groups = prod.split(/\n(?=User-agent: )/);
+    expect(groups.find((g) => g.startsWith("User-agent: *"))).not.toMatch(/^Disallow: \/$/m);
+    for (const g of groups.filter((x) => /^Disallow: \/$/m.test(x))) expect(g).toMatch(/^User-agent: (GPTBot|ClaudeBot|Google-Extended|Applebot-Extended|CCBot|meta-externalagent|Bytespider)\n/);
     expect(prod).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
   });
 });

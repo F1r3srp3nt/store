@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { findSecretLikePublicEnvNames, parseDeploymentConfig, type DeploymentConfig } from "../src/config/deployment";
 import { validateCatalogue } from "../src/domain/catalogue";
-import { robotsTxt, sitemapPaths, sitemapXml } from "../src/domain/seo";
+import { robotsTxt, sitemapFile, SITEMAP_FILES } from "../src/domain/seo";
 
 interface Options {
   env: Record<string, string>;
@@ -153,7 +153,8 @@ export function hcgHostingPlugin({ env, catalogueDir, basePath, hostingTarget = 
         const read = (f: string) => JSON.parse(readFileSync(join(catalogueDir, f), "utf8")) as unknown;
         const result = validateCatalogue(read("products.json"), read("releases.json"));
         if (!result.ok) throw new Error(`[hcg-hosting] sitemap.xml: the catalogue is invalid:\n - ${result.errors.join("\n - ")}`);
-        this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(origin, sitemapPaths(result.catalogue)) });
+        // The index and its four files, as the server serves them (a static host has no live publications).
+        for (const f of ["sitemap.xml", ...SITEMAP_FILES]) this.emitFile({ type: "asset", fileName: f, source: sitemapFile(f, origin, result.catalogue)! });
       }
 
       const headers = securityHeaders(cfg, env);

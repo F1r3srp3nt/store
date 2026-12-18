@@ -10,13 +10,15 @@ interface Props {
   noindex?: boolean;
   /** The title is complete (a catalogue SEO title): no " · HCG Store" suffix. */
   fullTitle?: boolean;
+  /** Canonical path when it is not the current path (e.g. a category page, "/apps?category=productivity"). */
+  canonicalPath?: string;
 }
 
 /**
  * Sets the document title, description, robots and canonical tags. A canonical URL is emitted
  * ONLY for an explicit production build that allows indexing and has a configured public origin.
  */
-export function PageMeta({ title, description, noindex: noindexProp, fullTitle }: Props) {
+export function PageMeta({ title, description, noindex: noindexProp, fullTitle, canonicalPath }: Props) {
   const { pathname } = useLocation();
   // Accounts, purchases and administration are never search results, whatever the page says.
   const noindex = noindexProp || isPrivatePath(pathname);
@@ -35,11 +37,11 @@ export function PageMeta({ title, description, noindex: noindexProp, fullTitle }
         link.rel = "canonical";
         document.head.appendChild(link);
       }
-      link.href = `${publicOrigin}${import.meta.env.BASE_URL.replace(/\/$/, "")}${pathname}`;
+      link.href = `${publicOrigin}${import.meta.env.BASE_URL.replace(/\/$/, "")}${canonicalPath ?? pathname}`;
     } else {
       link?.remove();
     }
-  }, [title, description, noindex, fullTitle, pathname]);
+  }, [title, description, noindex, fullTitle, pathname, canonicalPath]);
   return null;
 }
 

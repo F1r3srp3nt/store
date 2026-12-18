@@ -650,7 +650,14 @@
         "description": "Turn your ambitions into quests, earn XP and level up as you finish them. HCG LifeOS is a local-first productivity RPG for Mac, preparing for release.",
         "image": null,
         "applicationCategory": "LifestyleApplication",
-        "noindex": false
+        "noindex": false,
+        "related": [
+          {
+            "kind": "corporate",
+            "url": "https://beta.hakmicapitalgroup.com/products/hcg-lifeos",
+            "title": "HCG LifeOS: Gamified Productivity Environment (Hakmi Capital Group)"
+          }
+        ]
       }
     },
     {

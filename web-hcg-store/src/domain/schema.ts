@@ -313,6 +313,24 @@ export const SeoSchema = z.strictObject({
   noindex: z.boolean().default(false),
   /** Earlier slugs of this product: /apps/<former> answers 301 to /apps/<slug>, so old links and rankings carry over. */
   formerSlugs: z.array(kebab).max(10).default([]),
+  /**
+   * Public HCG pages about this product (STORE-SEO-002): the corporate product description (`sameAs`, the same product)
+   * and editorial coverage (`subjectOf`). Only https pages on hakmicapitalgroup.com hosts, checked to exist before
+   * they are added. They tie the product's identity together across HCG sites; they are not shown as new page content.
+   */
+  related: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["corporate", "news"]),
+        url: z
+          .string()
+          .url()
+          .refine((u) => /^https:\/\/([a-z0-9-]+\.)*hakmicapitalgroup\.com\//.test(u), "must be an https page on a hakmicapitalgroup.com host"),
+        title: text.max(140),
+      }),
+    )
+    .max(6)
+    .default([]),
 });
 
 /** Link from a Store product (or one of its editions) to its product page in HCG Repo. */

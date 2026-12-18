@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { appsPageMeta } from "../domain/seo";
 import { CatalogueGate } from "../app/catalogue-context";
 import { IconSearch } from "../components/Icons";
 import { PageMeta } from "../components/PageMeta";
@@ -10,9 +11,13 @@ import { filterProducts, isEmptyQuery, paramsFromQuery, queryFromParams, type Ca
 import { CATEGORIES, CATEGORY_IDS, DEVELOPMENT_STATUS, DEVELOPMENT_STATUS_IDS, PLATFORMS, PLATFORM_IDS, type PlatformId } from "../domain/taxonomy";
 
 export function BrowsePage() {
+  // The same title, description and canonical as the server's head: a category has its own page; a search or
+  // filter result is not a search-engine page of its own (noindex).
+  const [params] = useSearchParams();
+  const meta = appsPageMeta(params);
   return (
     <>
-      <PageMeta title="Browse apps" description="Search and filter HCG applications and developer tools by platform, category and release availability." />
+      <PageMeta title={meta.title} description={meta.description} noindex={meta.noindex} canonicalPath={meta.path} />
       <div className="page-width page-pad">
         <header className="page-head">
           <p className="eyebrow eyebrow--accent">Catalogue</p>

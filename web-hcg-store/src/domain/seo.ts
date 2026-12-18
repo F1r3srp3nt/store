@@ -8,10 +8,20 @@
  * has no Offer markup, because an Offer would tell search engines it can be bought.
  */
 import type { Catalogue } from "./catalogue";
+import { disallowedCrawlerGroups } from "./crawlers";
 import type { Product } from "./schema";
+import { CATEGORIES, CATEGORY_IDS, type CategoryId } from "./taxonomy";
 
 export const SITE_NAME = "HCG Store";
 export const PUBLISHER_NAME = "Hakmi Capital Group";
+/**
+ * The publisher as HCG's corporate site describes itself (its own Organization markup, read 18 Dec 2026), so search
+ * engines see one entity across HCG sites. Every product in HCG Store is published by HCG today; a future third-party
+ * marketplace would give each product its own publisher here.
+ */
+export const PUBLISHER = { name: PUBLISHER_NAME, alternateName: "HCG", url: "https://beta.hakmicapitalgroup.com/" } as const;
+const ORG_ID = `${PUBLISHER.url}#organization`;
+const publisherRef = { "@type": "Organization", "@id": ORG_ID, name: PUBLISHER_NAME };
 export const SITE_LANGUAGE = "en";
 export const DEFAULT_DESCRIPTION = "HCG Store: applications and developer tools from Hakmi Capital Group.";
 
@@ -42,6 +52,16 @@ export interface PageSeo {
   image: SeoImage | null;
   noindex: boolean;
   jsonLd: Record<string, unknown>[];
+}
+
+/**
+ * An offer HCG Store's server says is open now (HCG Payments' decision): the only case in which product markup states
+ * a price. Announced prices are never an Offer. Not produced on `main`, where payments are off.
+ */
+export interface OpenOffer {
+  price: string;
+  priceCurrency: string;
+  availability: "InStock" | "PreOrder";
 }
 
 /**
@@ -115,7 +135,7 @@ const statusLabel = (live: LiveRelease[]) =>
   `${live.every((r) => r.channel === "beta") ? "Public Beta" : "Version"} ${[...new Set(live.map((r) => r.version))].join(" / ")}`;
 
 /** Title, description, image and structured data of a product page. Null when the product has no public page. */
-export function productSeo(opts: { catalogue: Catalogue; slug: string; origin: string; live: LiveRelease[] }): PageSeo | null {
+export function productSeo(opts: { catalogue: Catalogue; slug: string; origin: string; live: LiveRelease[]; offer?: OpenOffer | null }): PageSeo | null {
   const product = findPublicProduct(opts.catalogue, opts.slug);
   if (!product) return null;
   const { origin, live } = opts;
@@ -149,86 +169,261 @@ export function productSeo(opts: { catalogue: Catalogue; slug: string; origin: s
     image = { src: c.src, width: c.width, height: c.height, alt: c.alt || `${product.name} by ${PUBLISHER_NAME}`, type: typeOf(c.src) };
   }
 
-  const breadcrumb = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: SITE_NAME, item: `${origin}/` },
-      { "@type": "ListItem", position: 2, name: "Apps", item: `${origin}/apps` },
-      { "@type": "ListItem", position: 3, name: product.name, item: url },
-    ],
-  };
   const jsonLd: Record<string, unknown>[] = [];
+  const appId = `${url}#software`;
   // SoftwareApplication only for a product HCG delivers or has announced, never for an idea or a concept.
   if (release || showcase) {
-    const icon = product.artwork.icon ? `${origin}/${product.artwork.icon.src}` : null;
     const announcedOs = [...new Set(product.platforms.map((p) => OS_NAMES[p.platform] ?? p.platform))];
+    const related = seo?.related ?? [];
+    const screenshots = product.media.filter((m) => m.kind === "screenshot").slice(0, 8).map((m) => imageObject(origin, m));
+    // Free and delivered: an Offer at 0. Paid: only an offer HCG Store's server says is open now (HCG Payments'
+    // decision). Announced prices are shown on the page as announced, never as an Offer.
+    const free0 = release && free ? { "@type": "Offer", price: "0", priceCurrency: "NOK", availability: "https://schema.org/InStock", url } : null;
+    const paid = opts.offer ? { "@type": "Offer", price: opts.offer.price, priceCurrency: opts.offer.priceCurrency, availability: `https://schema.org/${opts.offer.availability}`, url } : null;
+    const offer = paid ?? free0;
     jsonLd.push({
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
+      "@id": appId,
       name: product.name,
       description: landing?.tagline ?? showcase?.description ?? product.summary,
       url,
       applicationCategory: seo?.applicationCategory ?? CATEGORY_TO_SCHEMA[product.category] ?? "BusinessApplication",
       operatingSystem: release ? oses.join(", ") : announcedOs.join(", "),
       ...(release ? { softwareVersion: [...new Set(live.map((r) => r.version))].join(", ") } : {}),
-      ...(icon ? { image: icon } : {}),
+      ...(product.requirements.length ? { softwareRequirements: product.requirements.join("; ") } : {}),
+      ...(image ? { image: imageObject(origin, image) } : {}),
+      ...(screenshots.length ? { screenshot: screenshots } : {}),
       inLanguage: SITE_LANGUAGE,
-      // Free and delivered: the only Offer HCG Store states. Paid or announced products carry no Offer until HCG
-      // Payments sells them; the page shows announced prices as announced, not as an offer.
-      ...(release && free ? { offers: { "@type": "Offer", price: "0", priceCurrency: "NOK", url } } : {}),
-      publisher: { "@type": "Organization", name: PUBLISHER_NAME },
+      ...(offer ? { offers: offer } : {}),
+      publisher: publisherRef,
+      ...(related.some((r) => r.kind === "corporate") ? { sameAs: related.filter((r) => r.kind === "corporate").map((r) => r.url) } : {}),
+      ...(related.some((r) => r.kind === "news")
+        ? { subjectOf: related.filter((r) => r.kind === "news").map((r) => ({ "@type": "NewsArticle", headline: r.title, url: r.url, publisher: publisherRef })) }
+        : {}),
     });
   }
-  jsonLd.push(breadcrumb);
+  jsonLd.push(
+    webPage({ origin, path, name: title, description, ...(release || showcase ? { mainEntity: appId } : {}), ...(image ? { image: imageObject(origin, image) } : {}) }),
+    breadcrumbs(origin, [["Apps", "/apps"], [CATEGORIES[product.category].label, categoryPath(product.category)], [product.name, path]]),
+  );
 
   return { title, socialTitle, description, path, image, noindex: seo?.noindex ?? false, jsonLd };
+}
+
+// ---- structured-data building blocks ----
+
+type Ld = Record<string, unknown>;
+
+function imageObject(origin: string, img: { src: string; width: number | null; height: number | null; alt: string }): Ld {
+  return {
+    "@type": "ImageObject",
+    contentUrl: `${origin}/${img.src}`,
+    ...(img.width && img.height ? { width: img.width, height: img.height } : {}),
+    ...(img.alt ? { caption: img.alt } : {}),
+  };
+}
+
+function breadcrumbs(origin: string, trail: [string, string][]): Ld {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [[SITE_NAME, "/"] as [string, string], ...trail].map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${origin}${path}` })),
+  };
+}
+
+function webPage(o: { origin: string; path: string; name: string; description: string; mainEntity?: string; image?: Ld; type?: string }): Ld {
+  return {
+    "@context": "https://schema.org",
+    "@type": o.type ?? "WebPage",
+    "@id": `${o.origin}${o.path}#webpage`,
+    url: `${o.origin}${o.path}`,
+    name: o.name,
+    description: o.description,
+    inLanguage: SITE_LANGUAGE,
+    isPartOf: { "@id": `${o.origin}/#website` },
+    ...(o.mainEntity ? { mainEntity: { "@id": o.mainEntity } } : {}),
+    ...(o.image ? { primaryImageOfPage: o.image } : {}),
+  };
+}
+
+function itemList(origin: string, name: string, products: Product[]): Ld {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name,
+    numberOfItems: products.length,
+    itemListElement: products.map((p, i) => ({ "@type": "ListItem", position: i + 1, url: `${origin}/apps/${p.slug}`, name: p.name })),
+  };
+}
+
+const websiteLd = (origin: string): Ld => ({
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "@id": `${origin}/#website`,
+  name: SITE_NAME,
+  url: `${origin}/`,
+  inLanguage: SITE_LANGUAGE,
+  publisher: publisherRef,
+  // The catalogue search the page offers (/apps?q=), so search engines know where it is.
+  potentialAction: { "@type": "SearchAction", target: { "@type": "EntryPoint", urlTemplate: `${origin}/apps?q={search_term_string}` }, "query-input": "required name=search_term_string" },
+});
+
+const organizationLd = (): Ld => ({
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": ORG_ID,
+  name: PUBLISHER.name,
+  alternateName: PUBLISHER.alternateName,
+  url: PUBLISHER.url,
+});
+
+// ---- store pages: home, browse, categories ----
+
+/** Listed products in the order the browse page shows them with no filter (released first, then by name). */
+export function publicProducts(catalogue: Catalogue, liveProductIds: string[] = []): Product[] {
+  const released = new Set([...liveProductIds, ...catalogue.products.filter((p) => p.currentReleaseId).map((p) => p.id)]);
+  return catalogue.products
+    .filter((p) => isPublicProduct(p) && !p.seo?.noindex)
+    .sort((a, b) => Number(released.has(b.id)) - Number(released.has(a.id)) || a.name.localeCompare(b.name, "en"));
+}
+
+/** A category's own page: /apps?category=<id>, the URL every category link in HCG Store already uses. */
+export const categoryPath = (c: CategoryId) => `/apps?category=${c}`;
+
+/** Categories with at least one public product (an empty category has no page worth indexing). */
+export function populatedCategories(catalogue: Catalogue): CategoryId[] {
+  const used = new Set(publicProducts(catalogue).map((p) => p.category));
+  return CATEGORY_IDS.filter((c) => c !== "unclassified" && used.has(c));
+}
+
+/** Query parameters that only say where a visitor came from. They never make a different page. */
+export const TRACKING_PARAMS = /^(utm_[a-z]+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|mc_cid|mc_eid|igshid|ttclid|twclid|li_fat_id|ref|ref_src|_ga|_gl)$/i;
+
+/**
+ * What /apps is for a query string: the plain list, a category's page (only `category`, valid, plus tracking
+ * parameters), or a search or filter result. Search and filter results are not search-engine pages of their own
+ * (Google advises keeping internal search results out of its index), so they are noindex and have no canonical.
+ */
+export function appsPageKind(params: URLSearchParams): { kind: "all" } | { kind: "category"; category: CategoryId } | { kind: "filtered" } {
+  const keys = [...params.keys()].filter((k) => !TRACKING_PARAMS.test(k));
+  if (keys.length === 0) return { kind: "all" };
+  const c = params.get("category");
+  if (keys.length === 1 && keys[0] === "category" && params.getAll("category").length === 1 && c && (CATEGORY_IDS as readonly string[]).includes(c) && c !== "unclassified") {
+    return { kind: "category", category: c as CategoryId };
+  }
+  return { kind: "filtered" };
+}
+
+const BROWSE_DESCRIPTION = "Search and filter HCG applications and developer tools by platform, category and release availability.";
+
+/** Title and description of /apps for a query string (shared by the server and the browser page). */
+export function appsPageMeta(params: URLSearchParams): { title: string; description: string; noindex: boolean; path: string; category: CategoryId | null } {
+  const k = appsPageKind(params);
+  if (k.kind === "category") {
+    const { label, description } = CATEGORIES[k.category];
+    return { title: `${label} · Browse apps`, description: `${description} ${label} applications from HCG in HCG Store, each shown with its real status.`, noindex: false, path: categoryPath(k.category), category: k.category };
+  }
+  return { title: "Browse apps", description: BROWSE_DESCRIPTION, noindex: k.kind === "filtered", path: "/apps", category: null };
 }
 
 /** Site pages with a fixed description (they match each page's own PageMeta). */
 const SITE_PAGES: Record<string, { title: string; description: string }> = {
   "/": { title: SITE_NAME, description: DEFAULT_DESCRIPTION },
-  "/apps": { title: "Browse apps", description: "Search and filter HCG applications and developer tools by platform, category and release availability." },
+  "/apps": { title: "Browse apps", description: BROWSE_DESCRIPTION },
   "/getting-started": { title: "Getting started", description: "How access and downloads work in HCG Store, how to verify a file, and platform-specific installation notes." },
 };
 
-export function sitePageSeo(path: string, origin: string): PageSeo | null {
+export function sitePageSeo(path: string, origin: string, opts: { catalogue?: Catalogue; search?: string; liveProductIds?: string[] } = {}): PageSeo | null {
   const page = SITE_PAGES[path];
   if (!page) return null;
-  const jsonLd: Record<string, unknown>[] =
+  const full = (t: string) => (t === SITE_NAME ? SITE_NAME : `${t} · ${SITE_NAME}`);
+  const products = opts.catalogue ? publicProducts(opts.catalogue, opts.liveProductIds) : [];
+  if (path === "/apps" && opts.catalogue) {
+    const m = appsPageMeta(new URLSearchParams(opts.search ?? ""));
+    const listed = m.category ? products.filter((p) => p.category === m.category) : products;
+    const jsonLd = m.noindex
+      ? []
+      : [
+          webPage({ origin, path: m.path, name: full(m.title), description: m.description, type: "CollectionPage" }),
+          itemList(origin, m.category ? CATEGORIES[m.category].label : "HCG Store apps", listed),
+          breadcrumbs(origin, m.category ? [["Apps", "/apps"], [CATEGORIES[m.category].label, m.path]] : [["Apps", "/apps"]]),
+        ];
+    return { title: full(m.title), socialTitle: m.title, description: m.description, path: m.path, image: null, noindex: m.noindex, jsonLd };
+  }
+  const jsonLd: Ld[] =
     path === "/"
-      ? [
-          { "@context": "https://schema.org", "@type": "WebSite", name: SITE_NAME, url: `${origin}/`, inLanguage: SITE_LANGUAGE, publisher: { "@type": "Organization", name: PUBLISHER_NAME } },
-          { "@context": "https://schema.org", "@type": "Organization", name: PUBLISHER_NAME },
-        ]
-      : [];
+      ? [websiteLd(origin), organizationLd(), webPage({ origin, path, name: SITE_NAME, description: page.description }), ...(products.length ? [itemList(origin, "All products", products)] : [])]
+      : [webPage({ origin, path, name: full(page.title), description: page.description }), breadcrumbs(origin, [[page.title, path]])];
+  return { title: full(page.title), socialTitle: page.title, description: page.description, path, image: null, noindex: false, jsonLd };
+}
+
+/** A product's release history page (/apps/<slug>/releases), with the same title as the page's own PageMeta. */
+export function releasesPageSeo(catalogue: Catalogue, slug: string, origin: string): PageSeo | null {
+  const product = findPublicProduct(catalogue, slug);
+  if (!product) return null;
+  const path = `/apps/${product.slug}/releases`;
+  const title = `${product.name} release history · ${SITE_NAME}`;
+  const description = `Versioned release information for ${product.name}.`;
   return {
-    title: page.title === SITE_NAME ? SITE_NAME : `${page.title} · ${SITE_NAME}`,
-    socialTitle: page.title,
-    description: page.description,
+    title,
+    socialTitle: `${product.name} release history`,
+    description,
     path,
     image: null,
-    noindex: false,
-    jsonLd,
+    noindex: product.seo?.noindex ?? false,
+    jsonLd: [webPage({ origin, path, name: title, description }), breadcrumbs(origin, [["Apps", "/apps"], [product.name, `/apps/${product.slug}`], ["Release history", path]])],
   };
 }
+
+// ---- sitemaps ----
 
 /**
  * Public paths for sitemap.xml: the store pages and every public product page (not drafts, superseded products or
  * products marked noindex). A release history page is listed only when the product has a release to show.
  */
 export function sitemapPaths(catalogue: Catalogue, liveProductIds: string[] = []): string[] {
-  const withReleases = new Set([...catalogue.releases.map((r) => r.productId), ...liveProductIds]);
-  const products = catalogue.products.filter((p) => isPublicProduct(p) && !p.seo?.noindex);
-  return [
-    "/",
-    "/apps",
-    "/getting-started",
-    ...products.flatMap((p) => [`/apps/${p.slug}`, ...(withReleases.has(p.id) ? [`/apps/${p.slug}/releases`] : [])]),
-  ];
+  const s = sitemapSections(catalogue, liveProductIds);
+  return [...s.pages, ...s.categories, ...s.products];
 }
 
-const xmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export interface SitemapSections {
+  pages: string[];
+  products: string[];
+  categories: string[];
+  /** Product page → its public, official images (artwork and real screenshots; never concepts or files). */
+  images: { path: string; images: { src: string; caption: string }[] }[];
+}
+
+/** What each sitemap lists. Recomputed from the live catalogue and publications on every request, so it follows them. */
+export function sitemapSections(catalogue: Catalogue, liveProductIds: string[] = []): SitemapSections {
+  const withReleases = new Set([...catalogue.releases.map((r) => r.productId), ...liveProductIds]);
+  const products = publicProducts(catalogue, liveProductIds);
+  return {
+    pages: ["/", "/apps", "/getting-started"],
+    categories: populatedCategories(catalogue).map(categoryPath),
+    products: products.flatMap((p) => [`/apps/${p.slug}`, ...(withReleases.has(p.id) ? [`/apps/${p.slug}/releases`] : [])]),
+    images: products
+      .map((p) => ({ path: `/apps/${p.slug}`, images: productImages(p) }))
+      .filter((x) => x.images.length > 0),
+  };
+}
+
+function productImages(p: Product): { src: string; caption: string }[] {
+  const out: { src: string; caption: string }[] = [];
+  const add = (src: string | null | undefined, caption: string) => {
+    if (src && !out.some((x) => x.src === src)) out.push({ src, caption });
+  };
+  if (p.artwork.cover && p.artwork.cover.kind !== "concept") add(p.artwork.cover.src, p.artwork.cover.alt || `${p.name} by ${PUBLISHER_NAME}`);
+  if (p.artwork.icon && p.artwork.icon.kind !== "concept") add(p.artwork.icon.src, `${p.name} icon`);
+  for (const m of p.media) if (m.kind === "screenshot") add(m.src, m.alt);
+  return out.slice(0, 50);
+}
+
+export const SITEMAP_FILES = ["sitemap-pages.xml", "sitemap-products.xml", "sitemap-categories.xml", "sitemap-images.xml"] as const;
+export type SitemapFile = (typeof SITEMAP_FILES)[number];
+
+const xmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** No <lastmod>: HCG Store records no trustworthy page-modification date, and an invented one would mislead. */
 export function sitemapXml(origin: string, paths: string[]): string {
@@ -236,14 +431,45 @@ export function sitemapXml(origin: string, paths: string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
-/** robots.txt. Non-indexable builds disallow everything; production keeps machine and admin paths out of crawling. */
+export function sitemapIndexXml(origin: string): string {
+  const items = SITEMAP_FILES.map((f) => `  <sitemap><loc>${xmlEsc(`${origin}/${f}`)}</loc></sitemap>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items}\n</sitemapindex>\n`;
+}
+
+export function imageSitemapXml(origin: string, entries: SitemapSections["images"]): string {
+  const urls = entries
+    .map((e) => [`  <url>`, `    <loc>${xmlEsc(`${origin}${e.path}`)}</loc>`, ...e.images.map((i) => `    <image:image><image:loc>${xmlEsc(`${origin}/${i.src}`)}</image:loc></image:image>`), `  </url>`].join("\n"))
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls}\n</urlset>\n`;
+}
+
+/** The body of one sitemap file (or the index for "sitemap.xml"). Null for any other name. */
+export function sitemapFile(name: string, origin: string, catalogue: Catalogue, liveProductIds: string[] = []): string | null {
+  if (name === "sitemap.xml") return sitemapIndexXml(origin);
+  const s = sitemapSections(catalogue, liveProductIds);
+  switch (name as SitemapFile) {
+    case "sitemap-pages.xml": return sitemapXml(origin, s.pages);
+    case "sitemap-products.xml": return sitemapXml(origin, s.products);
+    case "sitemap-categories.xml": return sitemapXml(origin, s.categories);
+    case "sitemap-images.xml": return imageSitemapXml(origin, s.images);
+    default: return null;
+  }
+}
+
+/**
+ * robots.txt. Non-indexable builds disallow everything. Production: search and attributed AI search may crawl the
+ * public pages; machine and admin paths are not crawled; AI-training crawlers are disallowed (src/domain/crawlers.ts).
+ */
 export function robotsTxt(indexingAllowed: boolean, origin: string | null): string {
   if (!indexingAllowed || !origin) return "# Non-production build: indexing disabled.\nUser-agent: *\nDisallow: /\n";
   return [
     "# HCG Store. Account, checkout and download pages also send noindex; access control is enforced by the server.",
+    "# Search engines and AI search that links back may crawl public pages. AI-training crawlers may not.",
     "User-agent: *",
     "Allow: /",
     ...ROBOTS_DISALLOW.map((p) => `Disallow: ${p}`),
+    "",
+    ...disallowedCrawlerGroups(),
     `Sitemap: ${origin}/sitemap.xml`,
     "",
   ].join("\n");
@@ -303,10 +529,11 @@ export function productNoscript(product: Product, hasRelease: boolean): string {
   const p = (s: string) => `<p>${esc(s)}</p>`;
   const feature = (f: { title: string; status: string; text: string }) =>
     `<li><strong>${esc(f.title)}</strong> (${FEATURE_STATUS_TEXT[f.status] ?? f.status}): ${esc(f.text)}</li>`;
-  const parts = [`<h1>${esc(product.name)}</h1>`];
   const sc = hasRelease ? null : product.showcase;
+  // The same <h1> as the rendered page: a showcase leads with its headline (the name is part of it for screen readers).
+  const parts = [sc ? `<h1>${esc(product.name)}: ${esc(sc.headline)}</h1>` : `<h1>${esc(product.name)}</h1>`];
   if (sc) {
-    parts.push(`<p><strong>${esc(sc.headline)}</strong></p>`, p(sc.description), `<p><strong>${esc(sc.stage.label)}.</strong> ${esc(sc.stage.text)}</p>`);
+    parts.push(p(sc.description), `<p><strong>${esc(sc.stage.label)}.</strong> ${esc(sc.stage.text)}</p>`);
     for (const c of sc.chapters) {
       parts.push(`<h2>${esc(c.title)}</h2>`, p(c.text));
       const feats = sc.features.filter((f) => f.chapter === c.id);

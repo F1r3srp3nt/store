@@ -10,7 +10,7 @@ import { ProductMark } from "../components/ProductArt";
 import { ScreenshotGallery } from "../components/ScreenshotGallery";
 import type { Catalogue } from "../domain/catalogue";
 import type { Product, Showcase } from "../domain/schema";
-import { formatAmount, snapshotCommerce, snapshotOffers, type CommerceState, type ShowcaseOffer } from "../domain/showcase-offers";
+import { formatAmount, REASON_TEXT, snapshotCommerce, snapshotOffers, type CommerceState, type ShowcaseOffer } from "../domain/showcase-offers";
 import { assetUrl } from "../lib/format";
 
 /**
@@ -297,15 +297,6 @@ function Character({ c }: { c: Showcase["characters"][number] }) {
   );
 }
 
-const REASON_TEXT: Record<string, string> = {
-  payments_unavailable: "The payment service is not responding right now. No order is created and nothing is charged. Try again later.",
-  checkout_not_available: "Pre-orders are paused while checkout is being prepared. Nothing can be charged.",
-  preorders_not_supported_by_payments: "Pre-orders are paused while the payment service is being prepared for them. Nothing can be charged.",
-  delivery_commitment_not_approved: "Pre-orders open once the delivery commitment and launch terms are confirmed. Nothing can be bought yet.",
-  commercial_activation_pending: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought yet.",
-  campaign_authority_unavailable: "The offer could not be confirmed right now, so nothing can be bought. Try again later.",
-  no_server: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.",
-};
 
 /**
  * The hero's commercial panel: the editions with their prices (announced or on offer, from HCG Store) and the main
