@@ -277,6 +277,15 @@ The production canary needs the founder's separate approval (`docs/FOUNDER-APPRO
 The canary product id is `canary.<name>`, not `hcg-canary`: the `canary.` prefix is the reserved namespace the
 database enforces. `canary.lifeos-ceremony` is in no catalogue, so LifeOS reports it as "another HCG product".
 
+### 5.1 LC-F27 verification licence
+
+A second, separate operator path issues one **non-commercial production licence for `hcg-lifeos`** to an
+HCG-controlled Mac (no edition, no `ent`, `pref: "HCG-VERIFICATION"`, no expiry, revoked after verification). It has
+its own switch (`HCG_STORE_VERIFICATION_LICENCE=authorized`, plus `HCG_STORE_VERIFICATION_LICENCE_APPROVED=founder-approved`
+in production), its own append-only table (`verification_licences`), the same audit chain, and the same revocation
+list. It needs the production key, so it comes after this ceremony. It unlocks no Store download. Details, procedure
+and the open question for Legal Centre: `docs/LC-F27-VERIFICATION-LICENCE.md`.
+
 ## 6. Operator authorisation
 
 - Every operator command records `authorisedBy`, `performedBy` and `reason` (3–300 characters each). The ceremony
@@ -292,6 +301,7 @@ database enforces. `canary.lifeos-ceremony` is in no catalogue, so LifeOS report
 | --- | --- |
 | Key fingerprints installed (current, next), with authoriser and performer | `licence_ceremony_audit` (`keys.installed`) |
 | Canary issued / revoked | `licence_ceremony_audit` (`canary.issued` / `canary.revoked`) and `licence_canaries` |
+| LC-F27 verification licence issued / revoked | `licence_ceremony_audit` (`verification-licence.issued` / `verification-licence.revoked`) and `verification_licences` |
 | Paper record: date, participants, fingerprints, media serial numbers, where the passphrase is kept | Founder's records; not in this public repository |
 
 ## 8. Qualification with test keys (done)

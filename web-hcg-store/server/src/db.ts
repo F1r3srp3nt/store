@@ -1035,6 +1035,30 @@ const MIGRATIONS: string[] = [
    );
    CREATE TRIGGER verification_audit_no_update BEFORE UPDATE ON verification_audit BEGIN SELECT RAISE(ABORT, 'the verification audit is append-only'); END;
    CREATE TRIGGER verification_audit_no_delete BEFORE DELETE ON verification_audit BEGIN SELECT RAISE(ABORT, 'the verification audit is append-only'); END;`,
+  // 29: LC-F27 verification licences (licence-ceremony.ts, docs/LC-F27-VERIFICATION-LICENCE.md). A non-commercial
+  // production licence for a real product (hcg-lifeos), issued by the operator command to an HCG-controlled Mac to show
+  // that production licensing works. Never an order, payment, entitlement or grant; no `ent`; kept forever; revoked
+  // (once) after verification, which publishes it in the signed revocation list. Each step is also in the hash-chained
+  // licence_ceremony_audit. `revoke_by` is when it must be revoked at the latest (it does not expire by itself).
+  `CREATE TABLE verification_licences (
+     id TEXT PRIMARY KEY CHECK (id LIKE 'lic_hcgverify%'),
+     kid TEXT NOT NULL,
+     product_id TEXT NOT NULL CHECK (product_id NOT LIKE 'canary.%'),
+     token TEXT NOT NULL,
+     issued_at INTEGER NOT NULL,
+     revoke_by INTEGER NOT NULL,
+     authorised_by TEXT NOT NULL,
+     performed_by TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     revoked_at INTEGER,
+     revoked_reason TEXT
+   );
+   CREATE TRIGGER verification_licences_no_delete BEFORE DELETE ON verification_licences BEGIN SELECT RAISE(ABORT, 'verification licence records are kept'); END;
+   CREATE TRIGGER verification_licences_revoke_only BEFORE UPDATE ON verification_licences
+     WHEN OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR NEW.id IS NOT OLD.id OR NEW.kid IS NOT OLD.kid OR NEW.product_id IS NOT OLD.product_id
+       OR NEW.token IS NOT OLD.token OR NEW.issued_at IS NOT OLD.issued_at OR NEW.revoke_by IS NOT OLD.revoke_by
+       OR NEW.authorised_by IS NOT OLD.authorised_by OR NEW.performed_by IS NOT OLD.performed_by OR NEW.reason IS NOT OLD.reason
+     BEGIN SELECT RAISE(ABORT, 'a verification licence can only be revoked, once'); END;`,
 ];
 
 /**

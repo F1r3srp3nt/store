@@ -149,6 +149,13 @@ export interface GuestCommerceSettings {
   /** The restricted canary licence (licence-ceremony.ts): operator command only, explicitly authorised. */
   licenceCanary: boolean;
   /**
+   * LC-F27: the non-commercial verification licence (licence-ceremony.ts): one hcg-lifeos production licence for an
+   * HCG-controlled Mac, issued by the operator command only, never sold, never tied to an order or payment, revoked
+   * after verification. HCG_STORE_VERIFICATION_LICENCE=authorized; outside test mode also
+   * HCG_STORE_VERIFICATION_LICENCE_APPROVED=founder-approved and a configured (production) signing key.
+   */
+  licenceVerification: boolean;
+  /**
    * St-7: whether a guest may add (claim) their purchases into an HCG Connect account. HCG_STORE_GUEST_CLAIMS=enabled;
    * off by default, and refused with live guest commerce until the founder approves account linking. While off, the
    * claim endpoint answers 403 claim_not_available and the storefront shows no linking controls or promises.
@@ -536,6 +543,10 @@ export function parseStoreConfig(env: Env): StoreConfig {
   if (canary !== "disabled" && canary !== "authorized") problems.push('HCG_STORE_LICENCE_CANARY must be "disabled" or "authorized".');
   if (canary === "authorized" && !test && env.HCG_STORE_LICENCE_CANARY_APPROVED !== "founder-approved") problems.push("HCG_STORE_LICENCE_CANARY=authorized outside test mode needs HCG_STORE_LICENCE_CANARY_APPROVED=founder-approved.");
   if (canary === "authorized" && !env.HCG_STORE_LICENSE_SIGNING_KEY && !env.HCG_STORE_LICENSE_SIGNING_KEY_FILE && !test) problems.push("HCG_STORE_LICENCE_CANARY=authorized needs a configured licence signing key.");
+  const verificationLicence = (env.HCG_STORE_VERIFICATION_LICENCE ?? "disabled").trim();
+  if (verificationLicence !== "disabled" && verificationLicence !== "authorized") problems.push('HCG_STORE_VERIFICATION_LICENCE must be "disabled" or "authorized".');
+  if (verificationLicence === "authorized" && !test && env.HCG_STORE_VERIFICATION_LICENCE_APPROVED !== "founder-approved") problems.push("HCG_STORE_VERIFICATION_LICENCE=authorized outside test mode needs HCG_STORE_VERIFICATION_LICENCE_APPROVED=founder-approved.");
+  if (verificationLicence === "authorized" && !env.HCG_STORE_LICENSE_SIGNING_KEY && !env.HCG_STORE_LICENSE_SIGNING_KEY_FILE && !test) problems.push("HCG_STORE_VERIFICATION_LICENCE=authorized needs the production licence signing key (after the key ceremony).");
   const testCheckoutOrigins: string[] = [];
   for (const raw of (env.HCG_STORE_TEST_CHECKOUT_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
     if (!test) {
@@ -760,6 +771,7 @@ export function parseStoreConfig(env: Env): StoreConfig {
       eventsSecret,
       licenseKey,
       licenceCanary: canary === "authorized",
+      licenceVerification: verificationLicence === "authorized",
       claimsEnabled: guestClaims === "enabled",
       licenceIssuance: issuance === "deferred-until-release" ? "deferred-until-release" : "at-fulfilment",
       verificationOffer,

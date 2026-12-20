@@ -29,7 +29,7 @@ import type { StoreConfig } from "./config";
 import { downloadGrantId, randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
 import { WITHDRAWAL_PERIOD_DAYS, checkWithdrawalRecord, withdrawalPeriod } from "./withdrawal-period";
-import { revokedCanaryIds } from "./licence-ceremony";
+import { revokedCanaryIds, revokedVerificationLicenceIds } from "./licence-ceremony";
 import type { EntitlementAuthority } from "./entitlements";
 import type { CentralGrantOutbox } from "./grants";
 import { CONSENT_TEXTS, consentHash, consentTexts, sellerLines, vatLine, type LegalLanguage, type LegalLibrary, type SetDocument } from "./legal";
@@ -2176,8 +2176,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     }
     if (p === "/api/public/v1/licences/revocations" && m === "GET") {
       if (!publicSigner) return errorJson(res, 404, "not_found", "Not found."), true;
-      // Revoked licences and revoked ceremony canaries (licence-ceremony.ts).
-      const ids = [...(db.prepare("SELECT id FROM licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id), ...revokedCanaryIds(db)];
+      // Revoked licences, revoked ceremony canaries and revoked LC-F27 verification licences (licence-ceremony.ts).
+      const ids = [...(db.prepare("SELECT id FROM licences WHERE revoked_at IS NOT NULL").all() as { id: string }[]).map((r) => r.id), ...revokedCanaryIds(db), ...revokedVerificationLicenceIds(db)];
       send(res, 200, JSON.stringify(signRevocations(publicSigner, revocationIssuedAt(), ids)), { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       return true;
     }
