@@ -61,3 +61,9 @@ export function verifyPayload<T>(key: Buffer, purpose: string, token: string): T
 export function pkceChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
+
+/**
+ * RA-S3: the public id of a download grant, for the durable record. Derived from the stored hash of the grant's token
+ * (never the token), with its own label, so it identifies the grant without being usable or reversible.
+ */
+export const downloadGrantId = (tokenHash: string) => `dlg_${sha256Hex(`download-grant:${tokenHash}`).slice(0, 24)}`;

@@ -227,7 +227,7 @@ describe("Ship to Store", () => {
     // The audit chain is intact and records each step.
     const view = await d.call("GET", `/api/v1/publishing/releases/${rel.body.id}`);
     expect(view.body.auditIntact).toBe(true);
-    expect(view.body.audit.map((a: { action: string }) => a.action)).toEqual(["release.draft-created", "artifact.declared", "artifact.verified", "artifact.downloaded"]);
+    expect(view.body.audit.map((a: { action: string }) => a.action)).toEqual(["release.draft-created", "artifact.declared", "artifact.verified", "artifact.download-granted", "artifact.downloaded"]);
   });
 
   it("rejects a hash mismatch, a wrong format and unsafe archive paths, and lets the draft recover", async () => {
@@ -595,6 +595,16 @@ describe("Ship to Store", () => {
     expect(h.app.publishing.publishedFor(PRODUCT, "standard").map((x) => x.id)).not.toContain(a.body.artifact.id);
     const log = (await d.call("GET", `/api/v1/publishing/releases/${rel.body.id}`)).body.audit as { action: string; detail: { basis?: string } }[];
     expect(log.filter((x) => x.action === "artifact.downloaded").map((x) => x.detail.basis)).toEqual(["approver-review"]);
+    // RA-S3: the grant and the file served are recorded durably: grant id, time and the file's SHA-256, never the token.
+    const rows = h.db.prepare("SELECT at, action, detail FROM pub_audit WHERE artifact_id = ? AND action IN ('artifact.download-granted', 'artifact.downloaded') ORDER BY seq").all(a.body.artifact.id) as { at: number; action: string; detail: string }[];
+    const granted = rows.filter((r) => r.action === "artifact.download-granted").map((r) => JSON.parse(r.detail));
+    const served = rows.filter((r) => r.action === "artifact.downloaded").map((r) => JSON.parse(r.detail));
+    expect(served).toHaveLength(1);
+    expect(served[0]).toMatchObject({ basis: "approver-review", sha256: sha(file), grant: expect.stringMatching(/^dlg_[0-9a-f]{24}$/) });
+    expect(granted.map((g) => g.grant)).toContain(served[0].grant);
+    expect(granted.find((g) => g.grant === served[0].grant)).toMatchObject({ sha256: sha(file), basis: "approver-review" });
+    expect(rows.every((r) => Number.isInteger(r.at) && r.at > 0)).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain(review.url!.split("/").pop());
   });
 
   it("keeps one release per version and build for products without editions, and a retry returns the same draft", async () => {

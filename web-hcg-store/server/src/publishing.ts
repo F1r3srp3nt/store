@@ -53,7 +53,7 @@ import { dirname, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ALLOWED, checkDeclaration, CONTENT_TYPES, FORMATS, inspectContent, installReadiness, kindFromFormat, KINDS, PLATFORMS, STAFF_ONLY_FORMATS, type ArtifactKind, type ContentReport, type PublishFormat, type PublishPlatform } from "./artifact-validation";
 import type { StoreConfig } from "./config";
-import { seal, sha256Hex, signPayload, unseal, verifyPayload, randomToken } from "./crypto";
+import { downloadGrantId, seal, sha256Hex, signPayload, unseal, verifyPayload, randomToken } from "./crypto";
 import { transaction, type Db } from "./db";
 import { appendPubAudit, auditChainIntact } from "./release-records";
 import { artifactIsCurrent, clearCurrent, currentRowsForProduct, currentTargetsOfRelease, lifecycleOf, switchCurrent, targetsOf, type SwitchResult } from "./release-lifecycle";
@@ -2088,8 +2088,11 @@ export function createPublishing(deps: PublishingDeps) {
         if (!d.ok) throw new HttpError(d.status, d.code, d.message);
         const token = randomToken(32);
         const exp = now() + cfg.downloadUrlTtlSeconds * 1000;
+        const idHash = sha256Hex(token);
         db.prepare("INSERT INTO pub_download_grants (id_hash, sub, artifact_id, access_token, expires_at) VALUES (?, ?, ?, ?, ?)")
-          .run(sha256Hex(token), actor.sub, a.id, actor.accessToken ? seal(cfg.secretKey, actor.accessToken, "pub-download") : null, exp);
+          .run(idHash, actor.sub, a.id, actor.accessToken ? seal(cfg.secretKey, actor.accessToken, "pub-download") : null, exp);
+        // RA-S3: every grant is recorded durably, with its id, time and the SHA-256 of the file it serves.
+        audit(actor.sub, "artifact.download-granted", a.release_id, a.id, { grant: downloadGrantId(idHash), basis: d.basis, sha256: a.sha256, expiresAt: new Date(exp).toISOString() });
         return send(json(res, 200, { url: `${cfg.publicOrigin}/publishing-download/v1/${token}`, expiresAt: exp, sha256: a.sha256, basis: d.basis }));
       }
       await requirePermission(actor, "publish", r.product_id);
@@ -2194,7 +2197,7 @@ export function createPublishing(deps: PublishingDeps) {
   }
 
   async function serveDownload(res: ServerResponse, token: string) {
-    const g = db.prepare("SELECT * FROM pub_download_grants WHERE id_hash = ?").get(sha256Hex(token)) as { sub: string; artifact_id: string; access_token: string | null; expires_at: number } | undefined;
+    const g = db.prepare("SELECT * FROM pub_download_grants WHERE id_hash = ?").get(sha256Hex(token)) as { id_hash: string; sub: string; artifact_id: string; access_token: string | null; expires_at: number } | undefined;
     if (!g) return errorJson(res, 403, "link_expired", "This download link has expired.");
     if (g.expires_at < now()) {
       // A link cut short because its release was stopped says why.
@@ -2208,7 +2211,8 @@ export function createPublishing(deps: PublishingDeps) {
     // Re-checked at use: a withdrawal or a revoked entitlement applies even inside the link's lifetime.
     const d = await authorizeDownload({ sub: g.sub, accessToken: g.access_token ? unseal(cfg.secretKey, g.access_token, "pub-download") : null }, a);
     if (!d.ok) return errorJson(res, d.status, d.code, d.message);
-    audit(g.sub, "artifact.downloaded", a.release_id, a.id, { basis: d.basis });
+    // RA-S3: the grant, the time (the audit row's) and the SHA-256 of the stored file streamed, which the Store verified at upload.
+    audit(g.sub, "artifact.downloaded", a.release_id, a.id, { basis: d.basis, grant: downloadGrantId(g.id_hash), sha256: a.sha256 });
     return deps.streamArtifact(res, a.storage_key!, a.file_name, a.content_type);
   }
 

@@ -26,7 +26,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { deliverableArtifacts } from "./access";
 import type { StoreConfig } from "./config";
-import { randomToken, seal, sha256Hex, unseal } from "./crypto";
+import { downloadGrantId, randomToken, seal, sha256Hex, unseal } from "./crypto";
 import { transaction, type Db } from "./db";
 import { WITHDRAWAL_PERIOD_DAYS, checkWithdrawalRecord, withdrawalPeriod } from "./withdrawal-period";
 import { revokedCanaryIds } from "./licence-ceremony";
@@ -1140,9 +1140,16 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const token = randomToken(32);
     const t = now();
     db.prepare("DELETE FROM guest_download_grants WHERE expires_at < ?").run(t - 24 * 3600_000);
-    db.prepare("INSERT INTO guest_download_grants (token_hash, order_id, artifact_id, bound_session_hash, created_at, expires_at, max_redemptions) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-      sha256Hex(token), o.id, artifact.id, owner.binding, t, t + DOWNLOAD_GRANT_MS, DOWNLOAD_GRANT_USES,
-    );
+    const tokenHash = sha256Hex(token);
+    transaction(db, () => {
+      db.prepare("INSERT INTO guest_download_grants (token_hash, order_id, artifact_id, bound_session_hash, created_at, expires_at, max_redemptions) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        tokenHash, o.id, artifact.id, owner.binding, t, t + DOWNLOAD_GRANT_MS, DOWNLOAD_GRANT_USES,
+      );
+      // RA-S3: grants are deleted a day after they expire; the order's append-only events keep the record.
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'download_granted', ?)").run(
+        o.id, t, o.status, o.status, JSON.stringify({ grant: downloadGrantId(tokenHash), artifact: artifact.id, sha256: artifact.sha256, expiresAt: new Date(t + DOWNLOAD_GRANT_MS).toISOString() }),
+      );
+    });
     return json(res, 201, { url: `/api/v1/guest-downloads/${token}`, expiresAt: new Date(t + DOWNLOAD_GRANT_MS).toISOString(), sha256: artifact.sha256, fileName: artifact.fileName });
   }
 
@@ -1164,6 +1171,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!a || !product || !deliverableArtifacts(registry, product, ent.edition_id).some((x) => x.id === a.id)) return errorJson(res, 403, "not_released", "This file is not approved for delivery.");
     const used = db.prepare("UPDATE guest_download_grants SET redemptions = redemptions + 1 WHERE token_hash = ? AND redemptions < max_redemptions").run(grant.token_hash);
     if (used.changes === 0) return errorJson(res, 410, "download_used", "This download link has been used up. Start the download again from your purchase.");
+    // RA-S3: each file served: the grant, the time and the SHA-256 of the stored file (Range requests included).
+    db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'download_served', ?)").run(
+      o.id, now(), o.status, o.status, JSON.stringify({ grant: downloadGrantId(grant.token_hash), artifact: a.id, sha256: a.sha256, redemption: grant.redemptions + 1, range: req.headers.range ? true : false }),
+    );
     return deps.streamArtifact(res, a.storageKey, a.fileName, a.contentType, { range: req.headers.range });
   }
 

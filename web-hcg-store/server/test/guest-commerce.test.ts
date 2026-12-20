@@ -6,7 +6,7 @@
  * Synthetic data only. Payments go through the SIMULATED HCG Payments gateway, whose events are signed and delivered
  * through the same verification path real HCG Payments events use. No money moves; no live provider is contacted.
  */
-import { createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -268,6 +268,29 @@ describe("protected downloads", () => {
     // Only hashes of grants are stored.
     const tokenPart = g2.url.split("/").pop();
     expect(JSON.stringify(h.db.prepare("SELECT * FROM guest_download_grants").all())).not.toContain(tokenPart);
+  });
+
+  it("RA-S3: records each grant and each file served (grant id, time, SHA-256), durably and without the token", async () => {
+    h = await start();
+    const c = h.anonymous();
+    const o = await purchase(h, c);
+    const g = await body(await c.post(`/api/v1/orders/${o.orderId}/downloads`, { artifactId: UNLEASHED_FILE }));
+    expect((await c.get(g.url)).status).toBe(200);
+    expect((await c.get(g.url, { headers: { range: "bytes=0-0" } })).status).toBe(206);
+    const events = () => (h!.db.prepare("SELECT at, cause, detail FROM order_events WHERE order_id = ? AND cause IN ('download_granted', 'download_served') ORDER BY id").all(o.orderId) as { at: number; cause: string; detail: string }[]).map((e) => ({ ...e, detail: JSON.parse(e.detail) }));
+    const ev = events();
+    expect(ev.map((e) => e.cause)).toEqual(["download_granted", "download_served", "download_served"]);
+    const grant = ev[0]!.detail.grant;
+    expect(grant).toMatch(/^dlg_[0-9a-f]{24}$/);
+    for (const e of ev) expect(e.detail).toMatchObject({ grant, artifact: UNLEASHED_FILE, sha256: g.sha256 });
+    expect(ev.slice(1).map((e) => [e.detail.redemption, e.detail.range])).toEqual([[1, false], [2, true]]);
+    expect(g.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // The grant row is cleaned up a day after it expires; the record stays, and never holds the token.
+    h.clock.advance(2 * 24 * 3600);
+    await c.post(`/api/v1/orders/${o.orderId}/downloads`, { artifactId: UNLEASHED_FILE });
+    expect(h.db.prepare("SELECT 1 FROM guest_download_grants WHERE token_hash = ?").get(createHash("sha256").update(g.url.split("/").pop()).digest("hex"))).toBeUndefined();
+    expect(events().filter((e) => e.detail.grant === grant)).toHaveLength(3);
+    expect(JSON.stringify(events())).not.toContain(g.url.split("/").pop());
   });
 });
 
