@@ -1059,6 +1059,28 @@ const MIGRATIONS: string[] = [
        OR NEW.token IS NOT OLD.token OR NEW.issued_at IS NOT OLD.issued_at OR NEW.revoke_by IS NOT OLD.revoke_by
        OR NEW.authorised_by IS NOT OLD.authorised_by OR NEW.performed_by IS NOT OLD.performed_by OR NEW.reason IS NOT OLD.reason
      BEGIN SELECT RAISE(ABORT, 'a verification licence can only be revoked, once'); END;`,
+  // 30: release-verification windows (release-authority.ts, docs/RELEASE-AUTHORITY.md; founder Option A, 20 Dec 2026).
+  // While a window is open, nothing of its product can be bought (every purchase path, server-side). The operator opens
+  // one before an artefact of a pre-order product is published; it can be closed only once HCG Payments confirms the
+  // product's commercial release, and the HCG Payments answer that allowed it is kept with it. Kept forever; at most
+  // one open window per product; closed once; never reopened (a new window is a new row).
+  `CREATE TABLE release_verification_windows (
+     id TEXT PRIMARY KEY CHECK (id LIKE 'rvw_%'),
+     product_id TEXT NOT NULL,
+     opened_at INTEGER NOT NULL,
+     opened_by TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     closed_at INTEGER,
+     closed_by TEXT,
+     release_evidence TEXT,
+     CHECK ((closed_at IS NULL AND closed_by IS NULL AND release_evidence IS NULL) OR (closed_at IS NOT NULL AND closed_by IS NOT NULL AND release_evidence IS NOT NULL))
+   );
+   CREATE UNIQUE INDEX release_verification_windows_one_open ON release_verification_windows (product_id) WHERE closed_at IS NULL;
+   CREATE TRIGGER release_verification_windows_no_delete BEFORE DELETE ON release_verification_windows BEGIN SELECT RAISE(ABORT, 'release-verification windows are kept'); END;
+   CREATE TRIGGER release_verification_windows_close_only BEFORE UPDATE ON release_verification_windows
+     WHEN OLD.closed_at IS NOT NULL OR NEW.closed_at IS NULL OR NEW.id IS NOT OLD.id OR NEW.product_id IS NOT OLD.product_id
+       OR NEW.opened_at IS NOT OLD.opened_at OR NEW.opened_by IS NOT OLD.opened_by OR NEW.reason IS NOT OLD.reason
+     BEGIN SELECT RAISE(ABORT, 'a release-verification window can only be closed, once'); END;`,
 ];
 
 /**

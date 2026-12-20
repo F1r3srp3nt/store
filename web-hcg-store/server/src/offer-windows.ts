@@ -44,6 +44,12 @@ export const PaymentsOfferSchema = z.object({
    * opens it is required ("announced"): an answer without it comes from a build that still sold before the opening.
    */
   availability: z.enum(["announced", "on_sale", "ended"]).optional(),
+  /**
+   * PROPOSED (Store → HCG Payments, 20 Dec 2026; docs/RELEASE-AUTHORITY.md): the product's commercial release as HCG
+   * Payments records it (its catalogue `preorder.released_at`). HCG Payments is the only authority for it. Absent
+   * (today's HCG Payments) means "not reported": the Store then treats the product as not commercially released.
+   */
+  release: z.object({ state: z.enum(["not_released", "released"]), released_at: z.string().max(40).nullable() }).optional(),
 });
 export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
 export const PaymentsOffersListSchema = z.object({ object: z.literal("list"), data: z.array(PaymentsOfferSchema).max(500) });
@@ -64,6 +70,17 @@ export type UnavailableReason =
   | "campaign_inconsistent" | "campaign_shortened" | "transition_inconsistent" | "sellable_inconsistent";
 
 export type OfferWindowResolver = (o: Offer, now: number) => EffectiveWindow;
+
+/**
+ * A product's commercial release as HCG Payments reports it. "unknown" whenever the Store cannot rely on the answer
+ * (not loaded, stale, not reported, inconsistent): it is never treated as released.
+ */
+export interface CommercialRelease {
+  state: "released" | "not_released" | "unknown";
+  releasedAt: string | null;
+  reason?: "offers_not_loaded" | "offers_stale" | "product_not_listed" | "release_not_reported" | "release_inconsistent";
+}
+export type ReleaseResolver = (productId: string, now: number) => CommercialRelease;
 
 /** How old a snapshot may be before the Store stops selling authority offers. */
 export const OFFERS_MAX_AGE_MS = 5 * 60_000;
@@ -122,6 +139,26 @@ export class OfferWindows {
   snapshotAge(): number | null {
     return this.snapshot ? this.now() - this.snapshot.at : null;
   }
+
+  /**
+   * HCG Payments' commercial release of a product (every listed offer of the product must report the same release, and
+   * a release must have a time no later than HCG Payments' answer). Anything else is "unknown", never "released".
+   */
+  releaseOf: ReleaseResolver = (productId, now) => {
+    const unknown = (reason: NonNullable<CommercialRelease["reason"]>): CommercialRelease => ({ state: "unknown", releasedAt: null, reason });
+    if (!this.snapshot) return unknown("offers_not_loaded");
+    if (now - this.snapshot.at > this.maxAgeMs) return unknown("offers_stale");
+    const entries = [...this.snapshot.byOffer.values()].flat().filter((x) => x.store_product_id === productId);
+    if (!entries.length) return unknown("product_not_listed");
+    if (entries.some((x) => x.release === undefined)) return unknown("release_not_reported");
+    const r0 = entries[0]!.release!;
+    if (entries.some((x) => x.release!.state !== r0.state || x.release!.released_at !== r0.released_at)) return unknown("release_inconsistent");
+    if (r0.state === "not_released") return r0.released_at === null ? { state: "not_released", releasedAt: null } : unknown("release_inconsistent");
+    const at = r0.released_at === null ? NaN : Date.parse(r0.released_at);
+    // Released means released when HCG Payments answered (5 s for clocks): a future or missing time is not a release.
+    if (!Number.isFinite(at) || at > this.snapshot.at + 5_000) return unknown("release_inconsistent");
+    return { state: "released", releasedAt: new Date(at).toISOString() };
+  };
 
   /** HCG Payments' window for an authority offer at `now`, checked against the Store's own offer. */
   windowOf: OfferWindowResolver = (o, now) => {
@@ -199,6 +236,8 @@ export const SimulatedOffersFileSchema = z.strictObject({
     offerId: z.string(), priceId: z.string(), validFrom: z.string().datetime({ offset: true }).nullable(), validUntil: z.string().datetime({ offset: true }).nullable(),
     campaign: z.strictObject({ durationCalendarDays: z.number().int(), openedAt: z.string().datetime({ offset: true }).nullable() }).nullable().default(null),
     afterCampaign: z.string().nullable().default(null),
+    /** Test only: HCG Payments' reported commercial release of the offer's product (absent: not reported). */
+    release: z.strictObject({ state: z.enum(["not_released", "released"]), releasedAt: z.string().datetime({ offset: true }).nullable() }).optional(),
   })),
 });
 
@@ -222,6 +261,7 @@ export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSche
         availability: unopened ? ("announced" as const) : sellable ? ("on_sale" as const) : until !== null && now >= Date.parse(until) ? ("ended" as const) : ("announced" as const),
         campaign: f.campaign ? { starts: "commercial_opening" as const, duration_calendar_days: f.campaign.durationCalendarDays, opened_at: iso(f.campaign.openedAt), ends_at: f.campaign.openedAt ? until : null } : null,
         after_campaign: f.afterCampaign, commercial_status: o.status,
+        ...(f.release ? { release: { state: f.release.state, released_at: f.release.releasedAt === null ? null : new Date(Date.parse(f.release.releasedAt)).toISOString() } } : {}),
       }];
     }),
   };

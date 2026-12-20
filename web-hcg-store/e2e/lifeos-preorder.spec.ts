@@ -286,8 +286,18 @@ test("at release: the kept pre-order is delivered (licence with the Founding ent
   await expect(page.getByLabel("Licence key")).toHaveValue(/^HCGL1\./);
   await expect(page.getByTestId("preorder-status")).toContainText("Founding PIP cosmetic entitlement");
   await shot(page, "51-delivered-at-release-1440");
+  // Option A: the Store's own release never reopens sales. Until HCG Payments confirms the commercial release the
+  // page shows the purchases as paused (docs/RELEASE-AUTHORITY.md).
   await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
   const offer = page.locator(".lx-offer");
+  await expect(offer).toHaveAttribute("data-commerce-state", "paused");
+  await expect(offer.getByRole("button", { name: /Purchases temporarily paused/ })).toBeDisabled();
+  await expect(offer.getByRole("status")).toContainText("paused while the release is verified");
+  await expect(offer.getByRole("link", { name: /^Buy / })).toHaveCount(0);
+  await shot(page, "52a-paused-until-commercial-release-1440");
+  // HCG Payments confirms the commercial release: the product sells normally.
+  await control(page, "payments-release");
+  await page.goto(`${STORE}/apps/hcg-lifeos`, { waitUntil: "networkidle" });
   await expect(offer).toHaveAttribute("data-commerce-state", "available");
   await expect(offer.getByRole("link", { name: "Buy Standard Edition · 999 NOK" })).toBeVisible();
   await expect(offer).not.toContainText("Paid pre-order");

@@ -134,10 +134,12 @@ describe("commercial state of the product page", () => {
     at(h, "2027-01-01T08:00:00Z");
     expect(await commerce(h.anonymous())).toMatchObject({ state: "preorder-open", offerId: "lifeos-standalone" });
   });
-  it("is available (not a pre-order) once the product is released", async () => {
+  it("is never made available by the Store's own release: paused until HCG Payments confirms the commercial release", async () => {
+    // Founder directive "Commercial Release Authority" (20 Dec 2026): before it, the Store's release turned the pre-order
+    // into an ordinary sale ("available"). Now only HCG Payments' release does (server/test/release-authority.test.ts).
     h = await start();
     release(h);
-    expect(await commerce(h.anonymous())).toMatchObject({ state: "available", offerId: "lifeos-founding-player", preorder: null });
+    expect(await commerce(h.anonymous())).toMatchObject({ state: "paused", reason: "release_verification", offerId: "lifeos-founding-player", preorder: { longStop: PREORDER.longStop } });
   });
   it("never produces a successful-looking order when HCG Payments is unavailable, and shows pre-orders as temporarily unavailable", async () => {
     let down = true;
@@ -457,6 +459,8 @@ describe("pre-order release through HCG Payments (stubbed store-orders API; join
     // Paid is not deliverable: payment.confirmed issued nothing.
     expect(licences(id)).toBe(0);
     release(h!);
+    // Released by the Store but not by HCG Payments: no new purchase (Option A), and nothing delivered.
+    expect((await commerce(h!.anonymous())).state).toBe("paused");
     // Released by the Store but not by HCG Payments: noted, nothing delivered.
     expect(await body(await send(h!, "fulfilment.released", id, "evt_release_early1"))).toMatchObject({ outcome: "release_noted" });
     expect(licences(id)).toBe(0);

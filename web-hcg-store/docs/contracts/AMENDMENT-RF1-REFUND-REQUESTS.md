@@ -1,0 +1,141 @@
+# Proposed amendment RF-1 to `hcg.store-payments/1`: refund requests with the customer's notice time
+
+Status: **proposal for HCG Payments and HCG Legal Centre. Not agreed, not built.** Date: 20 Dec 2026.
+- Directive basis: founder directive "Commercial release authority" §5 (RF-S1).
+- Earlier references: LC-F29, and `docs/handoffs/LEGAL-CENTRE-COMMERCIAL-SAFEGUARDS.md` §4.
+
+This proposal does not change the contract until HCG Payments and HCG Legal Centre agree it and the founder approves
+it. It changes no Store behaviour today. The existing pre-order cancellation (`/cancellation`, empty body, Amendment P1)
+stays as it is until then.
+
+## 1. Principles
+
+1. **The notice time is the Store server's receipt time.** It is the time at which the Store server received the
+   customer's notice. It is never a client-supplied time and never the time at which another system later received
+   the relay.
+2. **It is recorded once, before anything else happens, and never changes.** Every retry, every system and every
+   later message carries the same value.
+3. **No delay prejudices the customer.**
+   - Deadlines count from the notice time, whenever the relay arrives.
+   - The Store accepts and records a notice even while HCG Payments is unreachable, confirms receipt to the customer
+     and retries.
+   - A relay failure never asks the customer to send the notice again.
+4. **HCG Payments computes deadlines, eligibility and outcomes.** The Store shows only what HCG Payments returned. It
+   never computes a due date of its own for customers.
+5. **One record per notice.** It is idempotent across retries. It never duplicates the financial order or the refund,
+   which HCG Payments owns.
+
+## 2. What the customer gives and what the Store records
+
+| Field | Source | Notes |
+| --- | --- | --- |
+| `notice_id` | Store | `rfn_` followed by random characters; the idempotency key |
+| `notice_received_at` | Store server clock at receipt | RFC 3339 with milliseconds. Immutable (trigger) |
+| `category` | Customer-selected | `cancel` (pre-order cancellation), `withdraw` (right of withdrawal), `terminate`, `defect`. `terminate` and `defect` only once the founder decides they go through the Store rather than HCG support, and with Legal Centre's en/nb texts |
+| `channel` | Store | `store-order-page`, `recovery-page`, `support-relay` |
+| `terms_version` | The order | The terms the order was placed under |
+| `details` | Customer, `defect` only | Optional, at most 2,000 characters; subject to the privacy declaration. Not sent for other categories |
+
+**Store storage (proposed migration).** `refund_notices`:
+- no update, no delete;
+- `notice_received_at` and `category` are fixed at insert.
+
+Relay attempts and HCG Payments' answers go to the append-only `order_events`:
+- `refund_notice_relayed`;
+- `refund_notice_acknowledged`;
+- `refund_request_updated`.
+
+Existing records:
+- `withdrawal_requests.at` is already the Store's receipt time, so it becomes `notice_received_at` for withdrawal
+  notices recorded before RF-1;
+- pre-order cancellations recorded before RF-1 use the `cancellation_requested` order event time.
+
+## 3. Store → Payments
+
+`POST /v1/store-orders/payment-requests/:id/refund-requests`, signed like every Store request. Header
+`Idempotency-Key: refund-notice:<notice_id>`.
+
+```json
+{
+  "notice_id": "rfn_…",
+  "notice_received_at": "2027-01-10T09:15:02.123Z",
+  "category": "withdraw",
+  "channel": "store-order-page",
+  "store_order_id": "ord_…",
+  "terms_version": "…",
+  "details": null
+}
+```
+
+- A retry sends a byte-identical body. HCG Payments answers a retry with the current state and never creates a second
+  request.
+- A different body under the same key is refused with 409 `idempotency_conflict`. The Store treats that as an
+  incident, never as a new notice.
+- `cancel` replaces today's empty-body `/cancellation` once RF-1 is agreed. Until then both exist and the Store uses
+  `/cancellation`.
+
+## 4. Payments → Store
+
+The response (201 first, 200 on repeat), the read-back `GET /v1/store-orders/refund-requests/:notice_id` and the
+signed event `refund_request.updated` carry the same object:
+
+```json
+{
+  "notice_id": "rfn_…",
+  "notice_received_at": "2027-01-10T09:15:02.123Z",
+  "category": "withdraw",
+  "deadlines": [
+    { "kind": "statutory", "name": "refund_due", "due_at": "…", "basis": "<rule id agreed with Legal Centre>" },
+    { "kind": "contractual", "name": "refund_due", "due_at": "…", "basis": "<terms version and clause id>" }
+  ],
+  "eligibility": { "state": "eligible" | "not_eligible" | "under_review", "basis": "<rule id>", "reasons": ["…"] },
+  "escalation": { "status": "none" | "pending_review" | "escalated" | "resolved", "since": "…" | null },
+  "outcome": {
+    "status": "pending" | "refunded" | "partially_refunded" | "refused",
+    "amount": 69900 | null,
+    "currency": "NOK" | null,
+    "confirmed_at": "…" | null
+  }
+}
+```
+
+**Store checks.** The Store rejects the answer, keeps its own record unchanged and escalates when:
+- the echoed `notice_received_at` or `category` differs from what the Store sent (`refund_notice_mismatch`);
+- `outcome.status` is `refunded` or `partially_refunded` without `confirmed_at` and `amount`;
+- a deadline is earlier than `notice_received_at`.
+
+**What the customer sees.**
+- The Store shows a confirmed refund only for `outcome.status` `refunded` or `partially_refunded` with `confirmed_at`.
+  This ties to F-1: "we email you when the refund has been made" stays unfinalised until then.
+- Deadlines are shown only as HCG Payments computed them.
+- Customer wording is subject to Legal Centre approval.
+
+## 5. When HCG Payments is unreachable or slow
+
+1. The Store records the notice and confirms receipt to the customer at once, with `notice_received_at`. This wording
+   needs Legal Centre's text.
+2. The Store relays with backoff (1 min, 5 min, 15 min, then hourly). The body and key stay the same.
+3. If there is no acknowledgement after 1 hour, operator alert. After 24 hours, escalation to the founder. These
+   thresholds are proposed.
+4. Deadlines are unaffected: HCG Payments computes them from `notice_received_at`, not from its own receipt time.
+
+## 6. Questions for HCG Payments and Legal Centre
+
+1. Which statutory and contractual rules apply per category? Legal Centre names them and gives each a rule id;
+   HCG Payments implements them.
+2. Do `terminate` and `defect` go through the Store at all? This is the founder's decision. Legal Centre provides the
+   en/nb texts once it is made.
+3. Is the `cancel` category on the new endpoint acceptable as the successor of `/cancellation`, with the same
+   409 / 422 / 403 answers?
+4. Do partial refunds need the customer's acceptance? This links to the open partial-refund policy decision.
+
+## 7. Store tests when it is built
+
+- the notice time is fixed at insert and identical in every retry;
+- a client-supplied time is ignored;
+- receipt is confirmed while HCG Payments is down;
+- the deadline is unaffected by a delayed relay;
+- an echo mismatch is rejected;
+- an idempotency conflict is escalated;
+- no duplicate financial records;
+- a refund is shown as confirmed only with `confirmed_at`.

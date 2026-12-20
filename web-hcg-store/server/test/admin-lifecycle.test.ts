@@ -25,8 +25,9 @@ const PRODUCT = "fixture-quasar-shell";
 
 let h: Harness;
 let ledger: TestLedgerAuthority;
-async function start(env: Record<string, string> = {}) {
+async function start(env: Record<string, string> = {}, extraOffers: object[] = []) {
   h = await startHarness({
+    extraOffers,
     env: {
       HCG_STORE_PUBLISHING: "enabled",
       HCG_STORE_PUBLISHING_CLIENT_IDS: `${MAKER},${STORE_MANAGER}`,
@@ -495,5 +496,48 @@ describe("Production controls", () => {
     expect(env.HCG_STORE_PROTECTED_DOWNLOADS).toBe("free-testing-only");
     expect(env.HCG_STORE_LAUNCH_APPROVED).toBeUndefined();
     expect(() => parseStoreConfig({ ...env, ...secret, HCG_STORE_DEVICE_POLICY: "require-sovereign-device" })).toThrow(/HCG_STORE_DEVICE_POLICY/);
+  });
+});
+
+describe("release authority: Ship to Store and pre-order products (founder Option A, 20 Dec 2026)", () => {
+  /** A pre-order offer for the product (announced, its policy not approved): the product is sold as a pre-order. */
+  const PREORDER_OFFER = {
+    id: "fixture-quasar-standard-preorder-test", productId: PRODUCT, centralProductId: "fixture.quasar.shell", editionId: "standard",
+    title: "Fixture Quasar Shell pre-order (TEST)", kind: "one-time", interval: null, currency: "EUR", unitAmount: 1999, grants: [{ edition: "standard" }],
+    status: "announced", testOnly: true,
+    preorder: { approved: false, expectedDelivery: null, longStop: null, platforms: [], includedAtDelivery: [] },
+  };
+
+  it("refuses to publish a pre-order product's artefact until its release-verification window is open; nothing changes", async () => {
+    await h.stop();
+    await start({}, [PREORDER_OFFER]);
+    const { openReleaseWindow } = await import("../src/release-authority");
+    const owner = await h.signIn(OWNER);
+    const reviewer = await h.signIn(REVIEWER);
+    const v = await prepare(owner, "2.0.0", "200", [{ file: exe(), decl: WIN_X64 }]);
+    await approve(reviewer, v.id, "2.0.0");
+    const refused = await publish(reviewer, v.id, "2.0.0");
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("release_verification_window_required");
+    const rel = await call(reviewer, "GET", `/api/v1/publishing/releases/${v.id}`);
+    expect(rel.body.status).toBe("approved");
+    expect((rel.body.audit as J[]).map((a) => a.action)).toContain("release.publication-refused");
+    expect((rel.body.audit as J[]).find((a) => a.action === "release.publication-refused")?.detail).toMatchObject({ reason: "release-verification-window-required" });
+    // With the window open (the operator's step before publication), it publishes; and nothing of the product is sold.
+    openReleaseWindow(h.db, h.app.deps.registry, { productId: PRODUCT, by: "Founder (TEST)", reason: "release verification (TEST)", now: h.clock.now() });
+    const ok = await publish(reviewer, v.id, "2.0.0");
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(h.app.deps.registry.salesPause?.(PRODUCT, h.clock.now())).toMatchObject({ reason: "release_verification" });
+    const customer = await h.signIn(CUSTOMER);
+    expect((await call(customer, "POST", "/api/v1/checkout", { offerId: "fixture-quasar-unleashed-test" })).body.error.code).toBe("release_verification");
+  });
+
+  it("products without a pre-order offer publish as before", async () => {
+    const owner = await h.signIn(OWNER);
+    const reviewer = await h.signIn(REVIEWER);
+    const v = await prepare(owner, "2.1.0", "210", [{ file: exe(), decl: WIN_X64 }]);
+    await approve(reviewer, v.id, "2.1.0");
+    expect((await publish(reviewer, v.id, "2.1.0")).status).toBe(200);
+    expect(h.app.deps.registry.salesPause?.(PRODUCT, h.clock.now())).toBeNull();
   });
 });

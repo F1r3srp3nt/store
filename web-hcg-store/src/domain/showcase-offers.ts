@@ -20,12 +20,15 @@ export interface ShowcaseOffer {
   availableUntil: string | null;
   window: "upcoming" | "open";
   purchasable: boolean;
+  /** Set while HCG Store has paused sales for release verification (the server's reason); never purchasable then. */
+  salesPaused?: string | null;
 }
 /**
  * The server's decision for the product page's main button (LIFEOS-PREORDER-001). "preorder-open" and "available" only
  * when a checkout can really start; the page never decides this itself.
  */
-export type CommerceStateId = "coming-soon" | "preorder-open" | "preorder-unavailable" | "founding-expired" | "available";
+/** "paused": the release is being verified; the listing and its terms stay, nothing can be bought (Option A). */
+export type CommerceStateId = "coming-soon" | "preorder-open" | "preorder-unavailable" | "founding-expired" | "available" | "paused";
 export interface CommerceState {
   state: CommerceStateId;
   offerId: string | null;

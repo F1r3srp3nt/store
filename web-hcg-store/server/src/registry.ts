@@ -3,7 +3,8 @@
  * protected artifacts. Offers and artifacts live ONLY on the server, so a browser can never
  * choose a price or a file location.
  */
-import type { OfferWindowResolver } from "./offer-windows";
+import type { OfferWindowResolver, ReleaseResolver } from "./offer-windows";
+import type { SalesPause } from "./release-authority";
 import { existsSync, readFileSync } from "node:fs";
 import { entitlementKeyProblem } from "./entitlement-keys";
 import { join } from "node:path";
@@ -157,6 +158,13 @@ export interface Registry {
   catalogue: Catalogue;
   /** HCG Payments' offer windows (offer-windows.ts), set at start when HCG Payments or its simulator is configured. */
   windows?: OfferWindowResolver;
+  /** HCG Payments' commercial release of a product (offer-windows.ts releaseOf); absent: never released. */
+  release?: ReleaseResolver;
+  /**
+   * Why a product cannot be bought right now (release-authority.ts: release-verification window, unconfirmed release),
+   * set at start by the server. Every purchase path checks it through offerSellable.
+   */
+  salesPause?: (productId: string, now: number) => SalesPause | null;
   offers: Offer[];
   artifacts: ProtectedArtifact[];
   warnings: string[];
@@ -420,6 +428,21 @@ export function offerWindow(o: Pick<Offer, "availableFrom" | "availableUntil"> &
 export const offerOnSale = (o: Offer, now: number = Date.now(), resolve?: OfferWindowResolver): boolean => o.status === "approved-for-sale" && offerWindow(o, now, resolve) === "open";
 
 /**
+ * True while the offer is a pre-order: an approved pre-order policy and no commercial release confirmed by HCG
+ * Payments (release-authority.ts). A pre-order is only ever placed through guest checkout, which records the pre-order
+ * terms, consents and long-stop; the HCG Connect and package-manager checkouts never sell one as an ordinary purchase.
+ */
+export const currentPreorder = (reg: Pick<Registry, "release">, o: Offer, now: number): boolean =>
+  !!o.preorder?.approved && reg.release?.(o.productId, now).state !== "released";
+
+/**
+ * True only for an offer that may be sold right now: on sale (offerOnSale) and its product not paused for release
+ * verification (release-authority.ts). Every purchase path and every "purchasable" flag goes through this.
+ */
+export const offerSellable = (reg: Pick<Registry, "windows" | "salesPause">, o: Offer, now: number): boolean =>
+  offerOnSale(o, now, reg.windows) && !reg.salesPause?.(o.productId, now);
+
+/**
  * The window a public page shows. When HCG Payments' window is not known (unreachable, stale, inconsistent), a campaign
  * offer is shown without any date: the product's Founding offer (catalogue `showcase.founding.offerId`) as the current
  * announced price, the others as following it ("after the campaign"). Never purchasable then; `windowConfirmed: false`.
@@ -439,7 +462,7 @@ export function offerDates(o: Offer, now: number, resolve?: OfferWindowResolver)
 
 /** Approved, sellable offers for a product edition (inside their availability window), for HCG Connect customers. */
 export function offersFor(reg: Registry, product: Product, editionId: string | null, now: number = Date.now()): Offer[] {
-  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.customerTypes.includes("connected") && offerOnSale(o, now, reg.windows));
+  return reg.offers.filter((o) => o.productId === product.id && o.editionId === editionId && o.customerTypes.includes("connected") && offerSellable(reg, o, now) && !currentPreorder(reg, o, now));
 }
 
 /** Every offer that was approved for sale for this edition, whatever its window: purchase history must outlive an offer's end. */
@@ -457,7 +480,9 @@ export function publicOffers(reg: Registry, product: Product, now: number, check
     .map((o) => ({
       id: o.id, title: o.title, editionId: o.editionId, kind: o.kind, interval: o.interval, currency: o.currency, unitAmount: o.unitAmount,
       status: o.status as "announced" | "approved-for-sale", ...offerDates(o, now, reg.windows),
-      ...displayWindow(o, now, reg.windows, product.showcase?.founding?.offerId ?? null), purchasable: checkoutAvailable && o.customerTypes.includes("connected") && offerOnSale(o, now, reg.windows),
+      ...displayWindow(o, now, reg.windows, product.showcase?.founding?.offerId ?? null), purchasable: checkoutAvailable && o.customerTypes.includes("connected") && offerSellable(reg, o, now) && !currentPreorder(reg, o, now),
+      /** Release verification (release-authority.ts): the offer stays listed with its real dates, but cannot be bought. */
+      salesPaused: reg.salesPause?.(o.productId, now)?.reason ?? null,
     }));
 }
 

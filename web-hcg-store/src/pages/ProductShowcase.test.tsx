@@ -193,6 +193,17 @@ describe("LifeOS page: server-authorised states (isolated fixtures)", () => {
     noCheckoutLink(container);
   });
 
+  it("paused for release verification: no checkout link even when an offer was approved, and the reason is announced", async () => {
+    const founding = offer({ id: "lifeos-founding-player", status: "approved-for-sale", window: "open", purchasable: false });
+    server = { offers: doc([founding, ANNOUNCED[1]!], commerce({ state: "paused", reason: "release_verification", offerId: "lifeos-founding-player" })) };
+    const { container } = renderAt("/apps/hcg-lifeos");
+    await panel();
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveTextContent("Purchases temporarily paused");
+    expect(screen.getByRole("status")).toHaveTextContent(/paused while the release is verified\. Existing orders, cancellations and refunds are not affected/);
+    noCheckoutLink(container);
+  });
+
   it("after the Founding campaign the expired price is not purchasable", async () => {
     server = { offers: doc([ANNOUNCED[1]!], commerce({ state: "founding-expired", foundingEnded: true })) };
     const { container } = renderAt("/apps/hcg-lifeos");

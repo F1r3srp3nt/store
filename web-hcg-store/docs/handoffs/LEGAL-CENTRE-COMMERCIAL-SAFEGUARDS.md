@@ -1,6 +1,8 @@
 # HCG Store reply to HCG Legal Centre: commercial safeguards (LC-F27, LC-F29)
 
 Date: 20 Dec 2026. Store reference: implementation checkpoint `df6a43c`, handover `4902190`.
+Updated 20 Dec 2026 for the founder directive "Commercial release authority": see §7. Where §2.3 and the P7/V5 row in
+§6 differ from §7, §7 applies to branch `claude/store-release-authority`.
 Coordination only. This reply authorises no publication, activation, deployment or merge. Founder decisions are
 marked **Founder** and stay open until the founder records them.
 
@@ -110,6 +112,13 @@ Options for the founder and HCG Payments:
 
 The Store recommends A for the first release and B before any later pre-order. **Founder** decision.
 
+**Update (§7).** The founder approved Option A on 20 Dec 2026, to be implemented as a fail-closed safeguard. It is built
+on `claude/store-release-authority` (`docs/RELEASE-AUTHORITY.md`):
+- the gap is closed in code: publication no longer turns a pre-order into an ordinary sale;
+- every purchase path is closed during release verification.
+
+Option B is recorded by Legal Centre as RA-S4.
+
 ## 3. RA-S3: per-grant download records (built)
 
 Branch `claude/store-download-records`. No schema migration: both records go to existing append-only logs.
@@ -187,3 +196,127 @@ Gate B. The founder is the operator.
 | **P7 / V5 confirmation before publication** | Pre-order buyers receive nothing from internal-testing approval or publication while HCG Payments' `released_at` is unset (§2.1, confirmed). **Not confirmed: "enables no public purchase".** A public publication makes the Store treat LifeOS as released, so pre-order offers stop being pre-orders (§2.3). No purchase opens only if every LifeOS offer stays closed from publication until Payments writes `released_at` (Option A), or checkout stays disabled. HCG Store has no "controlled" listing: a published public release is shown to every visitor of the product page. |
 | **V6 download through the production listing** | Same conditions as V3 (protected downloads on, central grant), plus the explicit publication step. |
 | **V7 revocation** | `revoke-verification` records `revoked_at` and prints it. The next signed list contains the licence id, with `issued_at` after that time (subject to the 5-minute cache above). |
+
+## 7. Update for the founder directive "Commercial release authority" (20 Dec 2026)
+
+Branch `claude/store-release-authority`. Nothing is activated or deployed, and all commercial switches stay as they
+were.
+
+### 7.1 Option A (RA-S2 gap): built as a fail-closed safeguard
+
+`docs/RELEASE-AUTHORITY.md` explains each mechanism in full.
+
+**Which state closes LifeOS.** Either of:
+- a release-verification window, opened by the operator before the artefact is published;
+- the automatic rule: a Store release exists and HCG Payments has not confirmed the commercial release.
+
+An error closes it too. Every purchase path checks it:
+- guest checkout, three times per order;
+- the reuse of an unpaid checkout;
+- HCG Connect checkout;
+- package-manager checkout;
+- the offer lists.
+
+**How it is shown.**
+- `commerce.state = "paused"` and, on every LifeOS offer, `purchasable: false` with `salesPaused`;
+- a disabled "Purchases temporarily paused" button with a status text. The wording is subject to Legal Centre
+  approval;
+- the listing stays visible.
+
+**How it is checked.** `release-window status --product hcg-lifeos` prints the six release stages (read-only), and
+`GET /api/public/v1/offers/hcg-lifeos` shows the public state (`docs/RELEASE-AUTHORITY.md` §4.3).
+
+**Publication.** Ship to Store refuses to publish the LifeOS artefact unless both hold:
+- the window is open;
+- no payment begun before the window can still complete (the Store actively expires a checkout payment window after
+  30 minutes).
+
+**Reopening.** The window closes only on a fresh HCG Payments answer of `released`, which is stored with the window.
+
+**Unchanged** (each covered by a test):
+- existing orders, their terms version, expected delivery and long-stop;
+- cancellation and refunds, and the long-stop refund;
+- no delivery before HCG Payments' `may_deliver`;
+- the Founding campaign, which is not restarted or extended.
+
+**Open.**
+- HCG Payments must add the `release` field to its offers feed (PR-1 to PR-5). Until it does, LifeOS can be released
+  by the Store only with sales paused.
+- An abandoned verification needs a founder-approved procedure to reopen pre-orders.
+
+### 7.2 RA-S3: six evidence stages, kept separate
+
+A file-serving record alone does not establish delivery. The Store records the first two stages. The others are
+established on the verification device and recorded by the operator.
+
+| Stage | Evidence | Who establishes it |
+| --- | --- | --- |
+| 1. Download authorisation | `artifact.download-granted` (`pub_audit`) or `download_granted` (`order_events`): grant id, basis, SHA-256, expiry | HCG Store |
+| 2. Download initiation | `artifact.downloaded` or `download_served`: the Store authorised the request and began streaming the file (ranges recorded separately) | HCG Store |
+| 3. Completed transfer | Not established by the Store, which cannot see whether the client received every byte. The device records the received size | Verification device |
+| 4. Verified artefact integrity | The device computes SHA-256 of the received file independently and compares it with the qualified reference (the release record approved in Ship to Store, and R0) | Verification device; the operator records the result |
+| 5. Successful installation | macOS installation of the build on the device | Verification device / LifeOS |
+| 6. Successful licence activation | LifeOS activates the verification licence. The Store's records show only that the licence was issued, and later revoked | LifeOS |
+
+### 7.3 What the audit records guarantee
+
+An earlier Store report described these logs as "tamper-proof". That was inaccurate, and this section replaces
+it.
+
+| Record | Protection | What it does not protect against |
+| --- | --- | --- |
+| `pub_audit` | Append-only by SQLite triggers. Hash-chained: each row's SHA-256 covers the previous hash, and the chain is checked by `auditChainIntact` (shown as `auditIntact`) | Someone with write access to the database file or the machine can drop the triggers and rewrite the rows. They can also recompute the chain from the changed row. A change is detectable only against a chain head kept elsewhere (a backup or exported record) |
+| `licence_ceremony_audit` | Append-only by triggers; hash-chained, checked by the ceremony tooling | Same |
+| `order_events`, `withdrawal_requests`, `verification_licences`, `licence_canaries`, `release_verification_windows` | Triggers refuse update and delete (or allow only the one permitted change) | Not hash-chained. A person with file access can change them undetectably |
+
+These are application-level integrity controls. They are not cryptographic or external guarantees, and the Store makes
+no absolute tamper-proof claim.
+
+### 7.4 RA-S1: check for unintended access before protected downloads are enabled
+
+`HCG_STORE_PROTECTED_DOWNLOADS=enabled` is a single production switch, not per product. Once it is on and an
+internal-testing (`approved`) LifeOS build exists, **every** HCG Connect identity that HCG confirms holds a central
+LifeOS entitlement can download that build (basis `internal-testing-entitlement`). Store staff with a publishing
+permission can download it too.
+
+Before the switch is turned on, the founder runs this check:
+1. In HCG ERP / HCG Connect, list every central `hcg-lifeos` entitlement and grant. The only one expected is the
+   verification identity's grant.
+2. In HCG Connect, list every identity with publish, approve or publication permission for `hcg-lifeos`. Expected:
+   the founder's staff identity only. The verification identity must have none.
+3. Check every other paid product with a central product id the same way. The switch applies to them too, but they
+   have no approved build today.
+4. Run the Store table checks in §2.2. Expected: no LifeOS order, licence, store entitlement or central grant other
+   than the verification identity's.
+
+**Do not enable protected downloads while any unintended holder remains.** The Store cannot see central entitlements,
+so this check is done in HCG ERP.
+
+The Store adds no Store-issued entitlement. Holders are removed in ERP, not in the Store.
+
+A Store-side narrowing could be added, if the founder wants a technical lock in addition to the check. It would limit
+internal-testing downloads to named verification identities and grant no access of its own. It is a proposal only and
+not built.
+
+### 7.5 RF-S1
+
+`docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md` is the proposed amendment for HCG Payments and Legal Centre. It
+covers:
+- the original notice timestamp (the Store server's receipt time, immutable, carried on every retry);
+- the customer-selected category;
+- contractual and statutory deadlines with their rule ids;
+- eligibility, escalation status and the confirmed refund outcome;
+- the behaviour while HCG Payments is unreachable.
+
+Legal Centre owes the en/nb terminate and defect texts once the founder decides Store versus support.
+
+### 7.6 Revocation endpoints
+
+`docs/REVOCATION-ENDPOINTS.md`:
+- the source and production's own health answer show that today's 404 comes from the missing upgrade: `main`
+  `1768176` has no licence routes;
+- the upgraded build additionally needs the production signing key;
+- after the upgrade, `health.licenceKeyId` tells the two prerequisites apart;
+- E-1, E-2, E-3 and E-8 are qualified with rehearsal keys;
+- caching: no cache in the process, HTTP `max-age=300`, a worst case of about 24 h 5 min with LifeOS' 24-hour refresh;
+- outage recovery and a monitoring proposal.

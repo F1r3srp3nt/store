@@ -292,6 +292,8 @@ const REASON_TEXT: Record<string, string> = {
   commercial_activation_pending: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought yet.",
   campaign_authority_unavailable: "The offer could not be confirmed right now, so nothing can be bought. Try again later.",
   no_server: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.",
+  // Customer-facing wording subject to Legal Centre approval (docs/RELEASE-AUTHORITY.md).
+  release_verification: "New purchases are paused while the release is verified. Existing orders, cancellations and refunds are not affected. Nothing can be bought or charged now.",
 };
 
 /**
@@ -378,13 +380,13 @@ export function MainButton({ product, c, target }: { product: Product; c: Commer
     );
   }
   const label =
-    c.state === "preorder-unavailable" ? "Pre-orders temporarily unavailable" : c.state === "founding-expired" ? "Standard Edition opening soon" : "Pre-order opening soon";
+    c.state === "paused" ? "Purchases temporarily paused" : c.state === "preorder-unavailable" ? "Pre-orders temporarily unavailable" : c.state === "founding-expired" ? "Standard Edition opening soon" : "Pre-order opening soon";
   return (
     <>
       <button type="button" className="button lx-offer__soon" disabled aria-describedby="lx-offer-gate" data-testid="preorder-button">
         <IconLock /> {label}
       </button>
-      <p id="lx-offer-gate" className="lx-offer__gate" role={c.state === "preorder-unavailable" ? "status" : undefined}>
+      <p id="lx-offer-gate" className="lx-offer__gate" role={c.state === "preorder-unavailable" || c.state === "paused" ? "status" : undefined}>
         {REASON_TEXT[c.reason ?? ""] ?? "Nothing can be bought or charged yet."}
       </p>
     </>

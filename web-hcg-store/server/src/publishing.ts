@@ -53,6 +53,7 @@ import { dirname, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ALLOWED, checkDeclaration, CONTENT_TYPES, FORMATS, inspectContent, installReadiness, kindFromFormat, KINDS, PLATFORMS, STAFF_ONLY_FORMATS, type ArtifactKind, type ContentReport, type PublishFormat, type PublishPlatform } from "./artifact-validation";
 import type { StoreConfig } from "./config";
+import { publicationGuard } from "./release-authority";
 import { downloadGrantId, seal, sha256Hex, signPayload, unseal, verifyPayload, randomToken } from "./crypto";
 import { transaction, type Db } from "./db";
 import { appendPubAudit, auditChainIntact } from "./release-records";
@@ -1932,6 +1933,14 @@ export function createPublishing(deps: PublishingDeps) {
           throw new HttpError(409, "approval_stale", "Publication refused: the approval covers different files than the release has now. It must be submitted and approved again. Nothing was changed.");
         }
         if (!targetsOf(db, r).length) throw new HttpError(409, "no_customer_files", "This release has no file customers can receive (e.g. only an AAB).");
+        // Option A (release-authority.ts): an artefact of a pre-order product is published only inside its open
+        // release-verification window, so nothing can be bought while the release is verified. Publication never
+        // turns pre-orders into ordinary sales and never authorises delivery (that is HCG Payments' alone).
+        const releaseGate = publicationGuard(db, registry, r.product_id);
+        if (releaseGate) {
+          transaction(db, () => audit(actor.sub, "release.publication-refused", r.id, null, { reason: "release-verification-window-required" }));
+          throw new HttpError(409, releaseGate.code, releaseGate.message);
+        }
         const current = body.current ?? (approval ? (JSON.parse(approval.detail) as { current?: boolean }).current === true : false);
         const supersede = body.supersedePrevious ?? body.supersede ?? r.supersede_on_publish === 1;
         let sw: SwitchResult = { switched: [], kept: [], superseded: [] };

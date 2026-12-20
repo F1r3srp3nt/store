@@ -42,7 +42,8 @@ import type { CentralGrantOutbox } from "./grants";
 import type { HcgConnectClient } from "./hcg-connect";
 import { assertSameOrigin, errorJson, escapeHtml, html, HttpError, json, parseCookies, readBody, readJson, redirect, safeReturnTo, send } from "./http";
 import { PaymentLedger, signTestEvent, TEST_SIGNATURE_HEADER, verifyTestEvent, type PaymentEventType } from "./payments";
-import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, offerOnSale, offerWindow, productPrivacy, publicOffers, type ProtectedArtifact, type Registry } from "./registry";
+import { currentReleaseOf, findArtifact, findByRepoKey, findProduct, currentPreorder, offerOnSale, offerSellable, offerWindow, productPrivacy, publicOffers, type ProtectedArtifact, type Registry } from "./registry";
+import { salesPauseOf } from "./release-authority";
 import { getProfile } from "./profiles";
 import { createPublishing } from "./publishing";
 import { createProductPages } from "./product-pages";
@@ -652,6 +653,9 @@ export function createStoreApp(deps: AppDeps): StoreApp {
     if (listed.windowAuthority === "hcg-payments") await guest.freshWindows();
     const lw = offerWindow(listed, now(), registry.windows);
     if (lw === "unavailable") return errorJson(res, 503, "offer_unavailable", "This offer cannot be bought right now. Try again in a few minutes. Nothing was charged.");
+    // Option A: nothing of a product under release verification is sold (release-authority.ts).
+    if (registry.salesPause?.(listed.productId, now())) return errorJson(res, 409, "release_verification", "This product cannot be bought while its release is being verified. Nothing was charged.");
+    if (currentPreorder(registry, listed, now())) return errorJson(res, 409, "preorder_guest_checkout_only", "Pre-orders are placed through HCG Store's checkout, with their pre-order terms. Nothing was charged.");
     if (!offerOnSale(listed, now(), registry.windows)) return errorJson(res, 410, "offer_not_available", lw === "ended" ? "This offer has ended. Nothing was charged." : "This offer has not started yet. Nothing was charged.");
     const offer = listed;
     const product = findProduct(registry, offer.productId)!;
@@ -684,6 +688,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
   ): Promise<{ ok: true; checkoutId: string; url: string; orderId: string } | { ok: false; status: number; code: string; message: string }> {
     if (!payments) return { ok: false, status: 403, code: "checkout_not_available", message: "Checkout is not available yet." };
     if (!offer.payments) return { ok: false, status: 404, code: "offer_not_found", message: "This product is not for sale." };
+    if (registry.salesPause?.(offer.productId, now())) return { ok: false, status: 409, code: "release_verification", message: "This product cannot be bought while its release is being verified. Nothing was charged." };
+    if (currentPreorder(registry, offer, now())) return { ok: false, status: 409, code: "preorder_guest_checkout_only", message: "Pre-orders are placed through HCG Store's checkout, with their pre-order terms. Nothing was charged." };
     try {
       const r = await payments.startCheckout({ sub, offerId: offer.id, productId: offer.payments.productId, priceId: offer.payments.priceId, successUrl: opts.successUrl, cancelUrl: opts.cancelUrl, channel: opts.channel, packageId: opts.packageId ?? null, chk: opts.chk });
       if (r.order.amount !== offer.unitAmount || r.order.currency.toUpperCase() !== offer.currency || !r.order.checkout?.url) {
@@ -831,6 +837,8 @@ export function createStoreApp(deps: AppDeps): StoreApp {
 
   // ---------------------------------------------------------------- router
 
+  // Option A (release-authority.ts): every purchase path asks this; it is set before anything can sell, fails closed.
+  registry.salesPause = (productId, at) => salesPauseOf(db, registry, productId, at);
   const repoS2s = createRepoS2s({ cfg, db, registry, sessions, accessDeps, authority, commerce, now });
   const publishing = createPublishing({ cfg, db, registry, connect, authority, now, freshSession, streamArtifact });
   // Product pages (images and presentation) reuse the publishing module's identity, permission checks and audit chain.
@@ -902,7 +910,7 @@ export function createStoreApp(deps: AppDeps): StoreApp {
       return json(res, 200, {
         checkoutAvailable: paymentsReady,
         testMode: cfg.paymentProvider === "test" || cfg.paymentProvider === "hcg-payments",
-        offers: registry.offers.filter((o) => offerOnSale(o, now(), registry.windows)).map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
+        offers: registry.offers.filter((o) => offerSellable(registry, o, now())).map((o) => ({ ...accessOffer(o), productId: o.productId, editionId: o.editionId })),
       });
     }
     if ((match = /^\/api\/v1\/products\/([a-z0-9-]+)\/access$/.exec(p)) && m === "GET") {

@@ -8,9 +8,11 @@
  *   POST /__e2e/clock?at=<ISO>          set the server clock (offer windows, long-stop, degraded window)
  *   POST /__e2e/payments?down=1|0       make HCG Payments unreachable (a payment cannot start) or reachable again
  *   POST /__e2e/release                 simulate an approved current release of LifeOS (Ship to Store approval) and deliver
+ *   POST /__e2e/payments-release        make the simulated HCG Payments report LifeOS as commercially released (the only
+ *                                       thing that reopens sales after a Store release: docs/RELEASE-AUTHORITY.md)
  *   GET  /__e2e/mail?to=<email>         the captured test mail for an address (interest double opt-in links)
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,6 +51,9 @@ await idp.start(IDP_PORT);
 const reg = mkdtempSync(join(tmpdir(), "hcg-store-lifeos-e2e-"));
 writeFileSync(join(reg, "offers.json"), JSON.stringify({ offers: OFFERS }));
 writeFileSync(join(reg, "artifacts.json"), JSON.stringify({ artifacts: [] }));
+// A copy of the shipped simulated HCG Payments offers, so /__e2e/payments-release can change what it reports.
+const simulatedOffersFile = join(reg, "simulated-payments-offers.json");
+writeFileSync(simulatedOffersFile, readFileSync(join(ROOT, "server/data/simulated-payments-offers.json")));
 
 const origin = `http://127.0.0.1:${STORE_PORT}`;
 const cfg = parseStoreConfig({
@@ -70,6 +75,7 @@ const cfg = parseStoreConfig({
   HCG_STORE_ARTIFACTS_FILE: join(reg, "artifacts.json"),
   HCG_STORE_GUEST_COMMERCE: "test",
   HCG_STORE_GUEST_PAYMENTS: "simulated",
+  HCG_STORE_SIMULATED_PAYMENTS_OFFERS_FILE: simulatedOffersFile,
   HCG_STORE_LEGAL_DIR: join(ROOT, "legal"),
   HCG_STORE_PRIVACY_GATE: "report",
 });
@@ -107,6 +113,15 @@ createServer((req, res) => {
     (p as { currentReleaseId: string | null }).currentReleaseId = "hcg-lifeos-test-release";
     // What the server's interval does in production (main.ts): deliver the pre-orders that are now deliverable.
     return done({ released: true, delivered: app.guest.releaseDue() });
+  }
+  if (u.pathname === "/__e2e/payments-release" && req.method === "POST") {
+    const doc = JSON.parse(readFileSync(simulatedOffersFile, "utf8")) as { offers: Record<string, unknown>[] };
+    const releasedAt = new Date(now()).toISOString();
+    for (const o of doc.offers) o.release = { state: "released", releasedAt };
+    writeFileSync(simulatedOffersFile, JSON.stringify(doc));
+    // What the next scheduled read of HCG Payments' offers would see.
+    void app.guest.offerWindows!.refresh().then(() => done({ releasedAt }));
+    return;
   }
   if (u.pathname === "/__e2e/mail" && req.method === "GET") return done(capturedMail(cfg, db, u.searchParams.get("to") ?? ""));
   void app.handle(req, res);

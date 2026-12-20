@@ -41,7 +41,7 @@ import {
   GatewayError, HcgPaymentsStoreOrders, PaymentEventSchema, RETURN_DESTINATIONS, SimulatedPayments, STORE_PAYMENTS_CONTRACT, verifyServiceRequest,
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
 } from "./payments-contract";
-import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerOnSale, offerWindow, productReleased, type Offer, type Registry } from "./registry";
+import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerSellable, offerWindow, productReleased, type Offer, type Registry } from "./registry";
 import { existsSync, readFileSync } from "node:fs";
 import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
@@ -303,11 +303,15 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     offerWindows = new OfferWindows(() => payments.offers(), now);
   } else if (simulated && cfg.mode === "test") {
     const f = cfg.simulatedPaymentsOffersFile;
-    const file = existsSync(f) ? SimulatedOffersFileSchema.parse(JSON.parse(readFileSync(f, "utf8"))) : { offers: [] };
-    offerWindows = new OfferWindows(async () => simulatedOffersWire(file, registry.offers, now()), now);
+    // Read on every refresh (test mode only), so a test can change what the simulated HCG Payments reports.
+    const load = () => (existsSync(f) ? SimulatedOffersFileSchema.parse(JSON.parse(readFileSync(f, "utf8"))) : { offers: [] });
+    load();
+    offerWindows = new OfferWindows(async () => simulatedOffersWire(load(), registry.offers, now()), now);
   }
   if (offerWindows) {
     registry.windows = offerWindows.windowOf;
+    // Commercial release authority (release-authority.ts): HCG Payments' release of the product, never the Store's.
+    registry.release = offerWindows.releaseOf;
     void offerWindows.refresh();
   }
   /** Before reading offer windows for a page or a checkout: HCG Payments' view no older than `maxAge`. */
@@ -338,11 +342,18 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   const paymentsDegraded = () => now() < paymentsDegradedUntil;
   /** Interest registration: test mode only until a production mail service and the notice text are approved. */
   const interestAvailable = () => g.enabled && cfg.mode === "test" && !!legal && mailer.transport !== "none";
-  /** True when the offer is sold as a pre-order now: an approved pre-order policy and its product not released yet. */
+  /**
+   * True when the offer is sold as a pre-order now: an approved pre-order policy and its product not commercially
+   * released by HCG Payments (release-authority.ts). Publishing an artefact, or the catalogue naming a current release,
+   * never turns a pre-order into an ordinary sale: only HCG Payments' confirmed release does (founder, 20 Dec 2026).
+   */
   const isPreorder = (o: Offer) => {
     const product = findProduct(registry, o.productId);
-    return !!o.preorder?.approved && !!product && !productReleased(registry, product, o.editionId);
+    return !!o.preorder?.approved && !!product && registry.release?.(o.productId, now()).state !== "released";
   };
+  const pauseOf = (productId: string) => registry.salesPause?.(productId, now()) ?? null;
+  const pausedRefusal = (res: ServerResponse, extra: Record<string, string> = {}) =>
+    errorJson(res, 409, "release_verification", "This product cannot be bought while its release is being verified. Existing orders are not affected. Nothing was charged.", extra);
   const legalSetFor = (o: Offer, lang: LegalLanguage) => (legal ? legal.checkoutSet(o.centralProductId, o.legalDocuments, lang, legalMode) : null);
   /** A seller that is not VAT registered may not charge or show VAT: such an offer must carry a 0 % tax block. */
   const taxConsistent = (o: Offer) => !seller || !o.tax || (seller.vatRegistered ? o.tax.rateBasisPoints >= 0 : o.tax.rateBasisPoints === 0);
@@ -775,7 +786,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         available: preordersAvailable,
       } : null,
       licenceEntitlements: o.licence?.entitlements ?? [],
-      purchasable: ready && guestEligible(o) && offerOnSale(o, now(), registry.windows) && (!isPreorder(o) || preordersAvailable),
+      purchasable: ready && guestEligible(o) && offerSellable(registry, o, now()) && (!isPreorder(o) || preordersAvailable),
+      /** Release verification (release-authority.ts): listed with its real dates and terms, but cannot be bought. */
+      salesPaused: pauseOf(o.productId)?.reason ?? null,
     };
   }
   const guestEligible = (o: Offer) => o.customerTypes.includes("guest") && o.kind === "one-time" && !!o.tax && !!o.licence && taxConsistent(o) && (!legal || o.systemRequirements.length > 0 || legalMode === "test");
@@ -799,6 +812,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (w === "unavailable") return errorJson(res, 503, "offer_unavailable", "This offer cannot be bought right now. Try again in a few minutes. Nothing was charged.");
     if (w === "ended") return errorJson(res, 410, "offer_ended", "This offer has ended. Nothing was charged.");
     if (w === "upcoming") return errorJson(res, 409, "offer_not_open", "This offer is not open yet. Nothing was charged.");
+    // Option A (release-authority.ts): no new purchase of a product under release verification, by any route, including
+    // reusing an unpaid checkout started earlier. Checked again when the order is written and before a checkout link is
+    // handed out, so a window opened meanwhile (by another process) still stops it.
+    if (offer.windowAuthority !== "hcg-payments") await freshWindows();
+    if (pauseOf(offer.productId)) return pausedRefusal(res);
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
     }
@@ -874,7 +892,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         if (bought) return json(res, 409, { error: { code: "already_purchased", message: "You already bought this in this browser with the same email address. Open that purchase, or confirm that you want another licence." }, orderId: bought.id, reference: bought.reference });
       }
     }
-    const created = transaction(db, () => {
+    let created: { order: OrderRow; customer: CustomerRow; token: string | null };
+    try {
+      created = transaction(db, () => {
+      if (pauseOf(offer.productId)) throw new PausedError();
       let customer = db.prepare("SELECT * FROM guest_customers WHERE email_hash = ?").get(hash) as CustomerRow | undefined;
       if (!customer) {
         const id = `gst_${randomToken(12)}`;
@@ -910,7 +931,11 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         for (const cid of given) db.prepare("INSERT INTO order_consents (order_id, consent_id, text_version, language, text_sha256, at) VALUES (?, ?, ?, ?, ?, ?)").run(id, cid, CONSENT_TEXTS[cid].version, lang, consentHash(cid, lang), t);
       }
       return { order: getOrder(id)!, customer, token };
-    });
+      });
+    } catch (e) {
+      if (e instanceof PausedError) return pausedRefusal(res);
+      throw e;
+    }
     const o = created.order;
     const input: PaymentRequestInput = {
       contract: STORE_PAYMENTS_CONTRACT, store_order_id: o.id, order_reference: o.reference, correlation_id: o.correlation_id,
@@ -945,6 +970,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       return errorJson(res, 502, "payments_contract_mismatch", "The payment could not be started safely. Nothing was charged.", setCookie);
     }
     paymentsDegradedUntil = 0;
+    // A release-verification window opened while HCG Payments was creating the request: the checkout link is never
+    // handed out (HCG Payments' unpaid request expires on its own), and the order is cancelled before any payment.
+    if (pauseOf(o.product_id)) {
+      transaction(db, () => transition(o, "cancelled", "release_verification", { paymentRequestId: view.id }, { payment_request_id: view.id, payment_mode: view.mode }));
+      return pausedRefusal(res, setCookie);
+    }
     transaction(db, () => transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode }));
     return json(res, 201, { orderId: o.id, reference: o.reference, status: "awaiting_payment", checkoutUrl: view.checkout_url }, setCookie);
   }
@@ -990,7 +1021,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
         longStop: o.preorder_long_stop ? new Date(o.preorder_long_stop).toISOString() : null,
         earlyDeliveryConsent: o.delivery_consent_at !== 0,
         releasedAt: o.preorder_released_at ? new Date(o.preorder_released_at).toISOString() : null,
-        released: (() => { const pr = findProduct(registry, o.product_id); return !!pr && productReleased(registry, pr, o.edition_id); })(),
+        // HCG Payments' release (recorded on the order, or reported for the product), never the Store's publication.
+        released: o.preorder_released_at !== null || registry.release?.(o.product_id, now()).state === "released",
         cancellable: o.status === "payment_confirmed" && o.preorder_cancel === null && o.founding_late_refund === null && o.payment_timing_hold !== "held",
         cancellation: o.preorder_cancel, cancellationReason: o.preorder_cancel_reason,
         cancellationRequestedAt: o.preorder_cancel_requested_at ? new Date(o.preorder_cancel_requested_at).toISOString() : null,
@@ -1773,6 +1805,8 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const extra = { foundingEnded, interestConsent: interest ? { version: INTEREST_CONSENT.version, text: INTEREST_CONSENT.en } : null };
     if (cand) {
       const pre = isPreorder(cand);
+      // Option A: the listing stays, with its real terms and dates; nothing can be bought while the release is verified.
+      if (pauseOf(product.id)) return { state: "paused", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: "release_verification", ...extra, interestConsent: null };
       const canStart = ready && (!pre || preordersAvailable);
       if (canStart && !paymentsDegraded()) return { state: pre ? "preorder-open" : "available", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: null, ...extra, interestConsent: null };
       return { state: "preorder-unavailable", offerId: cand.id, preorder: disclosure(cand), interestRegistration: interest, reason: paymentsDegraded() ? "payments_unavailable" : !ready ? "checkout_not_available" : "preorders_not_supported_by_payments", ...extra };
@@ -2234,3 +2268,6 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
 }
 
 export type GuestCommerce = ReturnType<typeof createGuestCommerce>;
+
+/** Option A: a release-verification window was opened while an order was being written (release-authority.ts). */
+class PausedError extends Error {}

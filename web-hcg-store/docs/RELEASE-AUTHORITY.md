@@ -1,0 +1,311 @@
+# Commercial release authority and the release-verification window (Option A)
+
+Date: 20 Dec 2026. Branch `claude/store-release-authority`. It is built on:
+- `16c7297` (RA-S3 download records);
+- `b184a1d` (verification licence);
+- `a5fdb4e` (CR-003 joint-qualification evidence).
+
+Founder directive "Commercial release authority", 20 Dec 2026: Option A is approved.
+
+This document authorises nothing:
+- no deployment, key ceremony, commercial release or paid pre-order activation;
+- no change to any commercial switch.
+
+Every commercial switch stays as it was (guest commerce, live payments, protected downloads, account linking, campaign).
+The CR-003 implementation checkpoint `df6a43c` stays pinned and unchanged. This branch is the proposed successor
+checkpoint (§7), for coordination with HCG Payments before the joint Mac qualification.
+
+## 1. Six stages, kept apart
+
+| # | Stage | Who decides | Where the Store reads or records it | What it never does |
+| --- | --- | --- | --- | --- |
+| 1 | Product listing publication | Catalogue (HCG ERP is the source of truth) | `catalogue/products.json`, offer `status` | It never sells anything by itself |
+| 2 | Artefact publication | Ship to Store approval and publication | `pub_releases` (`published`, `public`, `available`); catalogue `currentReleaseId` | It never turns a pre-order into an ordinary sale (§2.1). It never authorises delivery (stage 6) |
+| 3 | Internal verification availability | Ship to Store internal-testing approval, plus a central entitlement (RA-S1) | `pub_releases` (`approved`, `internal-testing`); `authorizeDownload` | It never reaches customers without a central LifeOS entitlement and `HCG_STORE_PROTECTED_DOWNLOADS=enabled` |
+| 4 | Pre-order availability | Offer `preorder.approved`; HCG Payments' offer window; the guest-commerce switches | `isPreorder`, `offerSellable`, `commerceState` | It is never open during a release-verification window |
+| 5 | Commercial release authorisation | **HCG Payments** (subject to the protected release-authorisation contract with Legal Centre and ERP) | `OfferWindows.releaseOf` reads the proposed `release` field of `GET /v1/store-orders/offers` | The Store never sets it, never infers it and never caches it beyond 5 minutes |
+| 6 | Individual order delivery eligibility | **HCG Payments**, per order | `may_deliver` read-back before fulfilment (CR-003, unchanged) | It is never decided by the Store's release state |
+
+`release-window status --product hcg-lifeos` prints all six for a product (§4.3). It contains no customer data.
+
+### 2.1 What changed in the release-to-sale rule
+
+Before this branch:
+- `isPreorder(offer)` was `preorder.approved && !productReleased(...)`;
+- `productReleased` is true as soon as the Store publishes a public release or the catalogue names a current release.
+
+Publishing an artefact therefore turned the LifeOS pre-order offers into ordinary purchases (gap reported in
+`docs/handoffs/LEGAL-CENTRE-COMMERCIAL-SAFEGUARDS.md` §2.3).
+
+Now (`server/src/guest-commerce.ts` `isPreorder`): an offer with an approved pre-order policy stays a pre-order until
+**HCG Payments** reports the product's commercial release. The Store's own publication does not change it.
+
+Delivery candidacy is unchanged, to keep the CR-003 change small:
+- `preorderReleasable` and `releaseDue` are as pinned;
+- with HCG Payments, delivery still needs `may_deliver` for each order;
+- with the test-only simulated gateway, a Store release still makes pre-orders deliverable (§6).
+
+## 2. Option A: how LifeOS purchases close
+
+### 2.2 What closes a product
+
+`salesPauseOf(db, registry, productId, now)` (`server/src/release-authority.ts`) is evaluated on every purchase
+request. Nothing is cached in the server process: the window is read from SQLite each time. A window opened by the
+operator command therefore takes effect immediately in the running server.
+
+| Reason | When |
+| --- | --- |
+| `release_verification` | A release-verification window is open for the product (the operator opened it, §4) |
+| `release_not_confirmed` | Automatic, needs no operator. All three hold: the product has an offer with an approved pre-order policy; the Store has a release candidate (stage 2: catalogue current release, or a published, public, available Ship to Store release, read from the database whatever the delivery switches); HCG Payments does not report the product as released |
+| `release_state_unavailable` | Reading any of this failed. The product is paused (fail closed) |
+
+The automatic rule is the backstop. If an artefact were published or catalogued without a window, LifeOS still could
+not be sold until HCG Payments confirms the release.
+
+### 2.3 Every purchase path checks it
+
+`registry.salesPause` is installed at start-up, before the server handles any request. `offerSellable(reg, offer, now)` is
+`offerOnSale && !salesPause`, and every path that can sell uses it.
+
+| Path | Check | Answer while paused |
+| --- | --- | --- |
+| Guest checkout `POST /api/v1/orders` | Before the order is created (after a fresh read of the offer windows) | 409 `release_verification`, no order |
+| | Again inside the order-insert transaction | 409, no order |
+| | Again after HCG Payments created the payment request | 409, the order is cancelled with cause `release_verification`, no checkout link is handed out |
+| Reuse of this browser's unpaid checkout | The first check above runs before reuse | 409, the old checkout link is not handed out again |
+| HCG Connect checkout `POST /api/v1/checkout` | Before any other offer check | 409 `release_verification` |
+| Package-manager checkout (`paymentsCheckout`) | Same | 409 `release_verification` |
+| `GET /api/v1/offers` (access offers) | `offerSellable` | The product's offers are left out |
+| `GET /api/public/v1/offers/:product` | `purchasable` uses `offerSellable` | `purchasable: false`, `salesPaused: <reason>`, `commerce.state: "paused"` |
+| `GET /api/v1/guest-checkout/offers` | Same | `purchasable: false`, `salesPaused: <reason>` |
+
+A client flag, query parameter, header or forged field opens nothing. The test "client flags are refused" sends them
+and each one is ignored.
+
+**Gap closed on the way.** The HCG Connect and package-manager checkouts ignored the pre-order policy. They would have
+sold a current pre-order as an ordinary purchase, without the pre-order disclosure or long-stop. They now refuse it
+with 409 `preorder_guest_checkout_only` (`currentPreorder`). Pre-orders are placed only through the guest checkout,
+with their terms. This path was never active in production: LifeOS has no connected offer there.
+
+### 2.4 Publication needs the window
+
+Ship to Store `POST …/publish` calls `publicationGuard` for a product with any offer that carries a `preorder` block,
+approved or not. The guard refuses (409; audit `release.publication-refused`, nothing changed) when:
+- `release_verification_window_required`: no window is open for the product;
+- `payments_in_flight`: an order of the product is still `created`, `awaiting_payment` or `payment_processing`.
+
+A payment page handed out before the window opened stays payable until the Store actively expires it, 30 minutes
+after it was created, or until it resolves. If it is paid, the order completes on the pre-order terms the customer
+accepted before the window. Publication waits until no such payment is left. So no payment can complete after the
+artefact is public.
+
+Products without a pre-order offer (HCG Mail) publish as before.
+
+### 2.5 Closing the window needs HCG Payments
+
+`release-window close` reads HCG Payments' offers afresh and closes only on `released`. It never uses a cached answer.
+That answer is stored with the window: `release_evidence` = `{source: "hcg-payments", state, releasedAt, observedAt}`.
+
+Anything else leaves the window open and exits 1:
+- `not_released`;
+- release not reported (today's Payments);
+- offers that disagree;
+- a release time in the future;
+- a stale or unreachable feed.
+
+**Payments events.** A signed HCG Payments event cannot close a window. An unsigned or forged event is refused (401).
+
+**After closing.** The automatic rule (§2.2) still applies. If HCG Payments later contradicts the release, the product
+pauses again.
+
+**Window records** (migration 30, `release_verification_windows`):
+- one open window per product;
+- no delete;
+- closed once;
+- opening fields immutable;
+- the three closing fields are set together.
+
+### 2.6 What stays unchanged during the window
+
+Each item is covered by a test in `server/test/release-authority.test.ts`:
+- **Existing orders.** Status, amount, terms version, expected delivery and long-stop are unchanged. The pause only
+  stops new orders.
+- **Cancellation and refunds.** Self-service cancellation of a pre-order works (202) and HCG Payments refunds it.
+  Withdrawal recording is untouched.
+- **The long-stop refund.** It still runs at its original deadline.
+- **No premature delivery.** No licence and no download grant is issued. With HCG Payments, delivery still needs
+  `may_deliver` for each order.
+- **The Founding campaign.** It is HCG Payments' window (`windowOf`). The Store never restarts or extends it. A window
+  that closes after the Founding end leaves Founding ended (`offer_ended`) and sells Standard at its own price.
+- **The listing.** The product page, editions and the announced prices stay visible. Only `purchasable` and the
+  commerce state change.
+
+### 2.7 What the public sees (accurate availability metadata)
+
+`GET /api/public/v1/offers/hcg-lifeos` while paused:
+- `commerce.state` = `"paused"`;
+- `commerce.reason` = `"release_verification"`, for every pause reason, so that customers see one text;
+- every offer has `purchasable: false` and `salesPaused` set to the precise reason (`release_verification`,
+  `release_not_confirmed` or `release_state_unavailable`);
+- `commerce.preorder` keeps the pre-order disclosure (expected delivery, long-stop) of the current pre-order offer.
+
+The product page shows a disabled button "Purchases temporarily paused" and a status message:
+
+> New purchases are paused while the release is verified. Existing orders, cancellations and refunds are not affected.
+> Nothing can be bought or charged now.
+
+This wording is a draft and **subject to Legal Centre approval** (`src/pages/ProductShowcase.tsx`, `REASON_TEXT`).
+
+## 3. Fail-closed behaviour
+
+| Condition | Result |
+| --- | --- |
+| HCG Payments unreachable | New orders: 503 `offer_unavailable`, nothing charged. `releaseOf` = `unknown`, so the automatic pause holds once a Store release exists. The window cannot close |
+| Offers feed older than 5 minutes | `unknown (offers_stale)`. Same as above |
+| `release` absent (today's HCG Payments) | `unknown (release_not_reported)`. Pre-orders stay pre-orders; no release |
+| Offers of one product disagree | `unknown (release_inconsistent)`. Paused after a Store release; the window cannot close |
+| `released` with a missing or future time, or `not_released` with a time | `unknown (release_inconsistent)` |
+| Error reading windows or releases | `release_state_unavailable`: paused |
+| A Payments event claims a release | Ignored for release purposes; the window cannot close from an event |
+| Client flag, header or query | Ignored |
+
+## 4. Operator procedure (proposed for founder review)
+
+Run the commands on the server. Text arguments are base64-encoded, so no shell quoting can alter them. Use a role
+label for `--by`, not a personal name.
+
+1. **Before.** HCG Payments reports `not_released` (or does not report a release) for `hcg-lifeos`.
+2. **Open the window** before the artefact is published:
+
+   ```bash
+   node server-dist/release-window.mjs open --product hcg-lifeos --by-b64 <b64 role> --reason-b64 <b64 reason>
+   ```
+
+3. **Check** (read-only, §4.3). Expect:
+   - `salesPause.reason = release_verification`;
+   - every LifeOS offer `purchasable: false`;
+   - `commerce.state = paused`.
+4. **Wait** until `stages.paymentsInFlight` is 0. That is at most 30 minutes for unpaid checkouts. A
+   `payment_processing` order holds publication until it resolves.
+5. **Publish** the release artefact with Ship to Store. The guard refuses publication if step 2 or step 4 is missing.
+6. **Verify** the release:
+   - the LifeOS V-steps;
+   - RA-S1 verification identity;
+   - RA-S3 evidence stages (`docs/handoffs/LEGAL-CENTRE-COMMERCIAL-SAFEGUARDS.md`).
+7. **HCG Payments authorises the commercial release.** This is HCG Payments' own process, under the founder's approval.
+   The Store takes no part in it.
+8. **Close the window:**
+
+   ```bash
+   node server-dist/release-window.mjs close --product hcg-lifeos --by-b64 <b64 role>
+   ```
+
+   It is refused unless HCG Payments' fresh answer is `released`.
+9. **Check the reopening.**
+   - `commerce.state` is `available`. LifeOS sells as an ordinary immediate purchase under the offers' own windows.
+   - Founding stays ended if its end has passed.
+   - Existing pre-orders are delivered only as HCG Payments answers `may_deliver` for each.
+
+**Abandoned verification (open item, not built).** If verification fails and the release is withdrawn, the window
+cannot be closed without HCG Payments' release. New pre-orders then stay closed. Existing pre-orders keep their terms,
+cancellation and long-stop refund.
+
+Reopening paid pre-orders after an abandoned verification is a new commercial decision. It needs a founder-approved
+procedure. The Store proposes `close --abandon`, refused unless:
+- the Store release is withdrawn;
+- HCG Payments reports `not_released`;
+- a founder approval is recorded.
+
+### 4.3 Checks
+
+| Check | Command (read-only) | Expected during the window |
+| --- | --- | --- |
+| Stages and window | `node server-dist/release-window.mjs status --product hcg-lifeos` | `window` open; `salesPause.reason = release_verification`; `commercialRelease.state` not `released`; `paymentsInFlight: 0` before publishing |
+| Public availability | `GET /api/public/v1/offers/hcg-lifeos` | `commerce.state = "paused"`; every offer `purchasable: false` with `salesPaused` set |
+| Guest checkout offers | `GET /api/v1/guest-checkout/offers?product=hcg-lifeos` | `purchasable: false` |
+| A purchase attempt (test environment only) | `POST /api/v1/orders` | 409 `release_verification`, no order row |
+
+## 5. Integration requirements
+
+### HCG Payments (contract amendment, proposed)
+
+- **PR-1.** `GET /v1/store-orders/offers`: each offer carries `release: { state: "not_released" | "released", released_at: <RFC 3339> | null }`
+  for its product.
+  - `released_at` is null exactly when the state is `not_released`.
+  - It is no later than the time of the answer.
+  - Every offer of a product carries the same value.
+  - The field is additive. Until it is present, the Store treats the release as unknown (not released).
+- **PR-2.** `released` is set only by the protected release-authorisation process agreed with Legal Centre and ERP. It
+  is never set by artefact publication, a Store request or a webhook from the Store.
+- **PR-3.** Confirm in writing: `may_deliver` stays false for every pre-order while `released_at` is unset. This
+  request is unchanged from earlier.
+- **PR-4 (recommended, defence in depth).** HCG Payments refuses new `POST /v1/store-orders` for a product while it is
+  in release verification. It can expose that state in the same feed. The Store's pause does not depend on it.
+- **PR-5.** A release, once reported, is not withdrawn silently. A later `not_released` or a disagreement pauses the
+  product again, and the Store treats it as an incident.
+
+### HCG Legal Centre
+- Approve or replace the paused-state wording (§2.7).
+- Record RA-S4 (Option B, offers open during a later release) as a separate decision. Under RA-S4 the automatic pause
+  rule would be relaxed for pre-orders, and pre-order sales would continue as pre-orders during verification. Not built
+  and not enabled.
+
+### HCG ERP
+- RA-S1: the verification identity's central LifeOS grant (`docs/handoffs/LEGAL-CENTRE-COMMERCIAL-SAFEGUARDS.md` §1).
+
+### HCG LifeOS
+- V5 (publish with all LifeOS offers closed) maps to §4 steps 2–5.
+- §4.3 is the founder's pre-publication check.
+
+## 6. Simulated mode (test only)
+
+With the simulated gateway (test mode only):
+- the simulated offers file (`HCG_STORE_SIMULATED_PAYMENTS_OFFERS_FILE`) carries an optional `release` per offer, read on
+  every refresh;
+- delivery of pre-orders still follows the Store's own release (`releaseDue`), as pinned in CR-003;
+- sales follow §2: after a Store release they stay paused until the simulated HCG Payments reports `released`.
+
+The LifeOS end-to-end test (`e2e/lifeos-preorder.spec.ts`, "at release") shows exactly this sequence. Production uses HCG
+Payments, where delivery needs `may_deliver` for each order.
+
+## 7. Successor checkpoint and differences from `df6a43c`
+
+The pinned checkpoint `df6a43c` is unchanged. The successor candidate is this branch. Compared with `df6a43c` plus the
+already-reported branches it merges, it changes:
+
+| Area | Change |
+| --- | --- |
+| Database | Migration 30 `release_verification_windows` (additive; old images ignore the table) |
+| `isPreorder` | HCG Payments' release replaces the Store's own release |
+| Every purchase path | `offerSellable` (pause) |
+| HCG Connect and package-manager checkouts | Refuse current pre-orders |
+| Ship to Store `/publish` | `publicationGuard` |
+| Public offers | `commerce.state` `paused`; `salesPaused` field (additive) |
+| Order view | `preorder.released` is also true once HCG Payments reports the release |
+| New command | `release-window` (`server-dist/release-window.mjs`) |
+| Unchanged | Delivery, `may_deliver`, refunds, cancellation, long-stop, withdrawal, Founding window, licence format, all switches |
+
+Before the joint Mac qualification, HCG Payments and the founder should agree whether to qualify `df6a43c` (Option A
+by procedure only, with the §2.3 gap open) or this successor.
+
+## 8. Tests
+
+| File | What |
+| --- | --- |
+| `server/test/release-authority.test.ts` | `releaseOf` cases. Store release pauses, listing unchanged; client flags refused; publication guard. Window closes all paths. Checkout opened before the window: completes on its terms and blocks publication until paid or expired. Window opened during payment-request creation; concurrent requests. Existing orders, deadlines, cancellation, long-stop. Close refused: not reported, not released, future, contradictory, stale, unreachable, forged event. Re-pause on contradiction; evidence and triggers; reopening as an ordinary purchase; Founding stays ended; fail closed |
+| `server/test/preorders.test.ts` | A Store release no longer makes LifeOS available: paused, with the long-stop disclosure |
+| `server/test/admin-lifecycle.test.ts` | Ship to Store refuses publication of a pre-order product without a window (audit), publishes inside it, and does not gate other products |
+| `src/pages/ProductShowcase.test.tsx` | Paused state: disabled button, status text, no checkout link |
+| `e2e/lifeos-preorder.spec.ts` | After the Store release the page is paused; after HCG Payments' release it sells |
+
+Mutation checks were run by hand, one change at a time. Each was caught by at least one failing test:
+- `isPreorder` back to the Store release;
+- `offerSellable` ignoring the pause;
+- the early order check removed;
+- the post-create check removed;
+- the automatic rule removed;
+- close without release;
+- the publication gate removed;
+- the connected-checkout pause removed.
+
+The in-transaction re-check is defence in depth and cannot be reached separately by a test.
