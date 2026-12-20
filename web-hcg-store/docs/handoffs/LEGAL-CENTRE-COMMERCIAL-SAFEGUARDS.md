@@ -308,7 +308,15 @@ covers:
 - eligibility, escalation status and the confirmed refund outcome;
 - the behaviour while HCG Payments is unreachable.
 
-Legal Centre owes the en/nb terminate and defect texts once the founder decides Store versus support.
+The founder's decision on the entry point was relayed by the HCG LifeOS session on 20 Dec 2026 (amendment §0). It has
+not yet been confirmed in a Store session. Under it, the Store is the customer-facing entry point for termination,
+defect and other applicable refund requests, but not the exclusive one. Payments executes refunds, ERP governs and
+escalates, and Legal Centre sets the requirements.
+
+Legal Centre now owes the en/nb texts:
+- for the terminate and defect forms;
+- saying that other channels remain available;
+- for the receipt confirmation.
 
 ### 7.6 Revocation endpoints
 
