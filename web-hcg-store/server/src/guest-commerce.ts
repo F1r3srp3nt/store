@@ -46,7 +46,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
 import type { Session } from "./sessions";
-import { VERIFICATION_LONG_STOP_MS, VERIFICATION_OFFER, VERIFICATION_ORDER_WINDOW_MS, audit as verificationAudit, issueVerificationLink, linkOf, reconcileVerification, verificationState } from "./verification-offer";
+import {
+  VERIFICATION_LONG_STOP_MS, VERIFICATION_OFFER, VERIFICATION_ORDER_WINDOW_MS, audit as verificationAudit, definiteRefusal, issueVerificationLink, linkOf, reconcileVerification,
+  resolveVerification, verificationIdempotencyKey, verificationInput, verificationState, verificationViewOk,
+} from "./verification-offer";
 
 export const ORDER_STATUSES = [
   "created", "awaiting_payment", "payment_processing", "payment_confirmed", "fulfillment_pending", "fulfilled",
@@ -383,7 +386,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   /** Orders still waiting for a payment that never came are expired (a late verified payment is still honoured). */
   function expireStale() {
     const stale = db.prepare("SELECT * FROM orders WHERE status IN ('created', 'awaiting_payment', 'payment_failed') AND expires_at <= ?").all(now()) as unknown as OrderRow[];
-    for (const o of stale) transaction(db, () => transition(o, "expired", "payment_window_elapsed"));
+    for (const o of stale) transaction(db, () => {
+      transition(o, "expired", "payment_window_elapsed");
+      // A verification order still "created" never recorded HCG Payments' answer (the Store stopped mid-request): the
+      // session may exist, so it is unresolved, not freed.
+      if (o.verification_ref && o.status === "created") verificationAudit(db, now(), o.verification_ref, "payment_request_unresolved", o.id, { code: "no_answer_recorded" });
+    });
   }
 
   function grantsOf(offer: Offer) {
@@ -2057,30 +2065,50 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if ("error" in created) return verificationHtml(res, 409, "Verification not available", "<p>This verification has already been started or completed. Nothing was created.</p>");
     const o = created.order;
     const setCookie = { "set-cookie": cookie(purchaseCookie, created.sessionToken, PURCHASE_SESSION_MS) };
-    const input: PaymentRequestInput = {
-      contract: STORE_PAYMENTS_CONTRACT, store_order_id: o.id, order_reference: o.reference, correlation_id: o.correlation_id,
-      product: { store_product_id: o.product_id, store_edition_id: null, offer_id: o.offer_id, payments_product_id: VERIFICATION_OFFER.paymentsProductId, payments_price_id: null },
-      customer: { type: "guest", ref: created.customer.id, email }, currency: o.currency, amount: o.amount,
-      tax: { amount: o.tax_amount, rate_basis_points: o.tax_rate_bp, inclusive: true, jurisdiction: o.tax_jurisdiction },
-      expires_at: new Date(o.expires_at).toISOString(), return_destinations: RETURN_DESTINATIONS,
-      // VO-1: never released, no consent to early delivery.
-      terms: { version: o.terms_version, delivery_consent: false, delivery_mode: "at-release" },
-    };
+    // Built only from the stored order, so `verification.mjs resolve` can replay it byte for byte.
+    const input: PaymentRequestInput = verificationInput(o, email);
     let view: PaymentRequestView;
+    let failure: unknown = null;
     try {
-      view = await gateway!.create(input, `store-order:${o.id}`);
+      view = await gateway!.create(input, verificationIdempotencyKey(o.id));
     } catch (e) {
+      failure = e;
+      view = undefined as never;
+    }
+    // An answer that arrives after the Store's own window already expired the order (and marked it unresolved) changes
+    // nothing here: `resolve` replays the request and settles it.
+    if (getOrder(o.id)!.status !== "created") {
+      verificationAudit(db, now(), ref, "payment_request_late_answer", o.id, { code: failure instanceof GatewayError ? failure.code : failure ? "error" : null });
+      return verificationHtml(res, 503, "Verification outcome held", "<p>HCG Payments answered after the order's window had closed. The verification is held: the operator runs <code>verification.mjs resolve</code> before anything else.</p>");
+    }
+    if (failure !== null) {
+      const e = failure;
       const code = e instanceof GatewayError ? e.code : "error";
+      if (!definiteRefusal(e)) {
+        // No answer, a timeout, a 5xx or an unreadable answer: HCG Payments may have created the session. The order can
+        // never be paid through the Store (no checkout URL was received), but the authorization is held, and the
+        // reconciliation is never "ok", until `resolve` learns HCG Payments' answer.
+        transaction(db, () => {
+          transition(o, "cancelled", "payment_request_unresolved", { code });
+          verificationAudit(db, now(), ref, "payment_request_unresolved", o.id, { code });
+        });
+        return verificationHtml(res, 503, "Verification outcome unknown", `<p>HCG Payments' answer was not received (${escapeHtml(code)}). It may have created the session. No checkout page was given, so nothing can be paid through the Store. The verification is held: the operator runs <code>verification.mjs resolve</code> before anything else.</p>`);
+      }
       transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code }));
       verificationAudit(db, now(), ref, "payment_request_refused", o.id, { code });
       return verificationHtml(res, 409, "Verification not started", `<p>HCG Payments did not start the verification (${escapeHtml(code)}). Nothing was created there and nothing was charged.</p>`);
     }
     // VO-1: HCG Payments expires the session before answering and never returns its URL. "requires_payment" with no URL
     // means the expiry is still being retried there (the provider was unreachable); it is expired by the next event.
-    if (view.store_order_id !== o.id || view.amount !== o.amount || view.currency !== o.currency || view.checkout_url !== null || (view.status !== "expired" && view.status !== "requires_payment") || view.may_deliver === true || (cfg.mode === "test" && view.mode !== "test") || (cfg.mode !== "test" && view.mode !== "live")) {
-      transaction(db, () => transition(o, "cancelled", "payment_request_mismatch"));
-      verificationAudit(db, now(), ref, "payment_request_mismatch", o.id, { paymentRequest: view.id });
-      return verificationHtml(res, 502, "Verification not started", "<p>HCG Payments' answer did not match the verification contract. The order was cancelled; nothing was charged.</p>");
+    if (!verificationViewOk(view, o, cfg.mode)) {
+      // The session exists (HCG Payments answered with one): keep its id, so the authorization is spent and the
+      // reconciliation reads it back and reports the mismatch. Nothing from the answer (a URL) is ever shown.
+      const known = view.store_order_id === o.id ? { payment_request_id: view.id, payment_mode: view.mode } : {};
+      transaction(db, () => {
+        transition(o, "cancelled", "payment_request_mismatch", null, known);
+        verificationAudit(db, now(), ref, "payment_request_mismatch", o.id, { paymentRequest: view.id });
+      });
+      return verificationHtml(res, 502, "Verification not started", "<p>HCG Payments' answer did not match the verification contract. The order was cancelled; nothing can be paid through the Store. Run the reconciliation.</p>");
     }
     transaction(db, () => {
       const waiting = transition(o, "awaiting_payment", "payment_request_created", null, { payment_request_id: view.id, payment_mode: view.mode });
@@ -2099,6 +2127,13 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     const r = issueVerificationLink(db, g.verificationOffer!.authorizationRef, now());
     if ("error" in r) return r;
     return { url: `${cfg.publicOrigin}/api/v1/verification/${r.token}`, expiresAt: new Date(r.expiresAt).toISOString() };
+  }
+
+  /** Replays unresolved verification payment requests (same request, same idempotency key) to learn the outcome. */
+  async function verificationResolve(ref = g.verificationOffer?.authorizationRef) {
+    if (!ref || !gateway || !g.verificationOffer) return null;
+    expireStale();
+    return resolveVerification(db, gateway, ref, g.verificationOffer.email, cfg.mode, now);
   }
 
   /** V8: reconciliation with HCG Payments' read-back of each payment request. */
@@ -2187,7 +2222,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, verificationLink, verificationReconcile, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
+    route, ready, simulated, verificationLink, verificationResolve, verificationReconcile, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? (g.live ? "live" : `${cfg.mode}-mode`) : "disabled", accountLinking: claimsAvailable ? "enabled" : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */

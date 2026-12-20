@@ -377,3 +377,185 @@ describe("St-10: licence issuance deferred until the release (J7)", () => {
     expect(problems.join("\n")).toMatch(/"at-fulfilment" or "deferred-until-release"/);
   });
 });
+
+/**
+ * Joint-qualification preparation (18 Dec 2026): the one-time authorization (expiry, replay, concurrent submission)
+ * and unresolved Checkout Sessions, which are never reported as expired or reconciled on the Store's word alone.
+ */
+describe("St-4 qualification: the one-time link", () => {
+  it("expires after 30 minutes: GET and POST answer 410, nothing is created, and a fresh link still works", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const l = link(h);
+    h.clock.advance(30 * 60 - 1);
+    expect((await h.anonymous().get(l.path)).status).toBe(200);
+    h.clock.advance(1);
+    expect((await h.anonymous().get(l.path)).status).toBe(410);
+    expect((await form(h.anonymous(), l.path)).status).toBe(410);
+    expect(vorders(h)).toHaveLength(0);
+    expect(requests(h)).toHaveLength(0);
+    expect((await form(h.anonymous(), link(h).path)).status).toBe(200);
+    expect(requests(h)).toHaveLength(1);
+  });
+
+  it("cannot be replayed: a second POST or GET of a used link is 410, and the spent authorization issues no new link", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const l = link(h);
+    expect((await form(h.anonymous(), l.path)).status).toBe(200);
+    expect((await form(h.anonymous(), l.path)).status).toBe(410);
+    expect((await h.anonymous().get(l.path)).status).toBe(410);
+    expect(h.app.guest.verificationLink()).toEqual({ error: "spent" });
+    expect(requests(h)).toHaveLength(1);
+    expect(vorders(h)).toHaveLength(1);
+  });
+
+  it("five concurrent submissions of one link: exactly one order and one payment request", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const l = link(h);
+    const rs = await Promise.all(Array.from({ length: 5 }, () => form(h!.anonymous(), l.path)));
+    const statuses = rs.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect(statuses.every((s) => s === 200 || s === 409 || s === 410)).toBe(true);
+    expect(vorders(h)).toHaveLength(1);
+    expect(requests(h)).toHaveLength(1);
+  });
+
+  it("a cross-origin POST or a missing confirmation does not use the link up", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const l = link(h);
+    const evil = await h.anonymous().request(l.path, { method: "POST", sameOrigin: false, headers: { origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" }, body: "never_pay=yes" });
+    expect(evil.status).toBe(403);
+    expect((await form(h.anonymous(), l.path, "never_pay=no")).status).toBe(400);
+    expect(vorders(h)).toHaveLength(0);
+    expect((await form(h.anonymous(), l.path)).status).toBe(200);
+  });
+});
+
+describe("St-4 qualification: an unresolved session is never reported as expired or reconciled", () => {
+  const lose = (h: Harness, when: "before" | "after", err = new GatewayError(503, "payments_unreachable", "HCG Payments could not be reached.")) => {
+    const sim = h.app.guest.simulated!;
+    const orig = sim.create.bind(sim);
+    sim.create = async (input, key) => {
+      if (when === "after") await orig(input, key); // HCG Payments created (and expired) it; the answer is lost
+      throw err;
+    };
+    return () => (sim.create = orig);
+  };
+
+  it("answer lost after HCG Payments created the session: held as unresolved, never 'ok', until resolve attaches the session", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const restore = lose(h, "after");
+    const r = await form(h.anonymous(), link(h).path);
+    expect(r.status).toBe(503);
+    const page = await r.text();
+    expect(page).toContain("may have created the session");
+    expect(page).not.toContain("Nothing was created there");
+    expect(vorders(h)).toMatchObject([{ status: "cancelled", payment_request_id: null }]);
+    expect(requests(h)).toHaveLength(1); // the session exists at HCG Payments
+    // The authorization is held: no new link, no second order.
+    expect(h.app.guest.verificationLink()).toEqual({ error: "unresolved" });
+    const before = await h.app.guest.verificationReconcile();
+    expect(before!.result).toBe("pending");
+    expect(before!.problems.join()).toMatch(/outcome of the payment request unknown/);
+    // Replaying the identical request under the same key returns the original answer, even with the window closed.
+    restore();
+    expect(h.app.guest.simulated!.verificationWindowOpen).toBe(false);
+    const resolved = await h.app.guest.verificationResolve();
+    expect(resolved).toMatchObject([{ outcome: "created", status: "expired" }]);
+    expect(requests(h)).toHaveLength(1); // no second session
+    expect(vorders(h)[0]!.payment_request_id).toBe(resolved![0]!.paymentRequest);
+    expect(h.app.guest.verificationLink()).toEqual({ error: "spent" });
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+    nothingDelivered(h);
+  });
+
+  it("answer lost before HCG Payments received the request: resolve learns there is none, and the authorization is free again", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const restore = lose(h, "before");
+    expect((await form(h.anonymous(), link(h).path)).status).toBe(503);
+    expect(requests(h)).toHaveLength(0);
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("pending");
+    restore();
+    h.app.guest.simulated!.verificationWindowOpen = false; // HCG Payments' window closed meanwhile
+    expect(await h.app.guest.verificationResolve()).toMatchObject([{ outcome: "none", code: "verification_not_open" }]);
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+    expect("url" in h.app.guest.verificationLink()).toBe(true);
+  });
+
+  it("a 5xx or an unreadable answer is unresolved too; an idempotency conflict on replay stays unresolved", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    lose(h, "after", new GatewayError(502, "payments_contract_mismatch", "unexpected form"));
+    expect((await form(h.anonymous(), link(h).path)).status).toBe(503);
+    lose(h, "before", new GatewayError(409, "idempotency_conflict", "different request"));
+    expect(await h.app.guest.verificationResolve()).toMatchObject([{ outcome: "unknown", code: "idempotency_conflict" }]);
+    expect(h.app.guest.verificationLink()).toEqual({ error: "unresolved" });
+    expect((await h.app.guest.verificationReconcile())!.result).not.toBe("ok");
+    expect(verificationAudit(h.db, REF).map((a) => a.type)).toEqual(expect.arrayContaining(["payment_request_unresolved", "payment_request_resolve_failed"]));
+  });
+
+  it("an answer outside the contract keeps the session's id: spent, and a discrepancy even once HCG Payments expires it", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const sim = h.app.guest.simulated!;
+    const orig = sim.create.bind(sim);
+    sim.create = async (input, key) => ({ ...(await orig(input, key)), status: "requires_payment", checkout_url: "/api/v1/test-payments/spr_AAAAAAAAAAAAAAAA" });
+    const r = await form(h.anonymous(), link(h).path);
+    expect(r.status).toBe(502);
+    expect(await r.text()).not.toContain("test-payments");
+    expect(vorders(h)[0]!.payment_request_id).toBe(requests(h).length ? (h.db.prepare("SELECT id FROM simulated_payment_requests").get() as { id: string }).id : "missing");
+    expect(h.app.guest.verificationLink()).toEqual({ error: "spent" });
+    const rec = await h.app.guest.verificationReconcile();
+    expect(rec!.result).toBe("discrepancy");
+    expect(rec!.problems.join()).toMatch(/outside the verification contract/);
+  });
+
+  it("no read-back from HCG Payments: 'pending', never 'ok' on the Store's own state", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    expect((await form(h.anonymous(), link(h).path)).status).toBe(200);
+    expect(vorders(h)[0]!.status).toBe("expired"); // the Store's record
+    const sim = h.app.guest.simulated!;
+    const get = sim.get.bind(sim);
+    sim.get = async () => { throw new GatewayError(503, "payments_unreachable", "down"); };
+    const rec = await h.app.guest.verificationReconcile();
+    expect(rec!.result).toBe("pending");
+    expect(rec!.problems.join()).toMatch(/no read-back from HCG Payments/);
+    sim.get = get;
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+  });
+
+  it("the Store stopped waiting (its window passed with no answer recorded): unresolved, and a late answer changes nothing", async () => {
+    h = await start(FLAG);
+    h.app.guest.simulated!.verificationWindowOpen = true;
+    const sim = h.app.guest.simulated!;
+    const orig = sim.create.bind(sim);
+    let release!: () => void;
+    const gate = new Promise<void>((ok) => (release = ok));
+    sim.create = async (input, key) => {
+      const v = await orig(input, key);
+      await gate;
+      return v;
+    };
+    const pending = form(h.anonymous(), link(h).path);
+    for (let i = 0; i < 50 && requests(h).length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(vorders(h)[0]!.status).toBe("created");
+    h.clock.advance(10 * 60 + 1);
+    h.app.guest.expireStale();
+    expect(vorders(h)[0]!.status).toBe("expired");
+    expect(h.app.guest.verificationLink()).toEqual({ error: "unresolved" });
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("pending");
+    release();
+    expect((await pending).status).toBe(503);
+    expect(vorders(h)[0]).toMatchObject({ status: "expired", payment_request_id: null });
+    sim.create = orig;
+    expect(await h.app.guest.verificationResolve()).toMatchObject([{ outcome: "created" }]);
+    expect((await h.app.guest.verificationReconcile())!.result).toBe("ok");
+    nothingDelivered(h);
+  });
+});
