@@ -65,3 +65,47 @@ seven principles need some fields Payments' proposal does not yet have.
 The full field list and the Store's tests are in `docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md`. The per-party
 requests are in `docs/handoffs/RF1-CONTRACT-COORDINATION.md` (P-RF-1 to P-RF-8). Legal Centre owns all texts and
 rules.
+
+## 4. Addendum: Payments' second message and its RF-S1 text (`38266f3`, `docs/STORE-ORDERS.md` "Amendment RF-S1")
+
+**Noted from Payments:**
+- the founder's confirmations to Payments of 21 Dec;
+- `may_deliver` stays false without `released_at` **and** its recorded release authorisation (§2.1, Payments half
+  confirmed);
+- Payments enforces Option A with the 409 hold, whatever the Store shows;
+- B12: the verification download is made by an ERP-entitled identity with no Store entitlement, staff permission,
+  order or Payments record, and the served-file record proves initiation only.
+
+These match the Store's handover. `d243bb5` keeps LifeOS closed in the Store from publication, as Payments asks.
+
+**Accepted from Payments' RF-S1 text:**
+- the category mapping to Payments' categories: `withdraw` → `withdrawal`, `cancel` → `preorder_cancellation`,
+  `terminate` → `digital_termination`, `defect` → `digital_price_reduction` or termination as Legal Centre decides;
+- `due_at` from `notice_received_at`;
+- mandatory fields never changed;
+- `/cancellation` without a body keeps today's behaviour.
+
+**Differences from the founder's direct decision of 21 Dec (FD-RF-S1)** that the text should take in:
+1. **Other channels.** Payments routes them through its administrator refund path. The founder assigned
+   alternative-channel intake and classification to **HCG ERP**. Proposal: ERP takes the notice in and classifies it,
+   then submits it through that administrator path. The original `notice_received_at`, `notice_dispatched_at`,
+   `dispatch_basis` and `source: "erp"` are kept.
+2. **Escalation.** Payments' day-7 and day-10 escalation can stay as Payments' trigger, but its owner is ERP. The
+   read-back should carry `escalation` with `owner: "hcg-erp"`.
+3. **Missing from the text:**
+   - `unclassified` with `stated_category` (principle 6);
+   - dispatch timestamps (principle 4);
+   - `linked_notices`, with no deadline reset from duplicates (principle 5);
+   - notices in reconciliation (principle 3).
+
+   See §3.
+4. Payments' text cites the 20 Dec relayed decision. The founder confirmed it directly on 21 Dec, with the seven
+   principles (`docs/FOUNDER-DECISION-REGISTER.md`).
+
+**Payments' open item for the Store: `HCG_STORE_TEST_CHECKOUT_ORIGINS`.** This is a test-mode-only allowance for
+checkout pages outside `checkout.stripe.com`, for simulated-Stripe qualification. It is **not built**. It relaxes an
+existing safeguard (the checkout-origin check), even if only in test mode, so it needs the founder's approval first.
+If approved, the Store proposes:
+- the variable is refused outside `HCG_STORE_MODE=test`;
+- only exact `https` origins, no wildcards;
+- live readiness (St-9) fails while it is set.
