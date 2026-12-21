@@ -61,3 +61,16 @@ pre-order `/cancellation` or any live system.
   - the tests in RF-1 §7.
 - Keep `/cancellation` unchanged until P-RF-8 is agreed.
 - Show no deadline, eligibility or outcome that HCG Payments did not return.
+
+## Founding late payments (FD-FLP, direct founder decision 21 Dec 2026)
+
+The proposed contract is in `docs/handoffs/HCG-PAYMENTS-CR004-REPLY.md` §6.2.
+
+| Id | To | Request | Accepted when |
+| --- | --- | --- | --- |
+| P-FLP-1 | HCG Payments | `due_at` = detection + 14 days at most, earlier where Legal Centre names an earlier obligation | Rule agreed |
+| P-FLP-2 | HCG Payments | `detected_at` and `paid_at` in the refund view, fixed once set; `due_date_oslo` for `founding_late_payment` | Fields agreed |
+| P-FLP-3 | HCG Payments | Keep `founding_late_payment` out of interest until L-FLP-2 is answered; then compute only, never pay, never show to customers | Confirmed |
+| L-FLP-1 | Legal Centre | Is there an earlier legal obligation than 14 days after detection for refunding a payment made after the reservation, and what is its legal basis? | Answered |
+| L-FLP-2 | Legal Centre | Overdue refund interest for this category: calculation, eligibility and payment requirements | Answered |
+| L-FLP-3 | Legal Centre | en/nb wording for showing the refund due date. No interest wording until the policy and execution mechanism are qualified | Final texts provided |

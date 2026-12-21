@@ -339,3 +339,11 @@ deadline is question 9.
 purchase or ask for a price reduction. Does the refund deadline run from the later notice or from the earlier one?
 Duplicates never reset a deadline (principle 5). A changed answer is not a duplicate, so Legal Centre names the
 rule, and the Store shows whatever HCG Payments computes from it.
+
+## 10. Naming aligned with HCG Payments `9b3e4f6`
+
+- `notice_dispatched_at` is renamed `dispatched_at` on the wire (Store storage may keep its column name).
+- An `unclassified` notice carries `content_sha256`, the SHA-256 of the original contents. The contents, including
+  `stated_category` and `details`, stay with the receiving system, which is the Store for Store notices. HCG Payments
+  stores no customer free text. So `stated_category` and `details` are not sent to HCG Payments; their hash is.
+- Where this changes §2 to §4, §8 and §9, this section applies.

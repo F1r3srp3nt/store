@@ -170,3 +170,41 @@ Legal Centre:
 - whether late-payment interest is computed for this category is the founder's decision.
 
 Until the founder decides, the current exclusion stays.
+
+## 6. Founder decisions of 21 Dec 2026: CR-004 candidate and founding late payments
+
+### 6.1 CR-004 Store candidate
+The founder selected `d7112041cb4e020d5207a55f4b099db41f4438c2` directly in a Store session (FD-CR004). The Store
+verified it against Payments `9b3e4f6`:
+- the Store at the candidate: 764 passed, 2 skipped;
+- the full Payments suite with `HCG_STORE_DIR` at the candidate: 353 passed, 9 skipped (the Sandbox suite);
+- the seven joint suites: 42 of 42 passed, none skipped.
+
+The record is `docs/handoffs/CR-004-STORE-CANDIDATE.md`. Payments locks the pair (§4 there): `qualified-commits.json`,
+`review-evidence.ts` CHECKPOINTS, its own CR-004 commit, and the regression at the pair. Proposed P-CR4-1: a joint
+test of Payments' release hold against the candidate, since at `d7112041` the hold is what keeps a published release
+from selling. `d243bb5` stays preserved for the later successor checkpoint.
+
+The physical session does not start until the dependencies in §5 of that record are reconciled.
+
+### 6.2 Founding late payments (FD-FLP): proposed contract
+The founder approved the policy direction in `docs/FOUNDER-DECISION-REGISTER.md` (FD-FLP). It answers Payments'
+`7fcfd1c` question as follows.
+
+| Point | Proposed contract | Owner |
+| --- | --- | --- |
+| Refund started at detection | As built: the system refund `founding-late:<id>` at the decision. No change | HCG Payments |
+| Due date | `due_at` = detection + 14 days, **or earlier** where Legal Centre names an earlier legal obligation. The 14 days is a maximum, not a target | HCG Payments (rule), Legal Centre (earlier obligation) |
+| Detection timestamp | The refund view carries `detected_at` (Payments' decision that the payment was late) and the original `paid_at`. Both are fixed once set. The Store keeps its own `founding_late_refund_requested_at` and `paid_at` unchanged, and reports a difference larger than the reconciliation tolerance as a discrepancy | HCG Payments; Store reads them back |
+| Due date shown | The refund view carries `due_date_oslo` for `founding_late_payment`. The Store shows it on the order page, never a later date, and never computes its own | HCG Payments; Store display after wording and separate approval |
+| No customer action | As built | Both |
+| Overdue interest | Included in principle. Payments may compute it for `founding_late_payment` as it does for the other mandatory refunds, **computed only, never paid**, and only once Legal Centre has confirmed the calculation, eligibility and payment requirements for this category. Until then the exclusion stays. No interest field is shown to customers, and no customer text mentions interest, until the policy and the financial execution mechanism are qualified | Legal Centre, then HCG Payments |
+
+### 6.3 RF-S1 naming at `9b3e4f6`
+Payments' unclassified-notice shape uses `dispatched_at` and `content_sha256`, and stores no customer free text. The
+Store accepts both:
+- `dispatched_at` replaces the Store's `notice_dispatched_at`;
+- the Store keeps the customer's own words (`stated_category`, `details`) and sends `content_sha256` of the original
+  contents. Payments stores no free text.
+
+RF-1 §2 to §4 follow these names. The interim deadline for unclassified notices stays with Legal Centre (L-RF-3).

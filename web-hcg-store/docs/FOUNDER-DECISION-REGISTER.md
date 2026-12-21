@@ -21,6 +21,8 @@ still need their own approval, unless the entry says otherwise.
 | FD-RA-S3 | 20 Dec 2026 | **Download evidence.** Records are preserved. The six evidence stages are kept distinct. Integrity is described as it actually is | Direct (§4) | Approved. Stages 1 and 2 implemented at `16c7297` | Handover Part 1 §6 |
 | FD-REV | 20 Dec 2026 | **Revocation infrastructure.** The production upgrade and the key ceremony are both prerequisites for the public key and revocation endpoints | Direct (§6) | Recorded. Both are unresolved and neither is authorised | `docs/REVOCATION-ENDPOINTS.md` |
 | **FD-RF-S1** | Relayed 20 Dec 2026; **confirmed directly 21 Dec 2026** | **Refund notices** (see below) | **Direct** (founder confirmation, 21 Dec 2026), superseding the relayed record | **Approved policy.** RF-1 contract proposed. Not built, not activated | `docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md` |
+| **FD-CR004** | 21 Dec 2026 | **CR-004 Store candidate.** `d7112041cb4e020d5207a55f4b099db41f4438c2` is the intended Store candidate for the CR-004 joint Mac qualification, after verification that it contains all the required combined changes and is compatible with the HCG Payments checkpoint. `d243bb5` and all earlier qualified evidence are preserved | Direct | Selected and verified (contents, Store 764/2 skipped, Payments `9b3e4f6` 353/9 skipped with 42/42 joint). Locked only when HCG Payments records the pair. The physical session is not started | `docs/handoffs/CR-004-STORE-CANDIDATE.md` |
+| **FD-FLP** | 21 Dec 2026 | **Founding late payments** (commercial policy direction, see below) | Direct | Approved direction. The Store's existing behaviour matches points 1, 3 (partly) and 5. Points 2, 4 and 6 need the contract with Payments and Legal Centre. No customer-facing interest promise | `docs/handoffs/HCG-PAYMENTS-CR004-REPLY.md` §6 |
 | FD-CAMP-30 | 17 Dec 2026 | Rolling 30-day Founding campaign | Relayed by HCG Payments | Recorded as relayed; not yet confirmed in a Store session | `docs/FOUNDER-APPROVAL-CHECKLIST.md`, `docs/LIFEOS-FOUNDING-CAMPAIGN.md` |
 
 ### FD-RF-S1: refund notices (direct founder confirmation, 21 Dec 2026)
@@ -46,6 +48,36 @@ The relayed wording of 20 Dec 2026 is kept in `docs/contracts/AMENDMENT-RF1-REFU
 - customer-facing text.
 
 Each needs separate approval. Customer-facing text needs Legal Centre's wording.
+
+### FD-FLP: founding late payments (direct founder decision, 21 Dec 2026)
+
+Approved commercial policy direction for a payment that arrives after the Founding reservation:
+
+1. A full automatic refund is initiated immediately upon detection.
+2. 14 days after detection is the maximum proposed refund period, subject to any earlier applicable legal obligation.
+3. The original payment timestamp and the detection timestamp are preserved.
+4. The Store displays the authoritative refund due date supplied by HCG Payments.
+5. No action is required from the customer.
+6. Overdue refund interest is included in principle, subject to Legal Centre confirming the applicable calculation,
+   eligibility and payment requirements.
+
+**Where the Store stands at the candidate (`d7112041`):**
+- Point 1: HCG Payments requests the full refund itself when it decides the payment was late. The Store marks the
+  refund `requested` at that moment and asks for no second refund.
+- Point 3: the Store keeps `paid_at` and `paid_at_source` (the payment time) and `founding_late_refund_requested_at`
+  (the Store's detection time). HCG Payments keeps its own decision time. The contract names which one is the
+  authoritative detection time (Payments, `HCG-PAYMENTS-CR004-REPLY.md` §6).
+- Point 4: not shown yet. The Store will show `due_date_oslo` once the refund view carries it.
+- Point 5: the customer notice already says "You do not need to do anything".
+- Point 6: no interest is promised or shown to customers.
+
+**Not authorised by this decision:**
+- publishing a customer-facing interest promise, before the policy and the financial execution mechanism are
+  qualified;
+- paying interest;
+- the physical joint Mac session, before the outstanding commercial and legal dependencies that affect it are
+  reconciled (`docs/handoffs/CR-004-STORE-CANDIDATE.md` §5);
+- the Founding campaign.
 
 ## Not authorised by any entry above
 
