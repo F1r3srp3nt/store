@@ -1,17 +1,19 @@
 # CR-004: HCG Store candidate for the joint Mac qualification
 
-**Status (21 Dec 2026, second founder decision): the final CR-004 Store candidate is the SUCCESSOR below, not
-`d7112041`. Nothing is locked.** `d7112041` lacks the release authority (`d243bb5`), and the founder decided that this
-gap must be resolved before the final candidate is locked. A candidate is not locked merely because its existing
-regression passes (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004).
+**Status (21 Dec 2026, third founder decision): `22e8cc9` is accepted as the current integration baseline. The
+successor checkpoint `5f8202d` adds the founder's `release_withdrawn` pause (FD-RW) and is proposed to HCG Payments.
+Nothing is locked.** The final authoritative pin is requested only after HCG Payments agrees the pair (§3.4, §5). No
+deployment, commercial activation or physical Mac qualification is authorised. Earlier: `d7112041` lacked the release
+authority (`d243bb5`), so it was not locked (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004, FD-RW).
 
 | Item | Value |
 | --- | --- |
-| Proposed final HCG Store candidate | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` |
+| Accepted integration baseline | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` (founder, 21 Dec 2026) |
+| Proposed successor checkpoint | **`5f8202db5d9f155248a3f3bc22367c2ab34a7453`**: `22e8cc9` plus FD-RW (§3.4). Later commits on the branch are documentation only |
 | What it is | `d243bb5` (which is `d7112041` + release authority + Option A) plus the P-CR4-1 Store changes and tests below. Every later commit on the branch up to it is documentation only |
 | Preserved | `d7112041` (first CR-004 candidate, verified; Appendix A), `d243bb5`, `6b34067`, CR-003 `df6a43c` with Payments `2af680b`, and every earlier pair with its evidence. Nothing is rewritten or deleted |
 | Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3). **Payments has now built it at `32e88b0`** (PR-1 to PR-5 and its own P-CR4-1 test); the joint regression passes at `32e88b0` + `22e8cc9` (§3.2). Payments proposed `6b34067` as the Store pin; the Store recommends `22e8cc9` (§3.3) |
-| Locked when | HCG Payments has PR-1 and P-CR4-1 in a Payments commit, the full regression passes at the pair, and Payments records the pair. Only then is the authoritative pin requested |
+| Locked when | HCG Payments accepts the successor's pause reason names in its P-CR4-1 (§3.4), the full regression passes at the pair, and Payments records the pair. Only then is the authoritative pin requested |
 
 ## 1. The six stages, kept apart
 
@@ -84,6 +86,36 @@ and `preorderDeliverable` never read the offers snapshot, the release resolver, 
 after `fulfilment.released` depends on the Store's own approved release (`productReleased`), Payments' read-back
 (`may_deliver`, `delivery.released_at`) and the withdrawal holds.
 
+### 3.4 Successor checkpoint `5f8202d` (FD-RW, founder, 21 Dec 2026)
+
+**What it adds** (code; `docs/RELEASE-AUTHORITY.md` §2.9):
+- 409 `release_withdrawn` pauses the product like the hold;
+- the hold, a withdrawn release and a moved release time are kept apart: `salesPaused` `payments_release_hold`,
+  `release_authorization_withdrawn`, `release_timestamp_changed`; `commerce.reason` `release_hold`, `release_withdrawn`,
+  `release_date_changed`;
+- a pause ends only on HCG Payments' affirmative, current answer, never by time. A withdrawn or moved release, or a
+  repeated refusal, also waits the five-minute re-evaluation interval;
+- the pause is stored in the database (migration 31) and survives a restart;
+- the feed's `release_hold` (Payments `32e88b0`) is read, so a hold or a withdrawn or moved release pauses the
+  product before any customer reaches HCG Payments.
+
+**One behaviour change against `22e8cc9`:** a hold pause no longer lapses after five minutes. It ends when HCG
+Payments' feed reports the hold closed (read after the refusal).
+
+**Results (21 Dec 2026, Node 22.23.5 / SQLite 3.54.1, clean worktrees):**
+
+| Suite | Result |
+| --- | --- |
+| Store `npm run check` at `5f8202d` | ✔ **801 passed, 2 skipped** (opt-in), exit 0. 7 new tests; 2 hold tests updated to the new rule |
+| Store e2e at `5f8202d` | ✔ **114 passed, 2 skipped**, exit 0. A first run made alongside the joint test failed 2 timing-sensitive specs (an upload and a focus check) under CPU load; both pass alone, and the full rerun is clean |
+| HCG Payments `f7e0579` (code = `32e88b0`) full `npm run check` against `5f8202d` | ✘ **369 passed, 1 failed, 9 skipped**. The one failure is P-CR4-1 step 6 asserting `salesPaused: "release_not_confirmed"`. The Store now reports `release_authorization_withdrawn`, as FD-RW requires. Expected |
+| The same P-CR4-1 file with step 6 expecting the new name, plus a scratch step 5b (a moved time, then restored) | ✔ **7 of 7**, 488 s. Step 5b: the Store pauses as `release_timestamp_changed` and HCG Payments refuses directly with `release_withdrawn`. Payments sells again at once when restored. The Store refuses at 65 s and reopens only after the interval, and then sells |
+
+The step-6 change and step 5b are in
+`P-CR4-1-step5b-step6-payments-proposal.patch` (handed over outside this repository; HCG Payments code). Step 5b uses
+Payments' TEST record mode with no authorisation named, because with a recorded authorisation Payments' gate never
+reports another time (§2.9 of the release-authority doc).
+
 ## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
 
 The Store does not edit HCG Payments' repository. It proposes:
@@ -107,6 +139,8 @@ Store's acceptance criterion is the behaviour in §3.1.
 | D-4 | RF-S1 contract | Payments, ERP, Legal Centre | Open (Gate B) |
 | D-5 | Customer wording for refund deadlines | Legal Centre | Open |
 | D-6 | Rolling 30-day Founding campaign | Founder | **Closed: confirmed directly 21 Dec 2026 (FD-CAMP-30).** Not activated |
+| D-7 | FD-RW: HCG Payments accepts the new pause reason names in P-CR4-1 step 6 (and step 5b if it wishes); the pair `5f8202d` + the Payments commit is recorded; optionally PR-6 (`release_review` in the feed) | HCG Payments, then the Store | Open. Store side built and qualified (§3.4) |
+| D-8 | Customer wording for the three pause reasons, aligned with Legal Centre's T8/T9 | Legal Centre | Open; drafts only, no dates |
 
 Nothing here is a merge, a deployment, an offer activation, a commercial release, a paid pre-order or a campaign start.
 Every commercial switch stays off.

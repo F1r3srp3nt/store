@@ -287,3 +287,43 @@ interest rules (D-3) stay open with Legal Centre. No customer-facing interest pr
 Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it; the Store will then
 request the authoritative pin. The physical Mac session waits for D-2 to D-5.
 
+## 9. FD-RW: the Store pauses on `release_withdrawn` (founder, 21 Dec 2026)
+
+**Founder decision (direct).** The Store pauses on your 409 `release_withdrawn` as on your hold, subject to
+coordination with you. Five minutes is acceptable as a re-evaluation interval. The product must not reopen because five
+minutes have passed: reopening needs your affirmative, current authorisation. The hold, a withdrawn release and a changed
+release time are kept apart, internally and for customers. Existing orders, refund rights and the Founding campaign's
+terms are preserved. The founder also accepted `22e8cc9` as the current integration baseline, and asked that the
+successor checkpoint be agreed with you before the final authoritative pin.
+
+**Proposed Store successor: `5f8202db5d9f155248a3f3bc22367c2ab34a7453`** (`docs/RELEASE-AUTHORITY.md` §2.9).
+
+| What the Store sees | `salesPaused` | `commerce.reason` |
+| --- | --- | --- |
+| Your 409 `purchases_closed_for_release`, or your feed's `release_hold.open: true` | `payments_release_hold` | `release_hold` |
+| Your 409 `release_withdrawn` with no current release, or your feed back to `not_released` | `release_authorization_withdrawn` | `release_withdrawn` |
+| Your 409 `release_withdrawn` while your feed still reports a release, or `released_at` differing from the first you reported here | `release_timestamp_changed` | `release_date_changed` |
+
+The Store reopens only on your answer read after the refusal, at most 30 s old, with `release_hold` reported closed.
+For a withdrawn or moved release it also needs five minutes since the latest refusal or observation, and your release
+at exactly the first time you reported. A hold pause no longer lapses after five minutes.
+
+**What we ask of you:**
+1. P-CR4-1 step 6 asserts `salesPaused: "release_not_confirmed"`. With `5f8202d` it is `release_authorization_withdrawn`.
+   Please accept the new name, or accept either name. With that one change, your file passes 7 of 7 against
+   `5f8202d`, including our proposed step 5b.
+2. Optionally, add step 5b (a moved time, then restored). It needs your TEST record mode with no authorisation named,
+   because with a recorded authorisation your gate never reports another time. Patch:
+   `P-CR4-1-step5b-step6-payments-proposal.patch` (handed over outside the Store repository).
+3. Optionally, PR-6: report your PR-5 incident in the feed, for example
+   `release_review: {open, kind: "withdrawn" | "moved", opened_at}`. Today the Store infers it from your release and its
+   own first record. A time the founder and HCG ERP settle differently from the first one reported would need PR-6;
+   until then the Store stays paused (fail-closed).
+4. Your Legal Centre drafts T8 and T9: the Store's drafts are in `src/pages/ProductShowcase.tsx`. Neither side's are
+   approved.
+
+**Results.** Store at `5f8202d`: 801 passed, 2 skipped; e2e 114 passed, 2 skipped. Your `f7e0579` full check against
+`5f8202d`: 369 passed, 1 failed (step 6 above), 9 skipped. P-CR4-1 with item 1 and step 5b: 7 of 7.
+
+Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it.
+

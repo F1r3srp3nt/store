@@ -165,17 +165,15 @@ Option A has two layers that do not depend on each other:
 | Release-verification window | HCG Store | Every Store purchase path, before HCG Payments is asked | `release-window open`, before publication | `release-window close`, only on HCG Payments' fresh `released` |
 | Release hold | HCG Payments | Every new payment request (409 `purchases_closed_for_release`), whatever the Store shows | Payments' `release hold`, on the founder's reference | By itself at the confirmed release, or by a referenced cancellation |
 
-**What the Store does with a hold refusal:**
+**What the Store does with a hold refusal** (changed at `5f8202d`, §2.9):
 - the order is cancelled (`payment_request_failed`, with Payments' code kept in the event) and no checkout link is
   handed out;
 - the customer gets the same answer as for the Store's own pause (409 `release_verification`, "Nothing was charged");
-- the Store notes the refusal and pauses the product on every path (`salesPaused: "payments_release_hold"`) for
-  5 minutes (`PAYMENTS_RELEASE_HOLD_PAUSE_MS`), or until HCG Payments reports the commercial release. It never retries
-  the request, never falls back, and nothing a client sends can set or clear this;
-- after the 5 minutes the next purchase asks HCG Payments again.
-
-The note is kept in memory only. A restart forgets it, and the next refused purchase notes it again. HCG Payments stays
-the authority.
+- the Store records the refusal in its database and pauses the product on every path
+  (`salesPaused: "payments_release_hold"`). It never retries the request, never falls back, and nothing a client sends
+  can set or clear this;
+- the pause ends only on HCG Payments' affirmative, current answer (§2.9). Time alone never ends it. Until `22e8cc9` it
+  lapsed after 5 minutes and was kept in memory; that is withdrawn.
 
 **Reopening latency.** When the product is paused only because the release is unconfirmed or because of the hold, a
 checkout re-reads HCG Payments' offers first. It does this at most once a second, so refused checkouts cannot flood
@@ -184,6 +182,61 @@ second is fail-closed, and a retry is sold. Pages follow within their own 60-sec
 
 **Joint qualification.** The joint test `test/release-hold-e2e.test.ts` is proposed to HCG Payments and passes 7/7
 against the successor (`docs/handoffs/CR-004-STORE-CANDIDATE.md` §3). It needs PR-1.
+
+### 2.9 A withdrawn or moved release, and when the Store reopens (founder, 21 Dec 2026)
+
+**Decision (direct, 21 Dec 2026).** The Store pauses on HCG Payments' 409 `release_withdrawn` as on its hold, subject to
+coordination with Payments. A five-minute re-evaluation interval is acceptable. The product must not reopen because five
+minutes have passed: reopening needs HCG Payments' affirmative, current authorisation. The temporary hold, a withdrawn
+release authorisation and a changed release time are kept apart, internally and in what customers see. Existing
+orders, refund rights and the Founding campaign's terms are preserved.
+
+**Three states, kept apart** (`payments_release_refusals.kind`, migration 31):
+
+| Kind | Seen from | Pause reason (internal, `salesPaused`) | Customer reason (`commerce.reason`) |
+| --- | --- | --- | --- |
+| `release_hold` | 409 `purchases_closed_for_release`, or the feed's `release_hold.open: true` | `payments_release_hold` | `release_hold` |
+| `release_withdrawn` | 409 `release_withdrawn` with no current release in the feed, or the feed back to `not_released` after a release | `release_authorization_withdrawn` | `release_withdrawn` |
+| `release_timestamp_changed` | 409 `release_withdrawn` while the feed still reports a release, or the feed's `released_at` differing from the first release reported to this Store | `release_timestamp_changed` | `release_date_changed` |
+
+A refusal is classified by one read of HCG Payments' offers right after it. That read is never a new payment request.
+An open record keeps one row per product: a withdrawn or moved release outranks a hold, and between those two the
+latest answer wins. The Store also records, once, the first release HCG Payments reported to it
+(`payments_release_first_reports`), like Payments' own PR-5 record.
+
+**What ends a pause (all of these):**
+1. an HCG Payments answer read **after** the latest refusal or observation (an earlier response is stale, whatever it
+   says);
+2. no older than 30 seconds;
+3. the hold reported, and closed, for every offer of the product (not reported is not closed);
+4. for a withdrawn or moved release, or for a refusal that came back within five minutes of the previous one being
+   cleared (`repeated`): at least five minutes after the latest refusal or observation;
+5. for a withdrawn or moved release: released, at exactly the first release reported to this Store, and not at the
+   time HCG Payments refused.
+
+The answer that ended it is kept with the record (`clearing_evidence`). Records are never deleted, a closed one is never
+changed, and the first release is written once. A restart keeps everything, so a restarted Store with no current answer
+stays paused.
+
+**What is not touched.** Existing orders and their terms, deadlines, cancellation and refunds; delivery, which never
+reads this; the Founding campaign's end, which stays HCG Payments' own.
+
+**Customer wording** (`src/pages/ProductShowcase.tsx`, drafts subject to Legal Centre; HCG Payments' Legal Centre
+drafts T8 and T9 are to be aligned with them). None gives a date:
+- `release_hold`: "New purchases are temporarily closed while the release is confirmed by the payment service. …"
+- `release_withdrawn`: "New purchases are paused while the release is reviewed. …"
+- `release_date_changed`: "New purchases are paused while the release date is confirmed. …"
+Each ends: "Existing orders, cancellations and refunds are not affected. Nothing can be bought or charged now."
+
+**What HCG Payments' build can produce.** At Payments `32e88b0`, once a release authorisation is recorded, the gate
+never reports another time: a different catalogue time is an `authorization_mismatch`, read as `not_released`. So in
+recorded mode a moved time reaches the Store as **withdrawn**. A moved time appears only in Payments' TEST record mode,
+or where this Store first saw a different release from the one Payments first reported. The Store handles all of these.
+
+**Proposed to HCG Payments (PR-6, optional).** The feed reports its PR-5 incident directly, for example
+`release_review: {open, kind: "withdrawn" | "moved", opened_at}`. The Store would then read the state instead of
+inferring it. A time settled by the founder and HCG ERP would need this, or the Store's paused record stays open: it
+is fail-closed either way.
 
 ## 3. Fail-closed behaviour
 
@@ -197,6 +250,8 @@ against the successor (`docs/handoffs/CR-004-STORE-CANDIDATE.md` §3). It needs 
 | Error reading windows or releases | `release_state_unavailable`: paused |
 | A Payments event claims a release | Ignored for release purposes; the window cannot close from an event |
 | Client flag, header or query | Ignored |
+| HCG Payments refused (hold, withdrawn or moved release) and is now unreachable or stale | Paused: no current answer, so nothing authorises reopening (§2.9) |
+| Feed without `release_hold` (before Payments `32e88b0`) | A hold is never treated as ended |
 
 ## 4. Operator procedure (proposed for founder review)
 
@@ -319,6 +374,13 @@ Later Store additions (successor CR-004 candidate, 21 Dec 2026):
 - HCG Payments' hold refusal pauses the product (§2.8);
 - a checkout that is paused only for an unconfirmed release re-reads HCG Payments once.
 
+Then at `5f8202d` (founder, 21 Dec 2026; the next successor over the accepted baseline `22e8cc9`):
+- migration 31 (`payments_release_refusals`, `payments_release_first_reports`; additive, old images ignore them);
+- 409 `release_withdrawn` pauses the product, and the hold, a withdrawn and a moved release are kept apart (§2.9);
+- the feed's `release_hold` is read, and each read of the feed is observed;
+- pauses end only on HCG Payments' affirmative, current answer; never by time, and they survive a restart;
+- `commerce.reason` for a paused product names which pause it is.
+
 The founder decided on 21 Dec 2026 that the final CR-004 candidate must include release authority. `d7112041` alone is
 not locked (`docs/handoffs/CR-004-STORE-CANDIDATE.md`).
 
@@ -329,7 +391,8 @@ not locked (`docs/handoffs/CR-004-STORE-CANDIDATE.md`).
 | `server/test/release-authority.test.ts` | `releaseOf` cases. Store release pauses, listing unchanged; client flags refused; publication guard. Window closes all paths. Checkout opened before the window: completes on its terms and blocks publication until paid or expired. Window opened during payment-request creation; concurrent requests. Existing orders, deadlines, cancellation, long-stop. Close refused: not reported, not released, future, contradictory, stale, unreachable, forged event. Re-pause on contradiction; evidence and triggers; reopening as an ordinary purchase; Founding stays ended; fail closed |
 | `server/test/preorders.test.ts` | A Store release no longer makes LifeOS available: paused, with the long-stop disclosure |
 | `server/test/admin-lifecycle.test.ts` | Ship to Store refuses publication of a pre-order product without a window (audit), publishes inside it, and does not gate other products |
-| `server/test/release-authority.test.ts` (P-CR4-1, Store side) | HCG Payments' hold refuses a checkout the Store would allow: no link, order cancelled, product paused on every path, never retried; after the pause Payments is asked again; Payments' release ends the pause at once; other refusals do not pause; client claims refused. The Founding campaign is not shortened by a window inside it |
+| `server/test/release-authority.test.ts` (P-CR4-1, Store side) | HCG Payments' hold refuses a checkout the Store would allow: no link, order cancelled, product paused on every path, never retried; not reopened by time, only when Payments' feed reports the hold closed; Payments' release ends the pause at once; other refusals do not pause; client claims refused. The Founding campaign is not shortened by a window inside it |
+| `server/test/release-authority.test.ts` (withdrawn or moved release, `5f8202d`) | Withdrawn: own reason on every path, survives a restart, existing paid pre-order unchanged and refundable, campaign end unchanged, not reopened two intervals later, nor while HCG Payments is unreachable, nor inside the interval after it reports the release again; reopened after it, with the evidence kept. Moved: paused from the feed before any customer reaches Payments, then withdrawn, then reopened at the first release. A refused time is never authorisation. Repeated refusals wait the interval. Concurrent refused checkouts: no link, one record. The feed's open hold pauses with no checkout. `paymentsRefusalEvidence`: stale, old, unreported, open, contradicting and in-interval answers refused; triggers |
 | `src/pages/ProductShowcase.test.tsx` | Paused state: disabled button, status text, no checkout link |
 | `e2e/lifeos-preorder.spec.ts` | After the Store release the page is paused; after HCG Payments' release it sells |
 
