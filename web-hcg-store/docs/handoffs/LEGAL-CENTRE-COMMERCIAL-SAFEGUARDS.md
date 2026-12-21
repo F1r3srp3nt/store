@@ -3,6 +3,11 @@
 **Authoritative Store handover, version of 21 Dec 2026.** It replaces the 20 Dec 2026 version of this file. The 20 Dec
 reply (§1–§6) is preserved word for word in Appendix A, and its §7 is carried into Part 1 below.
 
+**Status update, 21 Dec 2026 (after Legal Centre's initial review).** RF-S1 is now **FOUNDER-APPROVED (direct)**: the
+founder confirmed it in a Store session on 21 Dec 2026, including unknown-category preservation. The authoritative
+record is FD-RF-S1 in `docs/FOUNDER-DECISION-REGISTER.md`. Only the RF-S1 status lines below changed; the rest of this
+handover is as reviewed.
+
 Coordination only. This handover authorises no implementation, merge, deployment, key ceremony, publication,
 commercial release, paid pre-order, campaign or live payment. Every commercial switch is off. Production runs `main`
 `1768176` (observed 16 Dec 2026). It has payments disabled and offers free HCG Mail downloads only. None of the work
@@ -44,7 +49,7 @@ joint Mac qualification.
 | RA-S2 commercial release authority | Store side (`d243bb5`) | Store suite | Founder directive, 20 Dec 2026: HCG Payments authoritative | PROPOSED PR-1 to PR-5 | HCG Payments `release` field; protected release-authorisation contract (Legal Centre, ERP) |
 | Option A, offers closed during verification | Yes (`d243bb5`) | Store suite, including e2e | **FOUNDER-APPROVED**, 20 Dec 2026 | — | Paused-state wording; procedure for an abandoned verification |
 | RA-S3 durable download evidence | Stages 1–2 (`16c7297`) | Store suite | Directive §4 | — | Stages 3–6 are recorded on the device by the operator |
-| RF-S1 refund notices | No | — | **FOUNDER-APPROVED (relayed)**, 20 Dec 2026 | PROPOSED RF-1 | Payments, ERP and Legal Centre agreement; Legal Centre texts and rule ids |
+| RF-S1 refund notices | No | — | **FOUNDER-APPROVED (direct)**, 21 Dec 2026 (relayed 20 Dec) | PROPOSED RF-1 | Payments, ERP and Legal Centre agreement; Legal Centre texts and rule ids |
 | Revocation endpoints | Yes (upgraded build) | Store suite, rehearsal keys | — | `hcg-license-v1` | Production upgrade **and** key ceremony |
 
 ### 3. RA-S1: non-commercial verification licence
@@ -164,8 +169,9 @@ joint Mac qualification.
 
 ### 7. RF-S1: non-exclusive refund notice channels and original receipt timestamps
 
-- **FOUNDER-APPROVED (relayed).** The HCG LifeOS session relayed this on 20 Dec 2026, verbatim. Confirmation in a
-  Store session is pending:
+- **FOUNDER-APPROVED (direct), 21 Dec 2026** (FD-RF-S1, `docs/FOUNDER-DECISION-REGISTER.md`). The founder confirmed
+  in a Store session the policy below, which the HCG LifeOS session had relayed verbatim on 20 Dec 2026, including
+  unknown-category preservation:
 
   > "I approve HCG Store as the customer-facing entry point for termination, defect and other applicable refund
   > requests under RF-S1. Payments remains responsible for financial execution, ERP for governance and escalation, and
@@ -278,7 +284,7 @@ separate authorisation.
     receipt confirmation; rule ids per category; the deadline rule for `unclassified` notices.
   - F-1 refund-confirmed message; the protected release-authorisation contract; RA-S4.
 - **Founder**
-  - Confirm the relayed RF-S1 decision in a Store session.
+  - ~~Confirm the relayed RF-S1 decision in a Store session.~~ Done 21 Dec 2026 (FD-RF-S1).
   - Checkpoint choice; key Option A or B; partial-refund policy; St-2 mail transport.
   - The abandoned-verification procedure; where monitoring runs.
   - Each activation, separately.

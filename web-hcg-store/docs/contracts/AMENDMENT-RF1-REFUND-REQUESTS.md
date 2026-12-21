@@ -1,13 +1,28 @@
 # Proposed amendment RF-1 to `hcg.store-payments/1`: refund requests with the customer's notice time
 
-Status: **proposal for HCG Payments and HCG Legal Centre. Not agreed, not built.** Date: 20 Dec 2026.
+Status: **the policy is approved directly by the founder (21 Dec 2026, FD-RF-S1 in `docs/FOUNDER-DECISION-REGISTER.md`).
+The contract is a proposal for HCG Payments, HCG ERP and HCG Legal Centre: not agreed, not built.**
+Dates: 20 Dec 2026; updated 21 Dec 2026.
 - Directive basis: founder directive "Commercial release authority" §5 (RF-S1).
 - Earlier references: LC-F29, and `docs/handoffs/LEGAL-CENTRE-COMMERCIAL-SAFEGUARDS.md` §4.
 
-## 0. Founder decision on the entry point (relayed, 20 Dec 2026)
+## 0. Founder decision (relayed 20 Dec 2026; confirmed directly 21 Dec 2026)
 
-The HCG LifeOS session relayed this decision verbatim on 20 Dec 2026. The Store records it as relayed and has not yet
-had it confirmed by the founder in a Store session:
+**Authoritative record: direct founder confirmation, 21 Dec 2026** (FD-RF-S1). The founder confirmed in a Store session
+the policy relayed through HCG LifeOS, including the later correction that unknown categories are preserved. The
+approved principles:
+
+1. HCG Store is a customer-facing entry point, but not the exclusive channel for exercising consumer rights.
+2. HCG ERP handles alternative-channel intake, classification and escalation.
+3. HCG Payments remains responsible for financial execution and reconciliation.
+4. Original notices, receipt timestamps and relevant dispatch timestamps are preserved.
+5. Duplicate notices must not reset deadlines or cause duplicate refunds.
+6. Unknown categories are preserved as unclassified and escalated to ERP.
+7. Legal Centre determines the applicable legal rules, deadlines and customer-facing wording.
+
+Implementation and production activation remain subject to separate approval.
+
+History: the wording HCG LifeOS relayed on 20 Dec 2026, verbatim:
 
 > "I approve HCG Store as the customer-facing entry point for termination, defect and other applicable refund requests
 > under RF-S1. Payments remains responsible for financial execution, ERP for governance and escalation, and Legal
@@ -19,8 +34,8 @@ Roles under the decision:
 | Party | Responsible for |
 | --- | --- |
 | HCG Store | Customer-facing entry point: receives the notice, records its original time, category and channel, relays it unchanged, and shows status |
-| HCG Payments | Financial execution: deadlines, eligibility and the refund itself |
-| HCG ERP | Governance and escalation; receives notices that reach HCG by other channels |
+| HCG Payments | Financial execution and reconciliation: it computes deadlines and eligibility by Legal Centre's rules, makes the refund, and reconciles notices against refunds (§4a) |
+| HCG ERP | Alternative-channel intake, classification of unclassified notices, governance and escalation |
 | HCG Legal Centre | Contractual and statutory requirements, rule ids, and all customer-facing wording |
 
 The decision changed this proposal in these places:
@@ -29,6 +44,8 @@ The decision changed this proposal in these places:
 - (after `96e54ad`) unknown categories are preserved and escalated, not refused (§2b);
 - escalation is ERP's (§4, §5);
 - question 2 in §6 is answered.
+
+- (21 Dec 2026) dispatch timestamps (§2c), no reset of deadlines by duplicates (§2a) and reconciliation (§4a) are added.
 
 Nothing is built or activated by this decision.
 
@@ -92,9 +109,13 @@ Existing records:
 - The Store is not in that path. It never receives, re-times or resubmits such a notice.
 - The Store's order page shows every refund request of the order, whatever its source, from HCG Payments' read-back
   (§4).
-- **The same issue raised twice** (for example by email and in the Store): both notices are kept. The earliest original
-  notice time governs the deadlines. HCG Payments links them to one refund; it never refunds twice. The Store does not
-  discard or merge the later notice.
+- **The same issue raised twice** (for example by email and in the Store): both notices are kept, each with its own
+  original times.
+  - The earliest original notice governs the deadlines. A later duplicate never resets, restarts or extends a deadline.
+  - HCG Payments links the notices (`linked_notices`) to one refund and never refunds twice.
+  - The Store does not discard or merge the later notice.
+  - Whether two notices concern the same issue is decided by ERP (classification) and HCG Payments (financial
+    linking), never by the Store.
 
 ## 2b. Unknown or unclassifiable categories: preserved and escalated to ERP
 
@@ -113,6 +134,22 @@ could prejudice the customer's rights.
 - **Deadlines.** The deadline still runs from the original `notice_received_at`. Until the notice is classified,
   HCG Payments applies the rule Legal Centre names for unclassified notices (§6, question 6).
 
+## 2c. Timestamps that are preserved
+
+Each timestamp is recorded once, by the system that observed it, and never rewritten. Legal Centre decides which one a
+given rule uses. For example, a rule may count a notice as given when it was dispatched, not when it was received.
+
+| Timestamp | Meaning | Recorded by |
+| --- | --- | --- |
+| `notice_received_at` | When HCG first received the notice | The Store (its server clock) for Store notices; ERP for other channels |
+| `notice_dispatched_at` | When the customer sent it, where that is evidenced. Examples: an email's sending time, a postmark date. For a Store form it is not separately evidenced and is the same as receipt (`dispatch_basis: "web-form"`) | ERP for other channels, with `dispatch_basis` (`email-header`, `postmark`, `web-form`, `not-evidenced`). Never a client-supplied time for Store notices |
+| Receipt confirmation sent | When HCG sent the customer its confirmation of receipt | The sending system, in its append-only log (Store: `order_events` `refund_notice_receipt_sent`) |
+| Relayed and acknowledged | When the notice was sent to HCG Payments and when HCG Payments acknowledged it | Store or ERP (`refund_notice_relayed`, `refund_notice_acknowledged`) |
+| Outcome notified | When the customer was told the outcome | The sending system |
+
+The original notice content (category, `stated_category`, `details`) is kept as received, alongside any later
+classification.
+
 ## 3. Store → Payments
 
 `POST /v1/store-orders/payment-requests/:id/refund-requests`, signed like every Store request. Header
@@ -123,6 +160,8 @@ could prejudice the customer's rights.
   "notice_id": "rfn_…",
   "source": "store",
   "notice_received_at": "2027-01-10T09:15:02.123Z",
+  "notice_dispatched_at": "2027-01-10T09:15:02.123Z",
+  "dispatch_basis": "web-form",
   "category": "withdraw",
   "stated_category": null,
   "channel": "store-order-page",
@@ -176,6 +215,18 @@ signed event `refund_request.updated` carry the same object:
 - Deadlines are shown only as HCG Payments computed them.
 - Customer wording is subject to Legal Centre approval.
 
+## 4a. Reconciliation (HCG Payments)
+
+HCG Payments reconciles notices against refunds and reports discrepancies to HCG ERP. The proposed cadence is daily.
+- Every notice the Store or ERP relayed exists at HCG Payments, with identical `notice_received_at`,
+  `notice_dispatched_at` and category.
+- Every refund traces to at least one notice or rule (for example the long-stop refund).
+- No notice group has more than one refund for the same amount owed.
+- No deadline is later than the rule computed from the earliest linked notice.
+
+The Store provides a read-only export of its notice records for this, ids and timestamps only. Any discrepancy is an
+ERP escalation, never an automatic correction.
+
 ## 5. When HCG Payments is unreachable or slow
 
 1. The Store records the notice and confirms receipt to the customer at once, with `notice_received_at`. This wording
@@ -199,6 +250,9 @@ signed event `refund_request.updated` carry the same object:
    (proposed: HCG Payments carries ERP's status in `escalation`, so the Store has one counterpart).
 6. **Legal Centre:** which deadline rule applies to an `unclassified` notice until ERP has classified it? The Store
    proposes the customer-favourable reading: the earliest deadline among the categories it could belong to.
+7. **Legal Centre:** for each category, does the rule use the dispatch time or the receipt time (§2c)? What evidence of
+   dispatch is acceptable for each channel?
+8. **HCG Payments:** the reconciliation cadence, and the report format to ERP (§4a).
 
 ## 7. Store tests when it is built
 
@@ -211,6 +265,11 @@ signed event `refund_request.updated` carry the same object:
 - an unknown or "something else" category is preserved verbatim as `unclassified` and escalated to ERP, never refused
   or mapped;
 - a notice from another source shows on the order page with its own original time, and the Store never re-times it;
-- two notices for the same issue: both kept, the earliest time shown as governing;
+- two notices for the same issue: both kept, the earliest time shown as governing, and a later duplicate never resets
+  or extends a deadline;
+- `notice_dispatched_at` and `dispatch_basis` are preserved as recorded, and a client-supplied dispatch time is
+  ignored;
+- the receipt-confirmation and relay timestamps are recorded once;
+- the notice export used for reconciliation matches the Store's records;
 - no duplicate financial records;
 - a refund is shown as confirmed only with `confirmed_at`.
