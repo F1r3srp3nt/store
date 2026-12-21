@@ -294,6 +294,11 @@ const REASON_TEXT: Record<string, string> = {
   no_server: "Pre-orders open once HCG approves the commercial launch. Nothing can be bought or charged yet.",
   // Customer-facing wording subject to Legal Centre approval (docs/RELEASE-AUTHORITY.md).
   release_verification: "New purchases are paused while the release is verified. Existing orders, cancellations and refunds are not affected. Nothing can be bought or charged now.",
+  // HCG Payments' temporary release hold, a withdrawn release and a moved release date (docs/RELEASE-AUTHORITY.md §2.9).
+  // Drafts, subject to Legal Centre approval; none promises a date.
+  release_hold: "New purchases are temporarily closed while the release is confirmed by the payment service. Existing orders, cancellations and refunds are not affected. Nothing can be bought or charged now.",
+  release_withdrawn: "New purchases are paused while the release is reviewed. Existing orders, cancellations and refunds are not affected. Nothing can be bought or charged now.",
+  release_date_changed: "New purchases are paused while the release date is confirmed. Existing orders, their terms, cancellations and refunds are not affected. Nothing can be bought or charged now.",
 };
 
 /**

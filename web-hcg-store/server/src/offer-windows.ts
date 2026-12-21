@@ -50,6 +50,11 @@ export const PaymentsOfferSchema = z.object({
    * (today's HCG Payments) means "not reported": the Store then treats the product as not commercially released.
    */
   release: z.object({ state: z.enum(["not_released", "released"]), released_at: z.string().max(40).nullable() }).optional(),
+  /**
+   * HCG Payments' LC-F30 release hold (Payments `32e88b0`, PR-4): whether new purchases of the product are closed by an
+   * open hold. Absent means "not reported": the Store then never treats a hold as ended (release-authority.ts).
+   */
+  release_hold: z.object({ open: z.boolean(), opened_at: z.string().max(40).nullable() }).optional(),
 });
 export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
 export const PaymentsOffersListSchema = z.object({ object: z.literal("list"), data: z.array(PaymentsOfferSchema).max(500) });
@@ -82,6 +87,18 @@ export interface CommercialRelease {
 }
 export type ReleaseResolver = (productId: string, now: number) => CommercialRelease;
 
+/**
+ * What one HCG Payments answer says about a product's release (release-authority.ts): the release, its hold and when
+ * the answer was read. `hold` is "unknown" unless every listed offer of the product reports the same hold.
+ */
+export interface PaymentsReleaseView {
+  release: CommercialRelease;
+  hold: "open" | "closed" | "unknown";
+  /** When the Store read this answer (null: never read). */
+  readAt: number | null;
+}
+export type PaymentsReleaseViewResolver = (productId: string, now: number) => PaymentsReleaseView;
+
 /** How old a snapshot may be before the Store stops selling authority offers. */
 export const OFFERS_MAX_AGE_MS = 5 * 60_000;
 /** Order creation refreshes a snapshot older than this first (purchases near a boundary use a recent view). */
@@ -95,6 +112,8 @@ export class OfferWindows {
   /** The latest campaign end seen per HCG Payments price: an end may be extended, never shortened. */
   private readonly endsSeen = new Map<string, number>();
   lastError: string | null = null;
+  /** Called after each successful read of HCG Payments' offers (release-authority.ts observes releases and holds). */
+  onSnapshot: ((at: number) => void) | null = null;
 
   constructor(
     private readonly fetchOffers: () => Promise<unknown>,
@@ -122,6 +141,12 @@ export class OfferWindows {
         }
         this.snapshot = { at: this.now(), byOffer, byPrice };
         this.lastError = null;
+        try {
+          this.onSnapshot?.(this.snapshot.at);
+        } catch (e) {
+          // Observing never makes a snapshot unusable; a failed observation leaves every pause as it was.
+          this.lastError = `release observation failed: ${e instanceof Error ? e.message.slice(0, 160) : "error"}`;
+        }
       } catch (e) {
         this.lastError = e instanceof Error ? e.message.slice(0, 200) : "offers_unavailable";
       } finally {
@@ -158,6 +183,17 @@ export class OfferWindows {
     // Released means released when HCG Payments answered (5 s for clocks): a future or missing time is not a release.
     if (!Number.isFinite(at) || at > this.snapshot.at + 5_000) return unknown("release_inconsistent");
     return { state: "released", releasedAt: new Date(at).toISOString() };
+  };
+
+  /** HCG Payments' release, its hold, and when that answer was read (release-authority.ts). */
+  releaseViewOf: PaymentsReleaseViewResolver = (productId, now) => {
+    const release = this.releaseOf(productId, now);
+    if (!this.snapshot) return { release, hold: "unknown", readAt: null };
+    const entries = [...this.snapshot.byOffer.values()].flat().filter((x) => x.store_product_id === productId);
+    const stale = now - this.snapshot.at > this.maxAgeMs;
+    const holds = entries.map((x) => x.release_hold?.open);
+    const hold = stale || !entries.length || holds.some((x) => x === undefined) ? "unknown" : holds.every((x) => x === false) ? "closed" : holds.every((x) => x === true) ? "open" : "unknown";
+    return { release, hold, readAt: this.snapshot.at };
   };
 
   /** HCG Payments' window for an authority offer at `now`, checked against the Store's own offer. */
@@ -238,6 +274,8 @@ export const SimulatedOffersFileSchema = z.strictObject({
     afterCampaign: z.string().nullable().default(null),
     /** Test only: HCG Payments' reported commercial release of the offer's product (absent: not reported). */
     release: z.strictObject({ state: z.enum(["not_released", "released"]), releasedAt: z.string().datetime({ offset: true }).nullable() }).optional(),
+    /** Test only: HCG Payments' LC-F30 release hold for the offer's product (absent: not reported). */
+    releaseHold: z.strictObject({ open: z.boolean(), openedAt: z.string().datetime({ offset: true }).nullable() }).optional(),
   })),
 });
 
@@ -262,6 +300,7 @@ export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSche
         campaign: f.campaign ? { starts: "commercial_opening" as const, duration_calendar_days: f.campaign.durationCalendarDays, opened_at: iso(f.campaign.openedAt), ends_at: f.campaign.openedAt ? until : null } : null,
         after_campaign: f.afterCampaign, commercial_status: o.status,
         ...(f.release ? { release: { state: f.release.state, released_at: f.release.releasedAt === null ? null : new Date(Date.parse(f.release.releasedAt)).toISOString() } } : {}),
+        ...(f.releaseHold ? { release_hold: { open: f.releaseHold.open, opened_at: iso(f.releaseHold.openedAt) } } : {}),
       }];
     }),
   };

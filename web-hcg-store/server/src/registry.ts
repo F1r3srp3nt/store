@@ -3,7 +3,7 @@
  * protected artifacts. Offers and artifacts live ONLY on the server, so a browser can never
  * choose a price or a file location.
  */
-import type { OfferWindowResolver, ReleaseResolver } from "./offer-windows";
+import type { OfferWindowResolver, PaymentsReleaseViewResolver, ReleaseResolver } from "./offer-windows";
 import type { SalesPause } from "./release-authority";
 import { existsSync, readFileSync } from "node:fs";
 import { entitlementKeyProblem } from "./entitlement-keys";
@@ -165,8 +165,8 @@ export interface Registry {
    * set at start by the server. Every purchase path checks it through offerSellable.
    */
   salesPause?: (productId: string, now: number) => SalesPause | null;
-  /** When HCG Payments last refused a purchase of a product with its release hold (release-authority.ts). In memory. */
-  paymentsReleaseHolds?: Map<string, number>;
+  /** HCG Payments' release, its hold and when that answer was read (offer-windows.ts releaseViewOf); absent: never authorised. */
+  releaseView?: PaymentsReleaseViewResolver;
   offers: Offer[];
   artifacts: ProtectedArtifact[];
   warnings: string[];

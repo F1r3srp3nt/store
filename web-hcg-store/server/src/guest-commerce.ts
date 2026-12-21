@@ -42,7 +42,7 @@ import {
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
 } from "./payments-contract";
 import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerSellable, offerWindow, productReleased, type Offer, type Registry } from "./registry";
-import { notePaymentsReleaseHold } from "./release-authority";
+import { customerPauseReason, notePaymentsRefusal, observePaymentsRelease } from "./release-authority";
 import { existsSync, readFileSync } from "node:fs";
 import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
@@ -313,6 +313,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     registry.windows = offerWindows.windowOf;
     // Commercial release authority (release-authority.ts): HCG Payments' release of the product, never the Store's.
     registry.release = offerWindows.releaseOf;
+    // HCG Payments' hold, withdrawn or moved release (release-authority.ts): observed on every read of its offers.
+    registry.releaseView = offerWindows.releaseViewOf;
+    offerWindows.onSnapshot = (at) => observePaymentsRelease(db, registry, at);
     void offerWindows.refresh();
   }
   /** Before reading offer windows for a page or a checkout: HCG Payments' view no older than `maxAge`. */
@@ -820,7 +823,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     // Paused only because HCG Payments' release is not (yet) confirmed in the Store's view, or because of HCG Payments'
     // hold: ask HCG Payments once more (a release it confirmed moments ago is seen at once). A failed read keeps it.
     const waiting = pauseOf(offer.productId)?.reason;
-    if ((waiting === "release_not_confirmed" || waiting === "payments_release_hold") && (offerWindows?.snapshotAge() ?? 0) > 1000) await offerWindows?.refresh();
+    if ((waiting === "release_not_confirmed" || waiting === "payments_release_hold" || waiting === "release_authorization_withdrawn" || waiting === "release_timestamp_changed") && (offerWindows?.snapshotAge() ?? 0) > 1000) await offerWindows?.refresh();
     if (pauseOf(offer.productId)) return pausedRefusal(res);
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
@@ -966,10 +969,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       // a while instead of letting customers try again and again. Never a successful-looking order.
       if (!(e instanceof GatewayError) || e.status >= 500) paymentsDegradedUntil = now() + PAYMENTS_DEGRADED_MS;
       transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code: e instanceof GatewayError ? e.code : "error" }));
-      // HCG Payments' release hold (LC-F30): it refused the purchase on its own authority. The Store pauses the product
-      // for a while (no purchase path offers it) and answers as for its own pause. It never retries or falls back.
-      if (e instanceof GatewayError && e.status === 409 && e.code === "purchases_closed_for_release") {
-        notePaymentsReleaseHold(registry, o.product_id, now());
+      // HCG Payments' release hold (LC-F30) or a withdrawn or moved release (PR-5): it refused the purchase on its own
+      // authority. The Store pauses the product on every path until HCG Payments affirmatively authorises it again
+      // (release-authority.ts), and answers as for its own pause. It never retries or falls back.
+      if (e instanceof GatewayError && e.status === 409 && (e.code === "purchases_closed_for_release" || e.code === "release_withdrawn")) {
+        // One read of HCG Payments' offers (never a new payment request) tells a withdrawn release from a moved one.
+        const refusedAt = now();
+        await offerWindows?.refresh();
+        notePaymentsRefusal(db, registry, o.product_id, e.code, refusedAt, now());
         return pausedRefusal(res, setCookie);
       }
       const status = e instanceof GatewayError && e.status < 500 ? 409 : 503;
@@ -1817,7 +1824,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (cand) {
       const pre = isPreorder(cand);
       // Option A: the listing stays, with its real terms and dates; nothing can be bought while the release is verified.
-      if (pauseOf(product.id)) return { state: "paused", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: "release_verification", ...extra, interestConsent: null };
+      // The reason says which pause it is (verification, HCG Payments' hold, a withdrawn or a moved release); none gives a date.
+      const paused = pauseOf(product.id);
+      if (paused) return { state: "paused", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: customerPauseReason(paused.reason), ...extra, interestConsent: null };
       const canStart = ready && (!pre || preordersAvailable);
       if (canStart && !paymentsDegraded()) return { state: pre ? "preorder-open" : "available", offerId: cand.id, preorder: disclosure(cand), interestRegistration: false, reason: null, ...extra, interestConsent: null };
       return { state: "preorder-unavailable", offerId: cand.id, preorder: disclosure(cand), interestRegistration: interest, reason: paymentsDegraded() ? "payments_unavailable" : !ready ? "checkout_not_available" : "preorders_not_supported_by_payments", ...extra };

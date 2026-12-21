@@ -1081,6 +1081,39 @@ const MIGRATIONS: string[] = [
      WHEN OLD.closed_at IS NOT NULL OR NEW.closed_at IS NULL OR NEW.id IS NOT OLD.id OR NEW.product_id IS NOT OLD.product_id
        OR NEW.opened_at IS NOT OLD.opened_at OR NEW.opened_by IS NOT OLD.opened_by OR NEW.reason IS NOT OLD.reason
      BEGIN SELECT RAISE(ABORT, 'a release-verification window can only be closed, once'); END;`,
+  // 31: HCG Payments' release refusals and the first commercial release the Store saw (release-authority.ts,
+  // docs/RELEASE-AUTHORITY.md §2.9; founder, 21 Dec 2026). A product HCG Payments refused (409 purchases_closed_for_release
+  // or release_withdrawn), or whose release HCG Payments' feed shows held, withdrawn or moved, stays paused until a later,
+  // fresh HCG Payments answer affirmatively authorises it again: never because time passed, never across a restart.
+  // Both tables are kept forever. The first release is written once. A refusal record is closed once, with the HCG
+  // Payments answer that closed it; a later refusal is a new row.
+  `CREATE TABLE payments_release_first_reports (
+     product_id TEXT PRIMARY KEY,
+     released_at TEXT NOT NULL,
+     first_seen_at INTEGER NOT NULL
+   );
+   CREATE TRIGGER payments_release_first_reports_no_delete BEFORE DELETE ON payments_release_first_reports BEGIN SELECT RAISE(ABORT, 'the first reported release is kept'); END;
+   CREATE TRIGGER payments_release_first_reports_no_update BEFORE UPDATE ON payments_release_first_reports BEGIN SELECT RAISE(ABORT, 'the first reported release is never changed'); END;
+   CREATE TABLE payments_release_refusals (
+     id TEXT PRIMARY KEY CHECK (id LIKE 'prr_%'),
+     product_id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('release_hold', 'release_withdrawn', 'release_timestamp_changed')),
+     source TEXT NOT NULL CHECK (source IN ('checkout_refusal', 'offers_feed')),
+     opened_at INTEGER NOT NULL,
+     last_seen_at INTEGER NOT NULL,
+     refusals INTEGER NOT NULL DEFAULT 0 CHECK (refusals >= 0),
+     released_at_seen TEXT,
+     repeated INTEGER NOT NULL DEFAULT 0 CHECK (repeated IN (0, 1)),
+     cleared_at INTEGER,
+     clearing_evidence TEXT,
+     CHECK ((cleared_at IS NULL AND clearing_evidence IS NULL) OR (cleared_at IS NOT NULL AND clearing_evidence IS NOT NULL))
+   );
+   CREATE UNIQUE INDEX payments_release_refusals_one_open ON payments_release_refusals (product_id) WHERE cleared_at IS NULL;
+   CREATE TRIGGER payments_release_refusals_no_delete BEFORE DELETE ON payments_release_refusals BEGIN SELECT RAISE(ABORT, 'release refusals are kept'); END;
+   CREATE TRIGGER payments_release_refusals_closed_frozen BEFORE UPDATE ON payments_release_refusals
+     WHEN OLD.cleared_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.product_id IS NOT OLD.product_id OR NEW.opened_at IS NOT OLD.opened_at
+       OR NEW.source IS NOT OLD.source OR NEW.last_seen_at < OLD.last_seen_at OR NEW.refusals < OLD.refusals
+     BEGIN SELECT RAISE(ABORT, 'a closed release refusal is never changed'); END;`,
 ];
 
 /**

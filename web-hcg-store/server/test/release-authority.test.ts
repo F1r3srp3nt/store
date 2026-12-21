@@ -10,7 +10,9 @@
  *   - HCG Payments unavailable or contradictory;
  *   - authorized reopening after commercial release;
  *   - the Founding campaign's original rules;
- *   - HCG Payments' release hold as an independent layer (P-CR4-1, Store side; LC-F30 409 purchases_closed_for_release).
+ *   - HCG Payments' release hold as an independent layer (P-CR4-1, Store side; LC-F30 409 purchases_closed_for_release);
+ *   - a withdrawn or moved release (409 release_withdrawn, PR-5; founder, 21 Dec 2026): kept apart from the hold, never
+ *     reopened by time alone, reopened only on HCG Payments' affirmative, current answer.
  * The offers are TEST copies with an approved pre-order policy; the shipped offers stay announced.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -18,9 +20,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadLegalLibrary } from "../src/legal";
-import { OfferWindows, type PaymentsOffer } from "../src/offer-windows";
+import { OfferWindows, type PaymentsOffer, type PaymentsReleaseView } from "../src/offer-windows";
 import { GatewayError, signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
-import { closeReleaseWindow, listReleaseWindows, openReleaseWindow, PAYMENTS_RELEASE_HOLD_PAUSE_MS, publicationGuard, ReleaseWindowError, releaseStages, salesPauseOf } from "../src/release-authority";
+import {
+  closeReleaseWindow, listPaymentsRefusals, listReleaseWindows, openPaymentsRefusalOf, openReleaseWindow, PAYMENTS_RELEASE_EVIDENCE_MAX_AGE_MS, PAYMENTS_RELEASE_REEVALUATION_MS,
+  paymentsRefusalEvidence, publicationGuard, ReleaseWindowError, releaseStages, salesPauseOf, type PaymentsRefusalRow,
+} from "../src/release-authority";
 import { ROOT, startHarness, type Client, type Harness } from "./harness";
 
 type Json = Record<string, any>;
@@ -41,15 +46,21 @@ const AT_RELEASE = { mode: "at-release", acknowledgement: true };
 const OPERATOR = "Founder (TEST)";
 
 type Release = { state: "not_released" | "released"; releasedAt: string | null } | undefined;
-/** The simulated HCG Payments offers feed (re-read on every refresh). `release` is what HCG Payments reports. */
-function feed(release: Release | [Release, Release] = undefined) {
+type Hold = { open: boolean; openedAt: string | null } | undefined;
+const HOLD_CLOSED: Hold = { open: false, openedAt: null };
+/**
+ * The simulated HCG Payments offers feed (re-read on every refresh). `release` is what HCG Payments reports; `hold` its
+ * LC-F30 release hold (absent: not reported, as before Payments `32e88b0`).
+ */
+function feed(release: Release | [Release, Release] = undefined, hold: Hold = undefined) {
   const dir = mkdtempSync(join(tmpdir(), "hcg-store-release-authority-"));
   const path = join(dir, "offers.json");
-  const write = (r: Release | [Release, Release], founding = { validUntil: END }) => {
+  const write = (r: Release | [Release, Release], founding: { validUntil: string } = { validUntil: END }, hl: Hold = hold) => {
     const [rf, rs] = Array.isArray(r) ? r : [r, r];
+    const h = hl ? { releaseHold: hl } : {};
     writeFileSync(path, JSON.stringify({ offers: [
-      { offerId: FOUNDING.id, priceId: "price_founding", validFrom: null, validUntil: founding.validUntil, campaign: null, afterCampaign: null, ...(rf ? { release: rf } : {}) },
-      { offerId: STANDARD.id, priceId: "price_standard", validFrom: founding.validUntil, validUntil: null, campaign: null, afterCampaign: null, ...(rs ? { release: rs } : {}) },
+      { offerId: FOUNDING.id, priceId: "price_founding", validFrom: null, validUntil: founding.validUntil, campaign: null, afterCampaign: null, ...(rf ? { release: rf } : {}), ...h },
+      { offerId: STANDARD.id, priceId: "price_standard", validFrom: founding.validUntil, validUntil: null, campaign: null, afterCampaign: null, ...(rs ? { release: rs } : {}), ...h },
     ] }));
   };
   write(release);
@@ -58,11 +69,13 @@ function feed(release: Release | [Release, Release] = undefined) {
 
 let h: Harness | undefined;
 let feedDir: string | undefined;
+let feedFile: ReturnType<typeof feed> | undefined;
 afterEach(async () => {
   await h?.stop();
   h = undefined;
   if (feedDir) rmSync(feedDir, { recursive: true, force: true });
   feedDir = undefined;
+  feedFile = undefined;
 });
 const body = async (r: Response) => (await r.json()) as Json;
 async function start(f: ReturnType<typeof feed>, extra: Parameters<typeof startHarness>[0] = {}) {
@@ -444,7 +457,8 @@ describe("HCG Payments' release hold: an independent layer (P-CR4-1, Store side)
   it("refuses a checkout the Store itself would allow: no link, order cancelled, product paused, never retried", async () => {
     let refuse = false;
     let asked = 0;
-    await start(feed(), { guestHooks: { beforeGatewayCreate: () => { if (refuse) { asked++; throw hold(); } } } });
+    feedFile = feed();
+    await start(feedFile, { guestHooks: { beforeGatewayCreate: () => { if (refuse) { asked++; throw hold(); } } } });
     const c = h!.anonymous();
     // An order started before HCG Payments' hold: unaffected by it.
     const before = await body(await order(c));
@@ -473,13 +487,17 @@ describe("HCG Payments' release hold: an independent layer (P-CR4-1, Store side)
     expect(asked).toBe(1);
     // The order begun before the hold keeps its terms and can still be paid (HCG Payments decides that payment).
     expect(row(before.orderId)).toMatchObject({ status: "awaiting_payment", amount: 69900, delivery_mode: "at-release" });
-    // After the pause the Store asks HCG Payments again: still held, still refused; once its hold has ended, sold.
-    h!.clock.advance(PAYMENTS_RELEASE_HOLD_PAUSE_MS / 1000 + 1);
+    // Time alone never reopens (founder, 21 Dec 2026): long after the refusal the product is still paused and HCG
+    // Payments is not asked again, because its feed does not report the hold (not reported is not closed).
+    h!.clock.advance((2 * PAYMENTS_RELEASE_REEVALUATION_MS) / 1000 + 1);
     expect((await order(h!.anonymous())).status).toBe(409);
-    expect(asked).toBe(2);
-    h!.clock.advance(PAYMENTS_RELEASE_HOLD_PAUSE_MS / 1000 + 1);
+    expect(asked).toBe(1);
+    // HCG Payments' affirmative, current answer: its feed now reports the hold closed. Sold again.
+    feedFile!.write(undefined, undefined, HOLD_CLOSED);
+    h!.clock.advance(2);
     refuse = false;
     expect((await order(h!.anonymous())).status).toBe(201);
+    expect(listPaymentsRefusals(h!.db, "hcg-lifeos").map((r) => [r.kind, r.refusals, !!r.cleared_at])).toEqual([["release_hold", 1, true]]);
   });
 
   it("HCG Payments' confirmed release ends the Store's hold pause at once (its hold ends by itself at that release)", async () => {
@@ -489,8 +507,9 @@ describe("HCG Payments' release hold: an independent layer (P-CR4-1, Store side)
     expect((await order(h!.anonymous())).status).toBe(409);
     expect(salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now())).toMatchObject({ reason: "payments_release_hold" });
     storeRelease();
-    f.write({ state: "released", releasedAt: "2026-12-20T11:59:00Z" });
+    f.write({ state: "released", releasedAt: "2026-12-20T11:59:00Z" }, undefined, HOLD_CLOSED);
     // The checkout re-reads HCG Payments itself (its snapshot is older than a second): no wait for the page refresh.
+    // A first hold, ended by HCG Payments' current answer (released, hold closed), needs no re-evaluation interval.
     h!.clock.advance(2);
     const r = await order(h!.anonymous(), { delivery: { mode: "immediate", consent: true, acknowledgement: true } });
     expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
@@ -507,6 +526,222 @@ describe("HCG Payments' release hold: an independent layer (P-CR4-1, Store side)
     // A client claiming a release or "not paused" is refused outright (strict body); a plain order is sold.
     expect((await order(h!.anonymous(), { extra: { salesPaused: null, release: { state: "released" } } })).status).toBe(400);
     expect((await order(h!.anonymous())).status).toBe(201);
+  });
+});
+
+// ------------------------------------------------------------------ withdrawn or moved release (PR-5)
+
+describe("HCG Payments' withdrawn or moved release (409 release_withdrawn; founder, 21 Dec 2026)", () => {
+  const R1 = "2026-12-20T11:00:00.000Z";
+  const R2 = "2026-12-20T11:30:00.000Z";
+  const I = PAYMENTS_RELEASE_REEVALUATION_MS / 1000;
+  const IMMEDIATE = { delivery: { mode: "immediate", consent: true, acknowledgement: true } };
+  const withdrawn = () => new GatewayError(409, "release_withdrawn", "New purchases of this product are closed: its reported release is under review.");
+  const holdErr = () => new GatewayError(409, "purchases_closed_for_release", "New purchases of this product are closed until HCG Payments confirms its release.");
+  const pause = () => salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now());
+  const refusals = () => listPaymentsRefusals(h!.db, "hcg-lifeos");
+
+  it("withdrawn: its own reason on every path; existing orders, refunds and the campaign kept; never reopened by time; reopened only on HCG Payments' current answer", async () => {
+    let refuse = false;
+    let asked = 0;
+    const f = feed(undefined, HOLD_CLOSED);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { if (refuse) { asked++; throw withdrawn(); } } } });
+    const c = h!.anonymous();
+    // A paid pre-order from before the release: its terms and deadlines are locked and must survive everything below.
+    const pre = await body(await order(c));
+    await pay(c, pre.checkoutUrl);
+    const terms = (id: string) => { const x = row(id); return [x.status, x.amount, x.delivery_mode, x.preorder_long_stop, x.preorder_expected_delivery, x.terms_version]; };
+    const kept = terms(pre.orderId);
+    const endOf = async () => (await publicOffers(h!.anonymous())).find((o) => o.id === FOUNDING.id)?.availableUntil ?? null;
+    const end = await endOf();
+    // HCG Payments confirms its commercial release (R1): the Store records it as the first release it was told of.
+    f.write({ state: "released", releasedAt: R1 });
+    h!.clock.advance(2);
+    await refresh();
+    expect(releaseStages(h!.db, reg(), "hcg-lifeos", h!.clock.now()).firstReportedRelease).toBe(R1);
+    // HCG Payments withdraws it. The Store's view is still the earlier (stale) one, so the Store would sell; HCG Payments
+    // refuses on its own authority.
+    f.write({ state: "not_released", releasedAt: null });
+    refuse = true;
+    const r = await order(h!.anonymous(), IMMEDIATE);
+    expect(r.status).toBe(409);
+    const b = await body(r);
+    expect(b).toMatchObject({ error: { code: "release_verification" } });
+    expect(b.checkoutUrl).toBeUndefined();
+    expect(asked).toBe(1);
+    const refused = h!.db.prepare("SELECT id, status FROM orders WHERE id != ? ORDER BY created_at DESC LIMIT 1").get(pre.orderId) as Json;
+    expect(refused.status).toBe("cancelled");
+    expect(JSON.parse((h!.db.prepare("SELECT detail FROM order_events WHERE order_id = ? ORDER BY id DESC LIMIT 1").get(refused.id) as Json).detail)).toMatchObject({ code: "release_withdrawn" });
+    // Kept apart from a hold and from a moved date, internally and for customers. No date is given.
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    expect(refusals().map((x) => [x.kind, x.refusals, x.cleared_at])).toEqual([["release_withdrawn", 1, null]]);
+    expect(await commerce(h!.anonymous())).toMatchObject({ state: "paused", reason: "release_withdrawn" });
+    expect((await guestOffers(h!.anonymous())).every((o) => o.purchasable === false && o.salesPaused === "release_authorization_withdrawn")).toBe(true);
+    expect((await publicOffers(h!.anonymous())).every((o) => o.purchasable === false && o.salesPaused === "release_authorization_withdrawn")).toBe(true);
+    const signedIn = await h!.signIn({ sub: "user-withdrawn", email: "withdrawn@example.test", name: "Withdrawn" });
+    expect(await body(await signedIn.post("/api/v1/checkout", { offerId: FOUNDING.id }))).toMatchObject({ error: { code: "release_verification" } });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(asked).toBe(1); // never retried: no request reaches HCG Payments while paused
+    // A restart keeps it: the record is in the database, and without a current HCG Payments answer nothing authorises.
+    expect(salesPauseOf(h!.db, { ...reg(), release: undefined, releaseView: undefined }, "hcg-lifeos", h!.clock.now())).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // Existing orders, their terms, the refund right and the campaign are untouched.
+    expect(terms(pre.orderId)).toEqual(kept);
+    expect(await endOf()).toBe(end);
+    const cancel = await c.post(`/api/v1/orders/${pre.orderId}/cancel-preorder`, { confirm: true });
+    expect(cancel.status, JSON.stringify(await cancel.clone().json())).toBe(202);
+    expect(row(pre.orderId)).toMatchObject({ status: "refunded" });
+    // Time alone never reopens: two intervals later HCG Payments still reports it withdrawn, so it stays paused.
+    h!.clock.advance(2 * I + 1);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // HCG Payments unavailable: nothing it said earlier authorises anything.
+    f.broken();
+    h!.clock.advance(60);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // HCG Payments reports R1 again: a current answer, but inside the re-evaluation interval after the last observed
+    // withdrawal. Still paused.
+    f.write({ state: "released", releasedAt: R1 });
+    h!.clock.advance(60);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // After the interval, on a fresh answer (the checkout reads HCG Payments itself): authorised, sold again.
+    h!.clock.advance(I);
+    refuse = false;
+    const sold = await order(h!.anonymous(), IMMEDIATE);
+    expect(sold.status, JSON.stringify(await sold.clone().json())).toBe(201);
+    const [rec] = refusals();
+    expect(rec!.cleared_at).not.toBeNull();
+    expect(JSON.parse(rec!.clearing_evidence!)).toMatchObject({ source: "hcg-payments", hold: "closed", release: { state: "released", releasedAt: R1 } });
+    expect(await endOf()).toBe(end);
+  });
+
+  it("moved release date: seen in HCG Payments' feed before any customer reaches it, kept apart, never reopened by time, reopened at the reported release", async () => {
+    let asked = 0;
+    const f = feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { asked++; } } });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(201);
+    expect(asked).toBe(1);
+    f.write({ state: "released", releasedAt: R2 });
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    expect(refusals().map((x) => [x.kind, x.source, x.refusals])).toEqual([["release_timestamp_changed", "offers_feed", 0]]);
+    expect(await commerce(h!.anonymous())).toMatchObject({ state: "paused", reason: "release_date_changed" });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(asked).toBe(1);
+    // Time alone: still the moved date, still paused.
+    h!.clock.advance(2 * I);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    // Withdrawn after being moved: the record follows HCG Payments' latest answer.
+    f.write({ state: "not_released", releasedAt: null });
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // The reported release again, observed after the interval: sold.
+    f.write({ state: "released", releasedAt: R1 });
+    h!.clock.advance(I + 1);
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(201);
+    expect(refusals().map((x) => [x.kind, !!x.cleared_at])).toEqual([["release_withdrawn", true]]);
+  });
+
+  it("a release HCG Payments refuses while still reporting it is never taken as its authorisation", async () => {
+    let asked = 0;
+    const f = feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { asked++; throw withdrawn(); } } });
+    // HCG Payments first reported another time than the one this Store saw; it refuses while its feed says R1.
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(refusals().map((x) => [x.kind, x.released_at_seen])).toEqual([["release_timestamp_changed", R1]]);
+    h!.clock.advance(3 * I);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(asked).toBe(1);
+  });
+
+  it("repeated refusals: after a quick reopen on HCG Payments' answer, the next refusal waits the re-evaluation interval", async () => {
+    let refuse = true;
+    let asked = 0;
+    await start(feed(undefined, HOLD_CLOSED), { guestHooks: { beforeGatewayCreate: () => { asked++; if (refuse) throw holdErr(); } } });
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(pause()).toMatchObject({ reason: "payments_release_hold" });
+    // HCG Payments' feed (read after the refusal) says its hold is closed: a first hold reopens on that answer at once,
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(asked).toBe(2);
+    // but HCG Payments refused again. From now on its answer counts only after the interval.
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(asked).toBe(2);
+    h!.clock.advance(I - 10);
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(asked).toBe(2);
+    refuse = false;
+    h!.clock.advance(20);
+    expect((await order(h!.anonymous())).status).toBe(201);
+    expect(refusals().map((x) => [x.kind, x.repeated, !!x.cleared_at])).toEqual([["release_hold", 0, true], ["release_hold", 1, true]]);
+  });
+
+  it("concurrent checkouts refused by HCG Payments: no link, every order cancelled, one record", async () => {
+    let asked = 0;
+    await start(feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED), { guestHooks: { beforeGatewayCreate: () => { asked++; throw withdrawn(); } } });
+    const rs = await Promise.all([0, 1, 2, 3].map(() => order(h!.anonymous(), IMMEDIATE)));
+    expect(rs.map((r) => r.status)).toEqual([409, 409, 409, 409]);
+    expect((h!.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status IN ('awaiting_payment', 'payment_processing', 'payment_confirmed')").get() as { n: number }).n).toBe(0);
+    const open = refusals().filter((x) => x.cleared_at === null);
+    expect(open).toHaveLength(1);
+    expect(open[0]!.refusals).toBe(asked);
+  });
+
+  it("HCG Payments' feed reporting its hold open pauses the product as a hold, with no checkout attempt", async () => {
+    let asked = 0;
+    const f = feed(undefined, { open: true, openedAt: "2026-12-20T11:55:00Z" });
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { asked++; } } });
+    expect(pause()).toMatchObject({ reason: "payments_release_hold" });
+    expect(await commerce(h!.anonymous())).toMatchObject({ state: "paused", reason: "release_hold" });
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(asked).toBe(0);
+    f.write(undefined, undefined, HOLD_CLOSED);
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous())).status).toBe(201);
+  });
+});
+
+describe("HCG Payments' affirmative, current answer (unit: paymentsRefusalEvidence)", () => {
+  it("a stale, old, unreported or contradicting answer never authorises; nor does time alone", async () => {
+    const R1 = "2026-12-20T11:00:00.000Z";
+    await start(feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED));
+    const T = h!.clock.now();
+    const I = PAYMENTS_RELEASE_REEVALUATION_MS;
+    const base: PaymentsRefusalRow = { id: "prr_test", product_id: "hcg-lifeos", kind: "release_withdrawn", source: "checkout_refusal", opened_at: T, last_seen_at: T, refusals: 1, released_at_seen: null, repeated: 0, cleared_at: null, clearing_evidence: null };
+    const ok: Omit<PaymentsReleaseView, "readAt"> = { release: { state: "released", releasedAt: R1 }, hold: "closed" };
+    const at = T + I + 1_000;
+    const ev = (row: Partial<PaymentsRefusalRow>, view: Partial<typeof ok> & { readAt?: number | null } | null, now = at) =>
+      paymentsRefusalEvidence(h!.db, { ...base, ...row }, view === null ? null : { ...ok, readAt: at - 1, ...view }, now);
+    expect(ev({}, {})).not.toBeNull();
+    expect(ev({}, null)).toBeNull(); // no HCG Payments answer
+    expect(ev({}, { readAt: T - 1 })).toBeNull(); // read before the refusal: stale
+    expect(ev({}, { readAt: T })).toBeNull();
+    expect(ev({}, { readAt: at - PAYMENTS_RELEASE_EVIDENCE_MAX_AGE_MS - 1 })).toBeNull(); // too old
+    expect(ev({}, { hold: "unknown" })).toBeNull(); // hold not reported
+    expect(ev({}, { hold: "open" })).toBeNull();
+    expect(ev({}, { release: { state: "not_released", releasedAt: null } })).toBeNull();
+    expect(ev({}, { release: { state: "unknown", releasedAt: null } })).toBeNull();
+    expect(ev({}, { release: { state: "released", releasedAt: "2026-12-20T11:30:00.000Z" } })).toBeNull(); // moved
+    expect(ev({ released_at_seen: R1 }, {})).toBeNull(); // the time HCG Payments refused
+    expect(ev({}, { readAt: T + 10_000 }, T + 20_000)).toBeNull(); // inside the re-evaluation interval
+    expect(ev({ kind: "release_timestamp_changed" }, {})).not.toBeNull();
+    // A first hold: HCG Payments' current answer that its hold is closed is enough, at once; a repeated one waits.
+    expect(ev({ kind: "release_hold" }, { readAt: T + 1_000, release: { state: "not_released", releasedAt: null } as never }, T + 2_000)).not.toBeNull();
+    expect(ev({ kind: "release_hold", repeated: 1 }, { readAt: T + 1_000 }, T + 2_000)).toBeNull();
+    expect(ev({ kind: "release_hold", repeated: 1 }, {})).not.toBeNull();
+    expect(openPaymentsRefusalOf(h!.db, "hcg-lifeos")).toBeNull();
+    // Kept forever: a record cannot be deleted, and a closed one cannot be changed.
+    h!.db.prepare("INSERT INTO payments_release_refusals (id, product_id, kind, source, opened_at, last_seen_at, refusals, cleared_at, clearing_evidence) VALUES ('prr_x', 'hcg-lifeos', 'release_hold', 'offers_feed', 1, 1, 0, 2, '{}')").run();
+    expect(() => h!.db.prepare("DELETE FROM payments_release_refusals").run()).toThrow(/kept/);
+    expect(() => h!.db.prepare("UPDATE payments_release_refusals SET cleared_at = NULL, clearing_evidence = NULL").run()).toThrow(/never changed/);
+    expect(() => h!.db.prepare("UPDATE payments_release_first_reports SET released_at = 'x'").run()).toThrow(/never changed/);
   });
 });
 

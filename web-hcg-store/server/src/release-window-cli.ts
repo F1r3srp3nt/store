@@ -41,6 +41,7 @@ async function paymentsRelease(productId: string): Promise<CommercialRelease> {
   const w = new OfferWindows(() => client.offers(), Date.now);
   await w.refresh();
   registry.release = w.releaseOf;
+  registry.releaseView = w.releaseViewOf;
   return w.releaseOf(productId, Date.now());
 }
 
