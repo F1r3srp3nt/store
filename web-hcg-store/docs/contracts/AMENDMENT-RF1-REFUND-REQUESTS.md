@@ -23,9 +23,10 @@ Roles under the decision:
 | HCG ERP | Governance and escalation; receives notices that reach HCG by other channels |
 | HCG Legal Centre | Contractual and statutory requirements, rule ids, and all customer-facing wording |
 
-The decision changed this proposal in four places:
+The decision changed this proposal in these places:
 - §1 principle 1 now covers every channel, not only the Store;
 - the Store's `support-relay` channel is removed; non-Store notices go through ERP (§2a);
+- (after `96e54ad`) unknown categories are preserved and escalated, not refused (§2b);
 - escalation is ERP's (§4, §5);
 - question 2 in §6 is answered.
 
@@ -63,10 +64,11 @@ stays as it is until then.
 | --- | --- | --- |
 | `notice_id` | Store | `rfn_` followed by random characters; the idempotency key |
 | `notice_received_at` | Store server clock at receipt | RFC 3339 with milliseconds. Immutable (trigger) |
-| `category` | Customer-selected | `cancel` (pre-order cancellation), `withdraw` (right of withdrawal), `terminate`, `defect`, and any further category Legal Centre defines. The founder approved the Store as entry point for termination, defect and other applicable requests (§0). Each category is offered only with Legal Centre's en/nb text and rule id; an unknown category is refused, never mapped to another |
+| `category` | Customer-selected | `cancel` (pre-order cancellation), `withdraw` (right of withdrawal), `terminate`, `defect`, and any further category Legal Centre defines. The founder approved the Store as entry point for termination, defect and other applicable requests (§0). Each category is offered only with Legal Centre's en/nb text and rule id. A notice that fits none of them is preserved, never refused, dropped or mapped to another category (§2b) |
 | `channel` | Store | `store-order-page` or `recovery-page` |
 | `terms_version` | The order | The terms the order was placed under |
-| `details` | Customer, `defect` only | Optional, at most 2,000 characters; subject to the privacy declaration. Not sent for other categories |
+| `details` | Customer, `defect` and `unclassified` only | Optional, at most 2,000 characters; subject to the privacy declaration. Not sent for other categories |
+| `stated_category` | Customer, `unclassified` only | The customer's own words for "something else", or an unrecognised category value, verbatim (§2b) |
 
 **Store storage (proposed migration).** `refund_notices`:
 - no update, no delete;
@@ -94,6 +96,23 @@ Existing records:
   notice time governs the deadlines. HCG Payments links them to one refund; it never refunds twice. The Store does not
   discard or merge the later notice.
 
+## 2b. Unknown or unclassifiable categories: preserved and escalated to ERP
+
+This replaces the rule at `96e54ad` that refused an unknown category. Refusing a notice that fits no listed category
+could prejudice the customer's rights.
+
+- **In the Store form.** The defined categories are offered, plus "Something else" (wording by Legal Centre). The
+  customer's own description is kept as given (at most 2,000 characters, subject to the privacy declaration).
+- **On the wire.** Such a notice, or one whose category the receiving system does not recognise (for example from a
+  newer client), is sent and stored as `category: "unclassified"`. It also carries `stated_category`, the customer's
+  own words or the unrecognised value, verbatim.
+- **What is kept.** `notice_received_at`, the channel and the stated category are preserved exactly as received. The
+  notice is never refused, dropped or mapped by the Store or by HCG Payments.
+- **Escalation.** An unclassified notice goes to HCG ERP for classification, with escalation status `pending_review`.
+  ERP's classification is added as a new record and never overwrites what the customer stated.
+- **Deadlines.** The deadline still runs from the original `notice_received_at`. Until the notice is classified,
+  HCG Payments applies the rule Legal Centre names for unclassified notices (§6, question 6).
+
 ## 3. Store → Payments
 
 `POST /v1/store-orders/payment-requests/:id/refund-requests`, signed like every Store request. Header
@@ -105,6 +124,7 @@ Existing records:
   "source": "store",
   "notice_received_at": "2027-01-10T09:15:02.123Z",
   "category": "withdraw",
+  "stated_category": null,
   "channel": "store-order-page",
   "store_order_id": "ord_…",
   "terms_version": "…",
@@ -172,11 +192,13 @@ signed event `refund_request.updated` carry the same object:
 2. ~~Do `terminate` and `defect` go through the Store?~~ Answered by the founder (§0): yes, non-exclusively. Legal
    Centre now owes the en/nb texts for both, the wording that other channels remain available, and the receipt
    confirmation.
-5. **HCG ERP:** how ERP submits non-Store notices to HCG Payments (§2a), and how escalation status reaches the Store
-   (proposed: HCG Payments carries ERP's status in `escalation`, so the Store has one counterpart).
 3. Is the `cancel` category on the new endpoint acceptable as the successor of `/cancellation`, with the same
    409 / 422 / 403 answers?
 4. Do partial refunds need the customer's acceptance? This links to the open partial-refund policy decision.
+5. **HCG ERP:** how ERP submits non-Store notices to HCG Payments (§2a), and how escalation status reaches the Store
+   (proposed: HCG Payments carries ERP's status in `escalation`, so the Store has one counterpart).
+6. **Legal Centre:** which deadline rule applies to an `unclassified` notice until ERP has classified it? The Store
+   proposes the customer-favourable reading: the earliest deadline among the categories it could belong to.
 
 ## 7. Store tests when it is built
 
@@ -186,7 +208,8 @@ signed event `refund_request.updated` carry the same object:
 - the deadline is unaffected by a delayed relay;
 - an echo mismatch is rejected;
 - an idempotency conflict is escalated;
-- an unknown category is refused;
+- an unknown or "something else" category is preserved verbatim as `unclassified` and escalated to ERP, never refused
+  or mapped;
 - a notice from another source shows on the order page with its own original time, and the Store never re-times it;
 - two notices for the same issue: both kept, the earliest time shown as governing;
 - no duplicate financial records;
