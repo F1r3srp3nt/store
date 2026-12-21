@@ -149,3 +149,24 @@ The Store accepts Payments' per-answer mapping. Details are in `docs/contracts/A
 ### 5.3 CR-004 SHA
 The consolidated CR-004 Store commit is `d7112041cb4e020d5207a55f4b099db41f4438c2` (§1). The founder has not yet
 decided which pin, `d243bb5` or `d7112041`, goes to joint qualification.
+
+### 5.4 Founding late-payment refund: period and late refunds (Payments `7fcfd1c`)
+Payments now computes late-payment interest, shown but never paid, for mandatory refunds made after their due date.
+It excludes `founding_late_payment` until the Store answers two questions. The texts checked are those listed in §5.1.
+
+- **(a) Within what period do the Store's texts promise to refund a payment that arrives after the reservation?**
+  None. They say only that the full amount is being refunded automatically, and that the customer does not need to
+  do anything.
+- **(b) Do the Store's texts promise anything about late refunds?** No. No Store text mentions interest,
+  compensation or any consequence of a late refund. "Interest" appears in the Store only as product interest
+  registration, which is unrelated.
+
+**Who sets the rule.** Payments' 14 days after detection is therefore not a period the Store has promised. Legal
+Centre says this rule belongs to the Store. The Store does not set a refund period or a late-refund consequence on its
+own authority: it is a commercial term for customers. The proposal below goes to the founder, with wording subject to
+Legal Centre:
+- keep Payments' 14 days after detection as the due date;
+- the Store shows `due_date_oslo` once it is present;
+- whether late-payment interest is computed for this category is the founder's decision.
+
+Until the founder decides, the current exclusion stays.
