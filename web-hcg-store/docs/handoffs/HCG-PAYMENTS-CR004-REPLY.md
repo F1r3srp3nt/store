@@ -109,3 +109,43 @@ If approved, the Store proposes:
 - the variable is refused outside `HCG_STORE_MODE=test`;
 - only exact `https` origins, no wildcards;
 - live readiness (St-9) fails while it is set.
+
+## 5. Addendum: Payments' third message (after Legal Centre's review, Payments `9a274d6`)
+
+### 5.1 Founding late-payment refund: what the Store's texts promise
+Payments' category is `founding_late_payment`, due 14 days after the late payment is detected. **No Store text
+promises a sooner refund. No Store text promises any period for this refund.** The texts are:
+- **The `founding-late-refund` email** (`server/src/guest-commerce.ts`, `foundingLateText`) says: "the full amount is
+  being refunded to the same payment method. You do not need to do anything." No period is given.
+- **The order page statuses** are `founding-late-refund-in-progress` and `founding-late-refunded`
+  (`docs/PURCHASE-STATUS.md`). They read "automatic full refund in progress" and "refunded in full". No period is
+  given.
+- **`docs/PREORDERS.md` and `docs/LIFEOS-FOUNDING-CAMPAIGN.md`** say "full automatic refund". No period is given.
+- **The refund-confirmed email** is sent only on `refund.succeeded`, after a fresh read-back of `refunded_amount`.
+
+The 14 days therefore never exceeds a Store promise. The Store will show `due_date_oslo` for this refund once the
+read-back carries it, with wording subject to Legal Centre.
+
+For comparison, two Store texts **do** promise 14 days. Both count from the Store's own receipt time:
+- the customer's pre-order cancellation (`preorder-cancelled`): "within 14 days at the latest";
+- withdrawal: "no later than 14 days after we received it".
+
+So Payments' `due_at` for `preorder_cancellation` and `withdrawal` must be computed from the Store's
+`notice_received_at` (or today's `preorder_cancel_requested_at`), not from relay or processing time. Otherwise the
+Store would show a later date than its texts promise.
+
+The long-stop automatic refund text promises no period either ("refunded in full automatically").
+
+### 5.2 RF-S1 per-answer mapping
+The Store accepts Payments' per-answer mapping. Details are in `docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md` §9:
+- the relay carries `customer_answer` (answer id plus Legal Centre text version), fixed at insert;
+- an unrecognised answer is sent as `unclassified` with `stated_category`, and escalated to ERP;
+- answers that give no refund are still recorded, timestamped, relayed and reconciled as notices;
+- a changed answer is a linked new notice, and the earlier notice keeps its time;
+- the Store shows `due_date_oslo`, never a later date. It does not show `target_at` as a promise. It rejects a
+  `refund_class`, `ground` or `due_date_oslo` that contradicts the relayed answer or the notice time;
+- new question 9 for Legal Centre: does the deadline after a changed answer run from the earlier or the later notice?
+
+### 5.3 CR-004 SHA
+The consolidated CR-004 Store commit is `d7112041cb4e020d5207a55f4b099db41f4438c2` (§1). The founder has not yet
+decided which pin, `d243bb5` or `d7112041`, goes to joint qualification.

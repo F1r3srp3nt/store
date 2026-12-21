@@ -298,3 +298,44 @@ HCG Payments accepts RF-S1 as an additive /1 amendment at Gate B. It proposes:
 
 Details: `docs/handoffs/HCG-PAYMENTS-CR004-REPLY.md` §3. Where this section and §3 to §4 above differ in naming, the
 names agreed with HCG Payments apply.
+
+## 9. HCG Payments' per-answer mapping (21 Dec 2026, after Legal Centre's review), and the Store's answer
+
+HCG Payments now maps refunds by the customer's **answer**, not only by category (`docs/STORE-ORDERS.md` at Payments
+`9a274d6`):
+
+| Category | Customer answer | Payments `refund_class` | `ground` |
+| --- | --- | --- | --- |
+| `terminate` | "I end the purchase now" | `digital_termination` | `delay` |
+| `defect` | "End the purchase" | `digital_termination` | `lack_of_conformity` |
+| `defect` | "Partial refund" | `digital_price_reduction` | — |
+| any | "Please deliver…", "Fix it", "Don't know yet" | no refund | — |
+
+**The Store accepts this and adds `customer_answer` to §2 and §3:**
+- `customer_answer` is the id of the answer the customer chose, together with the version of Legal Centre's en/nb
+  text it was shown in. Like `category`, it is fixed at insert and relayed unchanged.
+- An answer value the Store or Payments does not recognise is handled as in §2b: the notice is sent as
+  `unclassified`, the raw value goes verbatim into `stated_category`, and it is escalated to ERP. It is never refused
+  or mapped to another answer.
+
+**Answers that give no refund are still notices.** "Please deliver…", "Fix it" and "Don't know yet" are recorded with
+`notice_received_at`, `notice_dispatched_at` and `dispatch_basis`, relayed and kept in reconciliation, like every
+other notice (principles 4 and 5). They produce no refund, but they are never dropped. Later the customer may change
+the answer, for example from "Fix it" to "End the purchase". That later answer is a new notice. Both notices are
+listed in `linked_notices`, and the earlier notice keeps its original time. Which notice time starts the refund
+deadline is question 9.
+
+**Read-back additions.** The response, the read-back and `refund_request.updated` gain `refund_class`, `ground`,
+`due_date_oslo` and `target_at`. The Store:
+- shows `due_date_oslo` as the date by which the refund is made. It never shows a later date and never computes a date
+  of its own;
+- does not show `target_at` to the customer as a promise. It is HCG Payments' internal target;
+- rejects the answer as `refund_notice_mismatch`, keeps its record unchanged and escalates when any of these holds:
+  - `refund_class` or `ground` does not match the mapping for the answer it relayed;
+  - `due_date_oslo` falls before the Oslo date of `notice_received_at`;
+  - `due_date_oslo` disagrees with the Oslo date of the governing `due_at`.
+
+**Question 9 (Legal Centre).** A customer can first ask for a remedy ("Fix it", "Please deliver…") and later end the
+purchase or ask for a price reduction. Does the refund deadline run from the later notice or from the earlier one?
+Duplicates never reset a deadline (principle 5). A changed answer is not a duplicate, so Legal Centre names the
+rule, and the Store shows whatever HCG Payments computes from it.
