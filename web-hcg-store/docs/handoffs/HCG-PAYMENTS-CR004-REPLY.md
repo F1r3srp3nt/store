@@ -208,3 +208,44 @@ Store accepts both:
   contents. Payments stores no free text.
 
 RF-1 §2 to §4 follow these names. The interim deadline for unclassified notices stays with Legal Centre (L-RF-3).
+
+## 7. Final CR-004 candidate consolidation (founder, 21 Dec 2026)
+
+The founder decided that the missing release authority must be resolved before the final CR-004 candidate is locked.
+`d7112041` is therefore **not** the pin to record. The proposed final Store candidate is
+`22e8cc9805a3ee09bee2afb7a25724224b36dced`: `d243bb5` plus Payments' hold as an independent layer (P-CR4-1). The record is
+`docs/handoffs/CR-004-STORE-CANDIDATE.md`. Please do not request or record the authoritative pin until the points below
+are agreed.
+
+**What Payments needs to add (PR-1).** `GET /v1/store-orders/offers` must carry `release: {state, released_at}` for each
+offer of a product with a pre-order block, taken from your release gate. Anything but a confirmed release is
+`not_released`. Without it, `a1-e2e` steps 8 to 11 fail at the successor (38 passed, 4 failed against `9b3e4f6`). This
+is expected and fail-closed: the Store never reopens a product it has published without your confirmed release.
+
+**Proposed joint test (P-CR4-1).** `test/release-hold-e2e.test.ts` has 7 steps:
+1. direct checkout, with your hold alone;
+2. both layers active;
+3. an existing checkout session;
+4. concurrent window opening and checkout;
+5. publication without your release, including reopening attempts;
+6. the authorised release and reopening;
+7. Payments unavailable.
+
+It runs on your approved harness unchanged.
+
+**Evidence from a scratch copy of `9b3e4f6` with PR-1 and P-CR4-1, run against the successor:**
+- full suite: 360 passed, 9 skipped;
+- the seven existing joint suites: 42 of 42;
+- the new joint test: 7 of 7.
+
+The patch is handed over outside the Store repository. You may write your own version; the acceptance criterion is the
+behaviour.
+
+**Earlier evidence reused:**
+- CR-003 and earlier pairs are unchanged;
+- the `d7112041` verification is kept in Appendix A of the record;
+- the Store-side Option A suite, extended, now has 21 tests.
+
+**Founding campaign.** The founder has now confirmed it directly (FD-CAMP-30). This is not an activation. A temporary
+closure during release verification never resets or extends the campaign. Store tests cover both directions: a window
+past the end, and a window inside the campaign.

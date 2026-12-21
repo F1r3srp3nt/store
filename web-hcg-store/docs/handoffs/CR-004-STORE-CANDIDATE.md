@@ -1,18 +1,95 @@
 # CR-004: HCG Store candidate for the joint Mac qualification
 
-**Status (21 Dec 2026): selected by the founder as the intended Store candidate. Verified below. Not locked until HCG
-Payments records the pair.** The founder selected it directly in a Store session (`docs/FOUNDER-DECISION-REGISTER.md`,
-FD-CR004).
+**Status (21 Dec 2026, second founder decision): the final CR-004 Store candidate is the SUCCESSOR below, not
+`d7112041`. Nothing is locked.** `d7112041` lacks the release authority (`d243bb5`), and the founder decided that this
+gap must be resolved before the final candidate is locked. A candidate is not locked merely because its existing
+regression passes (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004).
 
 | Item | Value |
 | --- | --- |
-| HCG Store candidate | `d7112041cb4e020d5207a55f4b099db41f4438c2` on `claude/store-release-authority` |
-| Tree | `c2d849bba1c0b423c94fc1384a73ea8fffa8bd24` |
-| What it is | The consolidation merge of `16c7297` (download evidence) + `b184a1d` (verification licence, LC-F27) + `a5fdb4e` (CR-003 joint-qualification prep), the three siblings on `4902190` that HCG Payments asked to be combined |
-| Preserved, not in the candidate | `d243bb5` (Store release authority + Option A sales pause) and every later documentation commit. Nothing is rewritten or deleted |
-| Previous pairs | CR-003 (`df6a43c` with Payments `2af680b`) and every earlier pair stay preserved and reproducible, with their evidence |
+| Proposed final HCG Store candidate | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` |
+| What it is | `d243bb5` (which is `d7112041` + release authority + Option A) plus the P-CR4-1 Store changes and tests below. Every later commit on the branch up to it is documentation only |
+| Preserved | `d7112041` (first CR-004 candidate, verified; Appendix A), `d243bb5`, `6b34067`, CR-003 `df6a43c` with Payments `2af680b`, and every earlier pair with its evidence. Nothing is rewritten or deleted |
+| Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3) |
+| Locked when | HCG Payments has PR-1 and P-CR4-1 in a Payments commit, the full regression passes at the pair, and Payments records the pair. Only then is the authoritative pin requested |
 
-## 1. Contents verified
+## 1. The six stages, kept apart
+
+| Stage | Who | At the successor |
+| --- | --- | --- |
+| Store artefact approval | Store reviewer (Ship to Store approve) | Unchanged |
+| Store publication | Store approver (Ship to Store publish) | Refused for a pre-order product unless the Store's release-verification window is open and no earlier payment is still in flight (`publicationGuard`) |
+| Internal release verification | Founder/operator, inside the window | Every Store purchase path is closed (Option A) |
+| Commercial release authorisation | **HCG Payments** (release gate, P-RELEASE-001) | The only source of `released` for the Store (`offer-windows.ts` `releaseOf`). Publication never establishes it |
+| Customer purchase eligibility | Store, from HCG Payments' windows and release; HCG Payments' hold as an independent layer | `offerSellable` and `salesPauseOf` on every path; HCG Payments refuses new requests while its hold is open |
+| Individual order delivery authorisation | **HCG Payments** (`may_deliver`, `fulfilment.released`) | Unchanged |
+
+## 2. What the successor adds over `d243bb5` (code)
+
+| Change | Why |
+| --- | --- |
+| HCG Payments' 409 `purchases_closed_for_release` pauses the product on every Store path (`payments_release_hold`). The pause lasts 5 minutes or until HCG Payments reports the release; it is never retried and never falls back | The hold is an independent layer. The Store must not present a held product as purchasable |
+| A checkout paused only for an unconfirmed release, or for the hold, re-reads HCG Payments' offers first (at most once a second) | A confirmed release reopens sales at once, without letting refused checkouts flood HCG Payments |
+| Tests: hold refusal (no link, cancelled, paused everywhere, no retry, asked again after the pause); release ends the pause; other refusals do not pause; client claims refused; a window inside the campaign shortens nothing | The founder's qualification list |
+
+## 3. Qualification at the successor (21 Dec 2026)
+
+### 3.1 The founder's scenarios
+
+| Scenario | Store suite (`server/test/release-authority.test.ts`) | Joint, real processes (`test/release-hold-e2e.test.ts`, proposed to HCG Payments) |
+| --- | --- | --- |
+| Direct checkout requests | Window closes every path: guest, reuse of an unpaid checkout, HCG Connect, offer list. Hold refusal with no Store window | Step 2: HCG Payments' hold alone refuses a checkout the Store would allow; nothing is created at Payments. Step 3: with both layers, the Store refuses before Payments is asked |
+| Existing checkout sessions | Opened before the window: completes on its terms, blocks publication until paid or expired (30 min) | Steps 1, 3 and 4: opened before both layers. It blocks publication (`paymentsInFlight: 1`), is paid on its original pre-order terms (same long-stop on both sides), and nothing is delivered |
+| Concurrent publication and checkout | Window opened during payment-request creation; four concurrent requests | Step 3: window opening concurrent with four checkouts. All are refused and nothing is created at Payments |
+| Payments unavailability | Release unknown when stale or unreachable: paused, close refused, 503 `offer_unavailable`; read error pauses | Step 7: HCG Payments stopped, so nothing can be bought and no checkout link is handed out |
+| Unauthorized offer reopening | Close refused (not reported, not released, future, contradictory, stale); forged or signed events cannot close; closed windows immutable; client claims refused (400) | Step 5: Store publication without Payments' release. Close refused (exit 1), checkouts refused in both delivery modes, Payments' hold cannot be deleted |
+| Preservation of existing pre-order terms | Deadlines, cancellation, refund, long-stop through a window | Steps 4 to 6: long-stop unchanged on both sides, Founding end unchanged, delivered only at the release |
+| Authorized commercial release and reopening | After Payments' release and the close: sold as an ordinary purchase; release ends the hold pause | Step 6: Payments releases, its hold ends ("released"), the Store's close succeeds with Payments' evidence, and an ordinary purchase is sold and paid. The existing pre-order is delivered |
+| Founding campaign (FD-CAMP-30) | A window past the end: Founding stays ended (no restart or extension). A window inside the campaign: nothing shortened, sold until Payments' end | Steps 5 and 6: Founding end unchanged |
+
+### 3.2 Results
+
+| Suite | Result |
+| --- | --- |
+| Store `npm run check` at the successor | ✔ **796 passed** (0 skipped), exit 0 |
+| Store e2e (`build:fixture` + Playwright) | ✔ **114 passed, 2 skipped** (the two documented screenshot specs), exit 0 |
+| HCG Payments `9b3e4f6` **as it is**, joint suites against the successor | ✘ **38 passed, 4 failed**: `a1-e2e` 8 to 11 buy after the stack's release. Expected and fail-closed: Payments' feed does not report the release (no PR-1), so the Store never reopens the product it published. This is the reason the pair cannot be locked yet |
+| HCG Payments `9b3e4f6` **+ the PR-1 / P-CR4-1 proposal** (scratch copy, not committed anywhere) | ✔ full `npm run check`: **360 passed, 9 skipped** (Sandbox), exit 0. Includes the seven existing joint suites (42) and the new `release-hold-e2e` (7/7) |
+
+## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
+
+The Store does not edit HCG Payments' repository. It proposes:
+- **PR-1** (about 8 lines in `src/campaign.ts` and `src/store-orders.ts`): `GET /v1/store-orders/offers` adds
+  `release: {state, released_at}` to each offer of a product with a pre-order block, from Payments' own release gate.
+  Anything but a confirmed release is `not_released`. The Store already reads exactly this shape.
+- **P-CR4-1**: the joint test `test/release-hold-e2e.test.ts` (7 steps, §3.1). It uses the approved harness unchanged.
+  It reads the Store server's environment the same way `testenv/verification-store.ts` does, and runs the Store's
+  `release-window` command.
+
+The patch is handed over outside this repository (it is HCG Payments code). Payments may write its own version. The
+Store's acceptance criterion is the behaviour in §3.1.
+
+## 5. Before the physical session
+
+| # | Dependency | Owner | Status |
+| --- | --- | --- | --- |
+| D-1 | PR-1 and P-CR4-1 in a Payments commit; full regression at the pair; Payments records the pair; the authoritative pin is requested only then | HCG Payments, then the Store | Open |
+| D-2 | Founding late-payment contract (FD-FLP) | HCG Payments, Legal Centre | Open |
+| D-3 | Overdue refund interest: calculation, eligibility, payment requirements | Legal Centre, then HCG Payments | Open; no customer promise |
+| D-4 | RF-S1 contract | Payments, ERP, Legal Centre | Open (Gate B) |
+| D-5 | Customer wording for refund deadlines | Legal Centre | Open |
+| D-6 | Rolling 30-day Founding campaign | Founder | **Closed: confirmed directly 21 Dec 2026 (FD-CAMP-30).** Not activated |
+
+Nothing here is a merge, a deployment, an offer activation, a commercial release, a paid pre-order or a campaign start.
+Every commercial switch stays off.
+
+## Appendix A. The first CR-004 candidate `d7112041` (preserved evidence)
+
+The founder first selected `d7112041cb4e020d5207a55f4b099db41f4438c2` (tree `c2d849bba1c0b423c94fc1384a73ea8fffa8bd24`),
+the consolidation merge of `16c7297` + `b184a1d` + `a5fdb4e`. It was verified as below. It is **not** the final
+candidate because it lacks the release authority.
+
+### A.1 Contents verified
 
 | Check | Result |
 | --- | --- |
@@ -23,14 +100,14 @@ FD-CR004).
 | The tree equals HCG Payments' own trial merge of the same three commits | ✔ `c2d849bb…` (checked with `git merge-tree` before the merge was pushed) |
 | Clean checkout | ✔ fresh detached worktree at the full SHA, `git status --porcelain` empty |
 
-## 2. Store regression at the candidate (21 Dec 2026, fresh worktree)
+### A.2 Store regression at `d7112041` (21 Dec 2026, fresh worktree)
 
 | Suite | Result |
 | --- | --- |
 | `npm run check` (catalogue, typecheck, unit and server tests, build, bundle secret scan) | ✔ **764 passed, 2 skipped** (72 files passed, 1 skipped), exit 0. This equals HCG Payments' trial-merge figure (764) |
 | The 2 skipped tests | The two documented opt-in tests (Q-1). Unchanged from CR-003 |
 
-## 3. Compatibility with the HCG Payments checkpoint
+### A.3 Compatibility of `d7112041` with HCG Payments `9b3e4f6`
 
 HCG Payments' own CR-004 record (`docs/qualification/JOINT-MAC-SESSION.md`, CR-004 section) names its side as
 "`1d22f43` or the later commit that records the CR-004 pin". Its current head is `9b3e4f6`, which adds `9a274d6`,
@@ -44,7 +121,7 @@ HCG Payments' own CR-004 record (`docs/qualification/JOINT-MAC-SESSION.md`, CR-0
 | Late founding payment | ✔ Consistent. Payments requests the full refund itself at the moment it decides the payment was late (`founding-late:<id>`, system actor). The Store records `paid_at`, `paid_at_source` and `founding_late_refund_requested_at`, sends the "no action needed" notice, and asks for no second refund |
 | Publication at this candidate | Known gap, made safe by Payments. At `d7112041` the Store alone would treat a published release as released (the gap that `d243bb5` closes). Payments' release hold refuses new purchases with 409 until it confirms the release, and the Store then cancels the order and shows no checkout. No purchase can start during the verification window. On the Store side this is the general refusal path: any refused payment-request creation cancels the order (cause `payment_request_failed`, `server/src/guest-commerce.ts`) and no checkout opens. Neither the Store suite nor the joint suites test Payments' release hold specifically at this candidate (proposed below, P-CR4-1). The page can still show the product as available, so the joint session must not publish a release while customers could see the page. In TEST the session uses only the TEST database |
 
-## 4. What locks the pair
+### A.4 What locks a pair (unchanged)
 
 The candidate is **prepared, not locked**. HCG Payments locks the pair by its documented mechanism:
 1. record `d7112041cb4e020d5207a55f4b099db41f4438c2` as `a1` in `testenv/qualified-commits.json`, moving `df6a43c` to
@@ -76,7 +153,7 @@ worktree's dependencies:
 cd ~/hcg-qualification/store-qualification/cr004/web-hcg-store && npm ci
 ```
 
-## 5. Not started
+### A.5 Dependencies recorded on 21 Dec (first checkpoint)
 
 The physical joint Mac session does not start until the outstanding commercial and legal dependencies that affect it
 are reconciled (founder, 21 Dec 2026). Neither does the Founding campaign. Open items:
