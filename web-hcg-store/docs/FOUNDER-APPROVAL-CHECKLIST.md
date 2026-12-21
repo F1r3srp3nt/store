@@ -195,7 +195,8 @@ Not prepared in this document. Each item has its own conditions and production c
 
    Note on 11.6: HCG Payments has since relayed (17 Dec 2026) a founder decision to adopt the rolling 30-day
    campaign. The Store consumes it (offer-windows.ts: before the opening, both prices are announced and not
-   purchasable). This checklist records it as relayed until the founder confirms it here.
+   purchasable). The founder confirmed it directly in a Store session on 21 Dec 2026 (FD-CAMP-30 in
+   `docs/FOUNDER-DECISION-REGISTER.md`). The confirmation does not authorise opening the campaign.
 10. **Withdrawal period.** `hcg.withdrawal-period/1` (HCG Payments authoritative) is implemented on both sides in test
    mode. Its statutory calculation (`next-working-day`) and the 60-minute operational margin remain subject to legal
    review.

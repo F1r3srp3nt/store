@@ -35,7 +35,19 @@ export interface ReleaseWindowRow {
   release_evidence: string | null;
 }
 
-export type SalesPauseReason = "release_verification" | "release_not_confirmed" | "release_state_unavailable";
+export type SalesPauseReason = "release_verification" | "payments_release_hold" | "release_not_confirmed" | "release_state_unavailable";
+
+/**
+ * How long the Store keeps a product paused after HCG Payments refused a purchase with its release hold (409
+ * purchases_closed_for_release, LC-F30). HCG Payments enforces the hold on its own; this only stops the Store from
+ * presenting the product as purchasable meanwhile. After it, the next purchase asks HCG Payments again.
+ */
+export const PAYMENTS_RELEASE_HOLD_PAUSE_MS = 5 * 60_000;
+
+/** Records that HCG Payments refused a purchase of the product because of its release hold. Never opens anything. */
+export function notePaymentsReleaseHold(reg: Pick<Registry, "paymentsReleaseHolds">, productId: string, now: number) {
+  (reg.paymentsReleaseHolds ??= new Map()).set(productId, now);
+}
 export interface SalesPause {
   reason: SalesPauseReason;
   /** The open window (release_verification). */
@@ -122,6 +134,12 @@ export function salesPauseOf(db: Db, reg: Registry, productId: string, now: numb
   try {
     const w = openWindowOf(db, productId);
     if (w) return { reason: "release_verification", windowId: w.id, since: iso(w.opened_at)! };
+    // HCG Payments' release hold (an independent layer): seen on a refused purchase, kept for a few minutes, or until
+    // HCG Payments reports the commercial release (its hold ends by itself at the confirmed release).
+    const held = reg.paymentsReleaseHolds?.get(productId);
+    if (held !== undefined && now >= held && now - held < PAYMENTS_RELEASE_HOLD_PAUSE_MS && reg.release?.(productId, now).state !== "released") {
+      return { reason: "payments_release_hold", since: iso(held)! };
+    }
     if (preorderOffers(reg, productId).some((o) => o.preorder?.approved) && storeReleaseCandidate(db, reg, productId)) {
       const r = reg.release?.(productId, now);
       if (r?.state !== "released") return { reason: "release_not_confirmed" };

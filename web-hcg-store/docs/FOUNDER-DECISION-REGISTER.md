@@ -21,9 +21,9 @@ still need their own approval, unless the entry says otherwise.
 | FD-RA-S3 | 20 Dec 2026 | **Download evidence.** Records are preserved. The six evidence stages are kept distinct. Integrity is described as it actually is | Direct (§4) | Approved. Stages 1 and 2 implemented at `16c7297` | Handover Part 1 §6 |
 | FD-REV | 20 Dec 2026 | **Revocation infrastructure.** The production upgrade and the key ceremony are both prerequisites for the public key and revocation endpoints | Direct (§6) | Recorded. Both are unresolved and neither is authorised | `docs/REVOCATION-ENDPOINTS.md` |
 | **FD-RF-S1** | Relayed 20 Dec 2026; **confirmed directly 21 Dec 2026** | **Refund notices** (see below) | **Direct** (founder confirmation, 21 Dec 2026), superseding the relayed record | **Approved policy.** RF-1 contract proposed. Not built, not activated | `docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md` |
-| **FD-CR004** | 21 Dec 2026 | **CR-004 Store candidate.** `d7112041cb4e020d5207a55f4b099db41f4438c2` is the intended Store candidate for the CR-004 joint Mac qualification, after verification that it contains all the required combined changes and is compatible with the HCG Payments checkpoint. `d243bb5` and all earlier qualified evidence are preserved | Direct | Selected and verified (contents, Store 764/2 skipped, Payments `9b3e4f6` 353/9 skipped with 42/42 joint). Locked only when HCG Payments records the pair. The physical session is not started | `docs/handoffs/CR-004-STORE-CANDIDATE.md` |
+| **FD-CR004** | 21 Dec 2026 | **CR-004 Store candidate.** First (21 Dec): `d7112041` selected as the intended candidate after verification. Then (21 Dec, "CR-004 final candidate consolidation"): the missing release authority (`d243bb5`) must be resolved before the final candidate is locked; a successor that integrates it is to be qualified (including P-CR4-1) and coordinated with HCG Payments before the authoritative pin is requested. `d7112041`, `d243bb5`, `6b34067` and every earlier qualified checkpoint are preserved | Direct | `d7112041` **not locked**. Successor prepared and qualified on the Store side; it needs HCG Payments' PR-1 before the pair can pass. The physical session is not started | `docs/handoffs/CR-004-STORE-CANDIDATE.md` |
 | **FD-FLP** | 21 Dec 2026 | **Founding late payments** (commercial policy direction, see below) | Direct | Approved direction. The Store's existing behaviour matches points 1, 3 (partly) and 5. Points 2, 4 and 6 need the contract with Payments and Legal Centre. No customer-facing interest promise | `docs/handoffs/HCG-PAYMENTS-CR004-REPLY.md` §6 |
-| FD-CAMP-30 | 17 Dec 2026 | Rolling 30-day Founding campaign | Relayed by HCG Payments | Recorded as relayed; not yet confirmed in a Store session | `docs/FOUNDER-APPROVAL-CHECKLIST.md`, `docs/LIFEOS-FOUNDING-CAMPAIGN.md` |
+| **FD-CAMP-30** | Relayed 17 Dec 2026; **confirmed directly 21 Dec 2026** | **Rolling 30-day Founding campaign** (see below) | **Direct** (founder confirmation, 21 Dec 2026), superseding the relayed record | Approved policy. Implemented: HCG Payments owns the window, the Store follows it and refuses a shortened end. **Not activated**: the campaign opens only on a separate founder authorisation | `docs/LIFEOS-FOUNDING-CAMPAIGN.md`, `docs/FOUNDER-APPROVAL-CHECKLIST.md` |
 
 ### FD-RF-S1: refund notices (direct founder confirmation, 21 Dec 2026)
 
@@ -48,6 +48,33 @@ The relayed wording of 20 Dec 2026 is kept in `docs/contracts/AMENDMENT-RF1-REFU
 - customer-facing text.
 
 Each needs separate approval. Customer-facing text needs Legal Centre's wording.
+
+### FD-CAMP-30: rolling 30-day Founding campaign (direct founder confirmation, 21 Dec 2026)
+
+The founder confirmed directly in a Store session the previously agreed policy that HCG Payments relayed on 17 Dec 2026.
+The campaign:
+
+1. starts only after a separate founder authorisation to open commercial pre-orders;
+2. runs for the approved 30-day period;
+3. may be extended only through an explicit authorised action;
+4. must not restart automatically;
+5. must not be silently shortened;
+6. must preserve the contractual terms of existing purchases.
+
+A temporary offer closure during final release verification must not automatically reset or extend the campaign.
+
+**Where the Store stands:**
+- HCG Payments owns the opening, the window and any extension. The Store never computes its own end.
+- The Store refuses a campaign end earlier than one it has already seen (`offer-windows.ts`, `endsSeen`). Those offers
+  then fail closed.
+- A release-verification window neither moves nor resets the end:
+  - a window that lasts past the end leaves Founding ended, with no restart and no extension;
+  - a window opened and closed inside the campaign shortens nothing, and Founding is sold until HCG Payments' end.
+
+  Both are covered in `server/test/release-authority.test.ts`.
+- Existing orders keep their terms through a window: `server/test/release-authority.test.ts`, "existing orders".
+
+**Not authorised by this confirmation:** opening the campaign, paid pre-orders, live payments.
 
 ### FD-FLP: founding late payments (direct founder decision, 21 Dec 2026)
 

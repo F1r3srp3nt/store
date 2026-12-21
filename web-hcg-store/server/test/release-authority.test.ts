@@ -9,7 +9,8 @@
  *   - unauthorized commercial release attempts;
  *   - HCG Payments unavailable or contradictory;
  *   - authorized reopening after commercial release;
- *   - the Founding campaign's original rules.
+ *   - the Founding campaign's original rules;
+ *   - HCG Payments' release hold as an independent layer (P-CR4-1, Store side; LC-F30 409 purchases_closed_for_release).
  * The offers are TEST copies with an approved pre-order policy; the shipped offers stay announced.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -18,8 +19,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadLegalLibrary } from "../src/legal";
 import { OfferWindows, type PaymentsOffer } from "../src/offer-windows";
-import { signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
-import { closeReleaseWindow, listReleaseWindows, openReleaseWindow, publicationGuard, ReleaseWindowError, releaseStages, salesPauseOf } from "../src/release-authority";
+import { GatewayError, signServiceRequest, STORE_PAYMENTS_CONTRACT } from "../src/payments-contract";
+import { closeReleaseWindow, listReleaseWindows, openReleaseWindow, PAYMENTS_RELEASE_HOLD_PAUSE_MS, publicationGuard, ReleaseWindowError, releaseStages, salesPauseOf } from "../src/release-authority";
 import { ROOT, startHarness, type Client, type Harness } from "./harness";
 
 type Json = Record<string, any>;
@@ -383,6 +384,33 @@ describe("authorized reopening after commercial release, and the Founding campai
     expect(row((await body(r)).orderId)).toMatchObject({ delivery_mode: "immediate", preorder_long_stop: null, amount: 69900 });
   });
 
+  it("a window opened and closed inside the campaign shortens nothing: Founding keeps HCG Payments' end and is sold until then", async () => {
+    const f = feed();
+    await start(f);
+    const c = h!.anonymous();
+    const endOf = async () => (await publicOffers(c)).find((o) => o.id === FOUNDING.id)?.availableUntil ?? null;
+    const end = await endOf();
+    openWindow();
+    storeRelease();
+    f.write({ state: "released", releasedAt: "2026-12-20T11:59:00Z" });
+    await refresh();
+    h!.clock.advance(3 * 86_400);
+    await refresh();
+    closeReleaseWindow(h!.db, { productId: "hcg-lifeos", by: OPERATOR, now: h!.clock.now(), release: paymentsRelease() });
+    expect(await endOf()).toBe(end);
+    const immediate = { delivery: { mode: "immediate", consent: true, acknowledgement: true } };
+    // Still sold at the Founding price until HCG Payments' end, one hour before it.
+    h!.clock.t = Date.parse(end!) - 3_600_000;
+    await refresh();
+    const r = await order(c, immediate);
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+    expect(row((await body(r)).orderId)).toMatchObject({ amount: 69900, offer_id: FOUNDING.id });
+    // At the end it ends, as it would have without the window.
+    h!.clock.t = Date.parse(end!) + 1000;
+    await refresh();
+    expect(await body(await order(h!.anonymous(), immediate))).toMatchObject({ error: { code: "offer_ended" } });
+  });
+
   it("the window never restarts or extends the Founding campaign: its end is HCG Payments' own, before and after", async () => {
     const f = feed();
     await start(f);
@@ -405,6 +433,80 @@ describe("authorized reopening after commercial release, and the Founding campai
     const s = await order(c, { offer: STANDARD, ...immediate });
     expect(s.status).toBe(201);
     expect(row((await body(s)).orderId)).toMatchObject({ amount: 99900, offer_id: STANDARD.id });
+  });
+});
+
+// ------------------------------------------------------------------ HCG Payments' release hold (independent layer)
+
+describe("HCG Payments' release hold: an independent layer (P-CR4-1, Store side)", () => {
+  const hold = () => new GatewayError(409, "purchases_closed_for_release", "New purchases of this product are closed until HCG Payments confirms its release.");
+
+  it("refuses a checkout the Store itself would allow: no link, order cancelled, product paused, never retried", async () => {
+    let refuse = false;
+    let asked = 0;
+    await start(feed(), { guestHooks: { beforeGatewayCreate: () => { if (refuse) { asked++; throw hold(); } } } });
+    const c = h!.anonymous();
+    // An order started before HCG Payments' hold: unaffected by it.
+    const before = await body(await order(c));
+    expect(before.checkoutUrl).toBeTruthy();
+    // No Store window is open and the Store has published nothing: the Store alone would sell. HCG Payments refuses.
+    expect(salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now())).toBeNull();
+    refuse = true;
+    const other = h!.anonymous();
+    const r = await order(other);
+    expect(r.status).toBe(409);
+    const b = await body(r);
+    expect(b).toMatchObject({ error: { code: "release_verification" } });
+    expect(b.checkoutUrl).toBeUndefined();
+    expect(asked).toBe(1);
+    const refused = h!.db.prepare("SELECT id, status FROM orders WHERE id != ?").all(before.orderId) as Json[];
+    expect(refused.map((x) => x.status)).toEqual(["cancelled"]);
+    const ev = h!.db.prepare("SELECT cause, detail FROM order_events WHERE order_id = ? ORDER BY id DESC LIMIT 1").get(refused[0]!.id) as Json;
+    expect(ev.cause).toBe("payment_request_failed");
+    expect(JSON.parse(ev.detail)).toMatchObject({ code: "purchases_closed_for_release" });
+    // The Store now pauses the product on every path, without asking HCG Payments again (no retry, no fallback).
+    expect(await commerce(other)).toMatchObject({ state: "paused" });
+    expect((await guestOffers(other)).every((o) => o.purchasable === false && o.salesPaused === "payments_release_hold")).toBe(true);
+    expect((await order(h!.anonymous())).status).toBe(409);
+    const signedIn = await h!.signIn({ sub: "user-hold", email: "hold@example.test", name: "Hold" });
+    expect(await body(await signedIn.post("/api/v1/checkout", { offerId: FOUNDING.id }))).toMatchObject({ error: { code: "release_verification" } });
+    expect(asked).toBe(1);
+    // The order begun before the hold keeps its terms and can still be paid (HCG Payments decides that payment).
+    expect(row(before.orderId)).toMatchObject({ status: "awaiting_payment", amount: 69900, delivery_mode: "at-release" });
+    // After the pause the Store asks HCG Payments again: still held, still refused; once its hold has ended, sold.
+    h!.clock.advance(PAYMENTS_RELEASE_HOLD_PAUSE_MS / 1000 + 1);
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(asked).toBe(2);
+    h!.clock.advance(PAYMENTS_RELEASE_HOLD_PAUSE_MS / 1000 + 1);
+    refuse = false;
+    expect((await order(h!.anonymous())).status).toBe(201);
+  });
+
+  it("HCG Payments' confirmed release ends the Store's hold pause at once (its hold ends by itself at that release)", async () => {
+    let refuse = true;
+    const f = feed();
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { if (refuse) { refuse = false; throw hold(); } } } });
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now())).toMatchObject({ reason: "payments_release_hold" });
+    storeRelease();
+    f.write({ state: "released", releasedAt: "2026-12-20T11:59:00Z" });
+    // The checkout re-reads HCG Payments itself (its snapshot is older than a second): no wait for the page refresh.
+    h!.clock.advance(2);
+    const r = await order(h!.anonymous(), { delivery: { mode: "immediate", consent: true, acknowledgement: true } });
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+    expect(salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now())).toBeNull();
+  });
+
+  it("another refusal from HCG Payments does not pause the product, and nothing the client sends opens a hold", async () => {
+    let once = true;
+    await start(feed(), { guestHooks: { beforeGatewayCreate: () => { if (once) { once = false; throw new GatewayError(409, "offer_not_open", "TEST"); } } } });
+    const r = await order(h!.anonymous());
+    expect(r.status).toBe(409);
+    expect(await body(r)).toMatchObject({ error: { code: "offer_not_open" } });
+    expect(salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now())).toBeNull();
+    // A client claiming a release or "not paused" is refused outright (strict body); a plain order is sold.
+    expect((await order(h!.anonymous(), { extra: { salesPaused: null, release: { state: "released" } } })).status).toBe(400);
+    expect((await order(h!.anonymous())).status).toBe(201);
   });
 });
 

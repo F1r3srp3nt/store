@@ -42,6 +42,7 @@ import {
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
 } from "./payments-contract";
 import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerSellable, offerWindow, productReleased, type Offer, type Registry } from "./registry";
+import { notePaymentsReleaseHold } from "./release-authority";
 import { existsSync, readFileSync } from "node:fs";
 import { OfferWindows, SimulatedOffersFileSchema, simulatedOffersWire } from "./offer-windows";
 import type { Product } from "../../src/domain/schema";
@@ -816,6 +817,10 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     // reusing an unpaid checkout started earlier. Checked again when the order is written and before a checkout link is
     // handed out, so a window opened meanwhile (by another process) still stops it.
     if (offer.windowAuthority !== "hcg-payments") await freshWindows();
+    // Paused only because HCG Payments' release is not (yet) confirmed in the Store's view, or because of HCG Payments'
+    // hold: ask HCG Payments once more (a release it confirmed moments ago is seen at once). A failed read keeps it.
+    const waiting = pauseOf(offer.productId)?.reason;
+    if ((waiting === "release_not_confirmed" || waiting === "payments_release_hold") && (offerWindows?.snapshotAge() ?? 0) > 1000) await offerWindows?.refresh();
     if (pauseOf(offer.productId)) return pausedRefusal(res);
     if (body.quote.amount !== offer.unitAmount || body.quote.currency !== offer.currency) {
       return json(res, 409, { error: { code: "price_changed", message: "The price is not the one you confirmed. Check it and confirm again." }, offer: guestOffer(offer) });
@@ -961,6 +966,12 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       // a while instead of letting customers try again and again. Never a successful-looking order.
       if (!(e instanceof GatewayError) || e.status >= 500) paymentsDegradedUntil = now() + PAYMENTS_DEGRADED_MS;
       transaction(db, () => transition(o, "cancelled", "payment_request_failed", { code: e instanceof GatewayError ? e.code : "error" }));
+      // HCG Payments' release hold (LC-F30): it refused the purchase on its own authority. The Store pauses the product
+      // for a while (no purchase path offers it) and answers as for its own pause. It never retries or falls back.
+      if (e instanceof GatewayError && e.status === 409 && e.code === "purchases_closed_for_release") {
+        notePaymentsReleaseHold(registry, o.product_id, now());
+        return pausedRefusal(res, setCookie);
+      }
       const status = e instanceof GatewayError && e.status < 500 ? 409 : 503;
       return errorJson(res, status, e instanceof GatewayError ? e.code : "payments_error", "The payment could not be started. Nothing was charged.", setCookie);
     }

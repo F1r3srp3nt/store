@@ -38,8 +38,8 @@ after it (`windowConfirmed: false`).
 | Before the opening | Founding and standard both `upcoming`: **announced, not purchasable**, no date; the page button says "Pre-order opening soon" |
 | After the opening | Founding open from the opening (`valid_from = opened_at`; null accepted from earlier HCG Payments builds) until `valid_until`, then `ended`; standard open from the same instant |
 
-Rolling campaign (17 Dec 2026, relayed by HCG Payments as a founder decision; the Store's records do not yet hold it
-first-hand): the campaign runs 30 full Oslo calendar days after the authorised opening day, whenever that is, with no
+Rolling campaign (relayed by HCG Payments on 17 Dec 2026; **confirmed directly by the founder in a Store session on
+21 Dec 2026**, `docs/FOUNDER-DECISION-REGISTER.md` FD-CAMP-30; the confirmation does not authorise opening): the campaign runs 30 full Oslo calendar days after the authorised opening day, whenever that is, with no
 dependency on 1 January 2027. Before the opening the Founding price is announced and cannot be bought. HCG Payments'
 `availability` field (`announced` / `on_sale` / `ended`) must agree with `sellable_now`. Before the opening it is
 required to be `announced`, and an order is refused with 409 `offer_not_open`.
