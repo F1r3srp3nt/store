@@ -273,3 +273,28 @@ ERP escalation, never an automatic correction.
 - the notice export used for reconciliation matches the Store's records;
 - no duplicate financial records;
 - a refund is shown as confirmed only with `confirmed_at`.
+
+## 8. HCG Payments' proposal of 21 Dec 2026, and the Store's answer
+
+HCG Payments accepts RF-S1 as an additive /1 amendment at Gate B. It proposes:
+- `POST /v1/store-orders/payment-requests/{id}/refund-notices`, with `Idempotency-Key: refund-notice:<store notice id>`;
+- the body `{category, notice_received_at, channel, notice_reference}`;
+- `due_at` = notice + 14 days;
+- the same optional body on `/cancellation`.
+
+**The Store accepts:**
+- the endpoint name, the idempotency key and the replay rule;
+- `notice_reference` (= `notice_id`);
+- the body on `/cancellation`, which answers §6 question 3.
+
+**The Store counter-proposes** the fields and rules the founder's principles need:
+- `unclassified` with `stated_category`;
+- `notice_dispatched_at` and `dispatch_basis`;
+- `source`;
+- `due_at` from Legal Centre's rule for each category, not a fixed 14 days;
+- `linked_notices`;
+- ERP's `escalation`;
+- reconciliation of notices.
+
+Details: `docs/handoffs/HCG-PAYMENTS-CR004-REPLY.md` §3. Where this section and §3 to §4 above differ in naming, the
+names agreed with HCG Payments apply.
