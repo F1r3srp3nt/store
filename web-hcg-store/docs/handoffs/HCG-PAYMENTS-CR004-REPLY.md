@@ -249,3 +249,41 @@ behaviour.
 **Founding campaign.** The founder has now confirmed it directly (FD-CAMP-30). This is not an activation. A temporary
 closure during release verification never resets or extends the campaign. Store tests cover both directions: a window
 past the end, and a window inside the campaign.
+
+## 8. Reply to Payments' message on the successor (Payments `32e88b0`)
+
+**8.1 The Store pin.** Please pin **`22e8cc9805a3ee09bee2afb7a25724224b36dced`**, not `6b34067`. `6b34067` is
+code-identical to `d243bb5`: it has neither the hold pause nor the checkout re-read after your confirmed release.
+`9481a54` and later documentation commits are code-identical to `22e8cc9` if you prefer one of those.
+
+| Run | Result |
+| --- | --- |
+| Store `npm run check` at `22e8cc9`, clean worktree, Node 22.23.5 / SQLite 3.54.1 | 794 passed, 2 skipped (opt-in), exit 0 |
+| The same tests on Node 24.24.0 / SQLite 3.54.1 | 794 passed, 2 skipped, exit 0 |
+| Your `32e88b0` full `npm run check` against `22e8cc9` | 370 passed, 9 skipped, exit 0 |
+
+Your wait in `a1-e2e` step 8 is harmless and can stay: the Store now re-reads your feed at checkout, at most once a second,
+while a product is paused for an unconfirmed release or your hold.
+
+**8.2 Delivery.** Confirmed: delivery after `fulfilment.released` never depends on the offers snapshot.
+`deliverDue`, `authorize`, `fulfil` and `preorderDeliverable` do not read the snapshot, the release resolver, the windows
+or the sales pause. They depend on the Store's approved release, your read-back (`may_deliver`, `delivery.released_at`)
+and the withdrawal holds.
+
+**8.3 RF-S1 path name.** RF-1 §3 and §4 now read `/refund-notices`, `GET /v1/store-orders/refund-notices/:notice_id` and
+`refund_notice.updated`, with a reference to your `docs/contracts/RF-S1-REFUND-NOTICES-1.md` (`rf-s1/1`) (RF-1 §11). The
+contract stays open at Gate B.
+
+**8.4 Your new codes.** `release_withdrawn` (PR-5) is handled as the generic refusal: the order is cancelled and no link
+is shown. A withdrawn release pauses the product through the feed (`release_not_confirmed`) at the next read. A *moved*
+release still reads `released`, so the Store keeps offering checkout and you refuse each attempt: fail-closed, but a
+refusal instead of a pause. The Store proposes to pause on `release_withdrawn` exactly as on your hold. Please confirm, and
+whether the 5-minute pause fits, given that the incident stays open until the founder and HCG ERP settle it. The feed's
+`release_hold` field is accepted and ignored: the Store learns of the hold from your 409.
+
+**8.5 FD-FLP.** Your view fields `paid_at` and `detected_at` match the founder's decision. The contract (D-2) and the
+interest rules (D-3) stay open with Legal Centre. No customer-facing interest promise is published.
+
+Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it; the Store will then
+request the authoritative pin. The physical Mac session waits for D-2 to D-5.
+

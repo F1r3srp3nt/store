@@ -10,7 +10,7 @@ regression passes (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004).
 | Proposed final HCG Store candidate | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` |
 | What it is | `d243bb5` (which is `d7112041` + release authority + Option A) plus the P-CR4-1 Store changes and tests below. Every later commit on the branch up to it is documentation only |
 | Preserved | `d7112041` (first CR-004 candidate, verified; Appendix A), `d243bb5`, `6b34067`, CR-003 `df6a43c` with Payments `2af680b`, and every earlier pair with its evidence. Nothing is rewritten or deleted |
-| Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3) |
+| Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3). **Payments has now built it at `32e88b0`** (PR-1 to PR-5 and its own P-CR4-1 test); the joint regression passes at `32e88b0` + `22e8cc9` (§3.2). Payments proposed `6b34067` as the Store pin; the Store recommends `22e8cc9` (§3.3) |
 | Locked when | HCG Payments has PR-1 and P-CR4-1 in a Payments commit, the full regression passes at the pair, and Payments records the pair. Only then is the authoritative pin requested |
 
 ## 1. The six stages, kept apart
@@ -55,6 +55,34 @@ regression passes (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004).
 | Store e2e (`build:fixture` + Playwright) | ✔ **114 passed, 2 skipped** (the two documented screenshot specs), exit 0 |
 | HCG Payments `9b3e4f6` **as it is**, joint suites against the successor | ✘ **38 passed, 4 failed**: `a1-e2e` 8 to 11 buy after the stack's release. Expected and fail-closed: Payments' feed does not report the release (no PR-1), so the Store never reopens the product it published. This is the reason the pair cannot be locked yet |
 | HCG Payments `9b3e4f6` **+ the PR-1 / P-CR4-1 proposal** (scratch copy, not committed anywhere) | ✔ full `npm run check`: **360 passed, 9 skipped** (Sandbox), exit 0. Includes the seven existing joint suites (42) and the new `release-hold-e2e` (7/7) |
+| Store at `22e8cc9`, clean worktree, Node 22.23.5 / SQLite 3.54.1 | ✔ **794 passed, 2 skipped** (the documented opt-in tests), exit 0. (The 796 above is the working tree, which ran the two opt-in tests) |
+| Store at `22e8cc9`, clean worktree, **Node 24.24.0** / SQLite 3.54.1 (`npx vitest run`) | ✔ **794 passed, 2 skipped**, exit 0. No node:sqlite defensive-mode errors |
+| **HCG Payments `32e88b0`** (its own PR-1 to PR-5 and `test/release-authority-e2e.test.ts`) **against `22e8cc9`**, Node 22.23.5 | ✔ full `npm run check`: **370 passed, 9 skipped** (41 files, 1 skipped file), exit 0 |
+
+### 3.3 Which Store commit to pin
+
+HCG Payments proposed `6b34067`. That commit's code is identical to `d243bb5`: it lacks the hold pause
+(`payments_release_hold`) and the checkout re-read after a confirmed release that `22e8cc9` adds. With `6b34067`, a
+release-hold refusal cancels only the one order, and reopening can wait up to 30 s for the Store's snapshot. The Store
+therefore recommends **`22e8cc9805a3ee09bee2afb7a25724224b36dced`**. `9481a54` and the later documentation commits on the
+branch are code-identical to it. Either SHA is acceptable if Payments prefers to pin a documentation commit.
+
+**What `22e8cc9` does with Payments' new codes at `32e88b0`:**
+- `purchases_closed_for_release` (LC-F30 hold): the order is cancelled, the product is paused for 5 minutes or until
+  Payments reports released, and the checkout is never retried.
+- `release_withdrawn` (PR-5): the generic refusal. The order is cancelled and no link is shown. The product is not
+  paused from this code alone. If the release was withdrawn, the feed no longer reports `released`, so the Store's own
+  `release_not_confirmed` pause applies at the next read. If the release was *moved* (still released, another time),
+  the feed still reports `released`: the Store keeps offering checkout and Payments refuses each attempt, cancelling
+  that order. That is fail-closed (nothing is sold), but customers see a refusal instead of a pause. Treating
+  `release_withdrawn` like the hold would fix this; it is an optional Store follow-up, offered to Payments (reply §8.4).
+- The feed's `release_hold` field is accepted and ignored. The Store learns of the hold from the 409, which is the
+  enforcement point.
+
+**Delivery does not depend on the offers snapshot.** Checked in code at `22e8cc9`: `deliverDue`, `authorize`, `fulfil`
+and `preorderDeliverable` never read the offers snapshot, the release resolver, the windows or the sales pause. Delivery
+after `fulfilment.released` depends on the Store's own approved release (`productReleased`), Payments' read-back
+(`may_deliver`, `delivery.released_at`) and the withdrawal holds.
 
 ## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
 
@@ -73,7 +101,7 @@ Store's acceptance criterion is the behaviour in §3.1.
 
 | # | Dependency | Owner | Status |
 | --- | --- | --- | --- |
-| D-1 | PR-1 and P-CR4-1 in a Payments commit; full regression at the pair; Payments records the pair; the authoritative pin is requested only then | HCG Payments, then the Store | Open |
+| D-1 | PR-1 and P-CR4-1 in a Payments commit; full regression at the pair; Payments records the pair; the authoritative pin is requested only then | HCG Payments, then the Store | **Built and passing** (`32e88b0` + `22e8cc9`, §3.2). Open until both sides agree the pair and Payments records it |
 | D-2 | Founding late-payment contract (FD-FLP) | HCG Payments, Legal Centre | Open |
 | D-3 | Overdue refund interest: calculation, eligibility, payment requirements | Legal Centre, then HCG Payments | Open; no customer promise |
 | D-4 | RF-S1 contract | Payments, ERP, Legal Centre | Open (Gate B) |

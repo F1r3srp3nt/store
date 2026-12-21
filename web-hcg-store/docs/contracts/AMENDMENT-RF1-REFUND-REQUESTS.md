@@ -152,7 +152,7 @@ classification.
 
 ## 3. Store → Payments
 
-`POST /v1/store-orders/payment-requests/:id/refund-requests`, signed like every Store request. Header
+`POST /v1/store-orders/payment-requests/:id/refund-notices`, signed like every Store request. Header
 `Idempotency-Key: refund-notice:<notice_id>`.
 
 ```json
@@ -180,8 +180,8 @@ classification.
 
 ## 4. Payments → Store
 
-The response (201 first, 200 on repeat), the read-back `GET /v1/store-orders/refund-requests/:notice_id` and the
-signed event `refund_request.updated` carry the same object:
+The response (201 first, 200 on repeat), the read-back `GET /v1/store-orders/refund-notices/:notice_id` and the
+signed event `refund_notice.updated` carry the same object:
 
 ```json
 {
@@ -325,7 +325,7 @@ the answer, for example from "Fix it" to "End the purchase". That later answer i
 listed in `linked_notices`, and the earlier notice keeps its original time. Which notice time starts the refund
 deadline is question 9.
 
-**Read-back additions.** The response, the read-back and `refund_request.updated` gain `refund_class`, `ground`,
+**Read-back additions.** The response, the read-back and `refund_notice.updated` gain `refund_class`, `ground`,
 `due_date_oslo` and `target_at`. The Store:
 - shows `due_date_oslo` as the date by which the refund is made. It never shows a later date and never computes a date
   of its own;
@@ -347,3 +347,11 @@ rule, and the Store shows whatever HCG Payments computes from it.
   `stated_category` and `details`, stay with the receiving system, which is the Store for Store notices. HCG Payments
   stores no customer free text. So `stated_category` and `details` are not sent to HCG Payments; their hash is.
 - Where this changes §2 to §4, §8 and §9, this section applies.
+
+## 11. Path names aligned with HCG Payments' RF-S1/1 contract (`32e88b0`)
+
+The paths in §3 and §4 now use the names the Store accepted in §8: `POST …/payment-requests/:id/refund-notices`,
+`GET /v1/store-orders/refund-notices/:notice_id` and the signed event `refund_notice.updated`. The earlier names
+(`/refund-requests`, `refund_request.updated`) are withdrawn. HCG Payments' text is
+`docs/contracts/RF-S1-REFUND-NOTICES-1.md` (`rf-s1/1`) in its repository at `32e88b0`. The contract is still open at
+Gate B; nothing here is built or activated.

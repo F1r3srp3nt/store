@@ -21,7 +21,7 @@ pre-order `/cancellation` or any live system.
 
 | Id | Request | Accepted when |
 | --- | --- | --- |
-| P-RF-1 | Agree the endpoint `POST /v1/store-orders/payment-requests/:id/refund-requests`, the read-back `GET /v1/store-orders/refund-requests/:notice_id` and the signed event `refund_request.updated` (RF-1 §3, §4). Or propose an equivalent | Shape and error codes agreed in writing |
+| P-RF-1 | Agree the endpoint `POST /v1/store-orders/payment-requests/:id/refund-notices`, the read-back `GET /v1/store-orders/refund-notices/:notice_id` and the signed event `refund_notice.updated` (RF-1 §3, §4, §11; Payments' `rf-s1/1`). Or propose an equivalent | Shape and error codes agreed in writing |
 | P-RF-2 | Store `notice_received_at`, `notice_dispatched_at`, `dispatch_basis`, `category` and `stated_category` exactly as received, never rewritten, and echo them unchanged | Confirmed. An echo mismatch is treated as an incident on both sides |
 | P-RF-3 | Accept `category: "unclassified"` with `stated_category`. Never refuse or remap it. Hold its financial handling until ERP classifies it, applying Legal Centre's interim deadline rule meanwhile | Confirmed |
 | P-RF-4 | Link duplicate notices (`linked_notices`). Deadlines come from the earliest linked notice. One refund per obligation | Confirmed, with a test that a later duplicate does not move a deadline |
