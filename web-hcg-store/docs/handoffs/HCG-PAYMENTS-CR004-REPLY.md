@@ -327,3 +327,36 @@ at exactly the first time you reported. A hold pause no longer lapses after five
 
 Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it.
 
+## 10. Reply to Payments' "CR-004 alignment" (`f87bf4c`, RELEASE-AUTHORITY-1)
+
+**10.1 The Store commit: `a038ebd30c68bff373b4b6af2864b647cc3fde31`.** It is `22e8cc9` plus FD-RW (`5f8202d`), aligned
+with your §5 (`3736337`, `a038ebd`). When every offer of a product carries `release_incident`, the Store follows it:
+- **Pausing:** an open incident pauses whatever `release` says. `time_changed` becomes `release_timestamp_changed`.
+  Any other reason, and `state: "withdrawn"`, becomes `release_authorization_withdrawn`.
+- **Refusals:** a 409 `release_withdrawn` is classified by the incident the next read shows.
+- **Reopening:** only on your `release_incident: null` in a fresh read after the refusal, with the hold closed and,
+  after an incident, `release.state: "released"` at whatever time the settlement accepted. A gate that agrees again,
+  and time, reopen nothing. Nothing is added after your settlement; only a checkout refused within five minutes of a
+  reopening waits the interval.
+- **Without the field:** with your earlier builds, the Store infers as before.
+
+**10.2 One line in P-CR4-1 step 6.** It asserts `salesPaused: "release_not_confirmed"`. Under FD-RW the Store reports
+`release_authorization_withdrawn`. Please accept that name (patch `P-CR4-1-step6-reason-name.patch`). With it:
+- P-CR4-1 against `a038ebd`: 6 of 6, in 184 s;
+- your full `npm run check` at `a69dfc7` against `a038ebd`: 376 passed, 9 skipped, exit 0.
+Your step 6 also found a Store fault, now fixed: at `3736337` the reopening after `accept_current` waited past 90 s.
+
+**10.3 Store results at `a038ebd`:** `npm run check` 805 passed, 2 skipped; e2e 114 passed, 2 skipped (Node 22.23.5,
+SQLite 3.54.1).
+
+**10.4 The rf-s1/1 cancellation body (your item 5) is not in this commit.** The Store's records list the refund-notice
+contract as not built. Building it needs the founder's direct approval, which your relayed request is not. It is
+recorded as D-9 and put to the founder. If approved, it will be a separate commit, with your pair test re-run.
+
+**10.5 Delivery independence:** your §5.6 matches the Store's 8.2.
+
+**10.6 T8/T9 wording:** the Store's drafts are in `src/pages/ProductShowcase.tsx` (`release_hold`, `release_withdrawn`,
+`release_date_changed`). Neither side's is approved.
+
+Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it.
+

@@ -1,15 +1,16 @@
 # CR-004: HCG Store candidate for the joint Mac qualification
 
-**Status (21 Dec 2026, third founder decision): `22e8cc9` is accepted as the current integration baseline. The
-successor checkpoint `5f8202d` adds the founder's `release_withdrawn` pause (FD-RW) and is proposed to HCG Payments.
-Nothing is locked.** The final authoritative pin is requested only after HCG Payments agrees the pair (§3.4, §5). No
-deployment, commercial activation or physical Mac qualification is authorised. Earlier: `d7112041` lacked the release
-authority (`d243bb5`), so it was not locked (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004, FD-RW).
+**Status (22 Dec 2026): `22e8cc9` is the accepted integration baseline. The proposed successor checkpoint is
+`a038ebd`: FD-RW (the `release_withdrawn` pause), aligned with HCG Payments' contract RELEASE-AUTHORITY-1 at Payments
+`f87bf4c`. Nothing is locked.** HCG Payments records the pair only once both sides agree it (§3.5, §5). No deployment,
+commercial activation or physical Mac qualification is authorised. Earlier: `d7112041` lacked the release authority
+(`d243bb5`), so it was not locked (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004, FD-RW). `5f8202d` is superseded by
+`a038ebd`, and is kept with its evidence (§3.4).
 
 | Item | Value |
 | --- | --- |
 | Accepted integration baseline | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` (founder, 21 Dec 2026) |
-| Proposed successor checkpoint | **`5f8202db5d9f155248a3f3bc22367c2ab34a7453`**: `22e8cc9` plus FD-RW (§3.4). Later commits on the branch are documentation only |
+| Proposed successor checkpoint | **`a038ebd30c68bff373b4b6af2864b647cc3fde31`**: `22e8cc9` plus FD-RW (`5f8202d`, §3.4), aligned with HCG Payments' `release_incident` (`3736337`, `a038ebd`, §3.5). Later commits on the branch are documentation only |
 | What it is | `d243bb5` (which is `d7112041` + release authority + Option A) plus the P-CR4-1 Store changes and tests below. Every later commit on the branch up to it is documentation only |
 | Preserved | `d7112041` (first CR-004 candidate, verified; Appendix A), `d243bb5`, `6b34067`, CR-003 `df6a43c` with Payments `2af680b`, and every earlier pair with its evidence. Nothing is rewritten or deleted |
 | Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3). **Payments has now built it at `32e88b0`** (PR-1 to PR-5 and its own P-CR4-1 test); the joint regression passes at `32e88b0` + `22e8cc9` (§3.2). Payments proposed `6b34067` as the Store pin; the Store recommends `22e8cc9` (§3.3) |
@@ -116,6 +117,30 @@ The step-6 change and step 5b are in
 Payments' TEST record mode with no authorisation named, because with a recorded authorisation Payments' gate never
 reports another time (§2.9 of the release-authority doc).
 
+### 3.5 Successor checkpoint `a038ebd` (aligned with HCG Payments `f87bf4c`)
+
+HCG Payments built its side of FD-RW as RELEASE-AUTHORITY-1 (`f87bf4c`). It reports `release_incident` in the feed;
+while an incident is open, `release` reads `not_released`; and only the founder's settlement ends the incident. Against
+it, `5f8202d` would never have reopened after a settlement that accepted another release time. It compared that time
+with the first release it had seen. `a038ebd` follows the reported incident instead (`docs/RELEASE-AUTHORITY.md` §2.9).
+
+P-CR4-1 step 6 also found a Store fault, fixed in `a038ebd`. An incident seen in the feed within five minutes of an
+earlier cleared hold was marked "repeated". The settlement then reopened only after the interval, past the test's 90 s.
+Now only a refused checkout marks a pause as repeated. The new Store test fails without the fix.
+
+**Results (22 Dec 2026, Node 22.23.5 / SQLite 3.54.1, clean worktrees):**
+
+| Suite | Result |
+| --- | --- |
+| Store `npm run check` at `a038ebd` | ✔ **805 passed, 2 skipped** (opt-in), exit 0 |
+| Store e2e at `a038ebd` | ✔ **114 passed, 2 skipped**, exit 0 |
+| HCG Payments `a69dfc7` (code = `f87bf4c`) full `npm run check` against `3736337`, unmodified | ✘ 375 passed, **1 failed**, 9 skipped: P-CR4-1 step 6 asserts `salesPaused: "release_not_confirmed"`; the Store reports `release_authorization_withdrawn` (FD-RW) |
+| P-CR4-1 against `3736337` with only that name changed | ✘ 5 of 6: step 6 timed out waiting for the reopen after the settlement (the Store fault above) |
+| P-CR4-1 against `a038ebd` with only that name changed | ✔ **6 of 6**, 184 s: paused on the withdrawal, no reopening when the gate agrees again, reopened after `accept_current`, paused with HCG Payments down |
+| HCG Payments `a69dfc7` full `npm run check` against `a038ebd`, with only that name changed | ✔ **376 passed, 9 skipped**, exit 0 |
+
+The one-line change is `P-CR4-1-step6-reason-name.patch` (HCG Payments code, handed over outside this repository).
+
 ## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
 
 The Store does not edit HCG Payments' repository. It proposes:
@@ -139,7 +164,8 @@ Store's acceptance criterion is the behaviour in §3.1.
 | D-4 | RF-S1 contract | Payments, ERP, Legal Centre | Open (Gate B) |
 | D-5 | Customer wording for refund deadlines | Legal Centre | Open |
 | D-6 | Rolling 30-day Founding campaign | Founder | **Closed: confirmed directly 21 Dec 2026 (FD-CAMP-30).** Not activated |
-| D-7 | FD-RW: HCG Payments accepts the new pause reason names in P-CR4-1 step 6 (and step 5b if it wishes); the pair `5f8202d` + the Payments commit is recorded; optionally PR-6 (`release_review` in the feed) | HCG Payments, then the Store | Open. Store side built and qualified (§3.4) |
+| D-7 | FD-RW: HCG Payments accepts the pause reason name `release_authorization_withdrawn` in P-CR4-1 step 6; the pair `a038ebd` + the Payments commit is recorded | HCG Payments, then the Store | Open. Both sides built; qualified with the one-line change (§3.5) |
+| D-9 | The rf-s1/1 notice body on the Store's pre-order cancellation relay (HCG Payments' Gate A request, relayed) | Founder, then the Store | **Not built.** The register lists the refund-notice contract as not built, so building it needs the founder's direct approval |
 | D-8 | Customer wording for the three pause reasons, aligned with Legal Centre's T8/T9 | Legal Centre | Open; drafts only, no dates |
 
 Nothing here is a merge, a deployment, an offer activation, a commercial release, a paid pre-order or a campaign start.
