@@ -48,6 +48,8 @@ const OPERATOR = "Founder (TEST)";
 type Release = { state: "not_released" | "released"; releasedAt: string | null } | undefined;
 type Hold = { open: boolean; openedAt: string | null } | undefined;
 const HOLD_CLOSED: Hold = { open: false, openedAt: null };
+/** HCG Payments' release incident (Payments `f87bf4c`): undefined = not reported, null = none. */
+type Incident = { state: string; reason: string | null; since: string | null } | null | undefined;
 /**
  * The simulated HCG Payments offers feed (re-read on every refresh). `release` is what HCG Payments reports; `hold` its
  * LC-F30 release hold (absent: not reported, as before Payments `32e88b0`).
@@ -55,9 +57,9 @@ const HOLD_CLOSED: Hold = { open: false, openedAt: null };
 function feed(release: Release | [Release, Release] = undefined, hold: Hold = undefined) {
   const dir = mkdtempSync(join(tmpdir(), "hcg-store-release-authority-"));
   const path = join(dir, "offers.json");
-  const write = (r: Release | [Release, Release], founding: { validUntil: string } = { validUntil: END }, hl: Hold = hold) => {
+  const write = (r: Release | [Release, Release], founding: { validUntil: string } = { validUntil: END }, hl: Hold = hold, incident?: Incident) => {
     const [rf, rs] = Array.isArray(r) ? r : [r, r];
-    const h = hl ? { releaseHold: hl } : {};
+    const h = { ...(hl ? { releaseHold: hl } : {}), ...(incident !== undefined ? { releaseIncident: incident } : {}) };
     writeFileSync(path, JSON.stringify({ offers: [
       { offerId: FOUNDING.id, priceId: "price_founding", validFrom: null, validUntil: founding.validUntil, campaign: null, afterCampaign: null, ...(rf ? { release: rf } : {}), ...h },
       { offerId: STANDARD.id, priceId: "price_standard", validFrom: founding.validUntil, validUntil: null, campaign: null, afterCampaign: null, ...(rs ? { release: rs } : {}), ...h },
@@ -703,6 +705,93 @@ describe("HCG Payments' withdrawn or moved release (409 release_withdrawn; found
     expect((await order(h!.anonymous())).status).toBe(409);
     expect(asked).toBe(0);
     f.write(undefined, undefined, HOLD_CLOSED);
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous())).status).toBe(201);
+  });
+});
+
+describe("HCG Payments' release incident reported in its feed (Payments f87bf4c, RELEASE-AUTHORITY-1 §5)", () => {
+  const R1 = "2026-12-20T11:00:00.000Z";
+  const R2 = "2026-12-20T11:40:00.000Z";
+  const I = PAYMENTS_RELEASE_REEVALUATION_MS / 1000;
+  const IMMEDIATE = { delivery: { mode: "immediate", consent: true, acknowledgement: true } };
+  const NOT: Release = { state: "not_released", releasedAt: null };
+  const pause = () => salesPauseOf(h!.db, reg(), "hcg-lifeos", h!.clock.now());
+  const incident = (reason: string, state = "open") => ({ state, reason, since: "2026-12-20T12:00:00Z" });
+
+  it("an open incident pauses with its own kind; a gate that agrees again and time reopen nothing; the settlement reopens at once, at the accepted time", async () => {
+    let refuse = false;
+    let asked = 0;
+    const f = feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED);
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { asked++; if (refuse) throw new GatewayError(409, "release_withdrawn", "TEST"); } } });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(201);
+    // A changed release time: HCG Payments' feed says not_released with its incident. Paused before any checkout.
+    f.write(NOT, undefined, HOLD_CLOSED, incident("time_changed"));
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    expect(await commerce(h!.anonymous())).toMatchObject({ state: "paused", reason: "release_date_changed" });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(asked).toBe(1);
+    // "released" with an incident is disagreement: still paused, now as HCG Payments' reason says.
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, incident("authorization_changed"));
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // Long after, the gate agrees again but the incident is still open: nothing reopens.
+    h!.clock.advance(3 * I);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // A settled withdrawal: still closed.
+    f.write(NOT, undefined, HOLD_CLOSED, incident("withdrawn", "withdrawn"));
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+    // The founder's settlement (accept_current) at ANOTHER time than first reported: released, incident null. The next
+    // fresh answer authorises it; no re-evaluation wait, because HCG Payments states the settlement itself.
+    f.write({ state: "released", releasedAt: R2 }, undefined, HOLD_CLOSED, null);
+    h!.clock.advance(2);
+    const sold = await order(h!.anonymous(), IMMEDIATE);
+    expect(sold.status, JSON.stringify(await sold.clone().json())).toBe(201);
+    const [rec] = listPaymentsRefusals(h!.db, "hcg-lifeos");
+    expect(JSON.parse(rec!.clearing_evidence!)).toMatchObject({ incident: null, release: { state: "released", releasedAt: R2 } });
+    // A later refusal is classified by the incident HCG Payments then reports.
+    f.write(NOT, undefined, HOLD_CLOSED, incident("evidence_invalid"));
+    refuse = true;
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(pause()).toMatchObject({ reason: "release_authorization_withdrawn" });
+  });
+
+  it("a 409 release_withdrawn whose read-back shows the incident: kind from its reason; stale or unreachable answers never authorise", async () => {
+    let asked = 0;
+    const f = feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED);
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { asked++; f.write(NOT, undefined, HOLD_CLOSED, incident("time_changed")); throw new GatewayError(409, "release_withdrawn", "TEST"); } } });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    expect(listPaymentsRefusals(h!.db, "hcg-lifeos").map((x) => [x.kind, x.source, x.refusals])).toEqual([["release_timestamp_changed", "offers_feed", 1]]);
+    // HCG Payments settles, but the Store's answer is stale (no read since) and then HCG Payments is unreachable.
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    f.broken();
+    h!.clock.advance(2 * I);
+    await refresh();
+    expect(pause()).toMatchObject({ reason: "release_timestamp_changed" });
+    // Reachable again with the settlement: authorised on that fresh answer.
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    h!.clock.advance(2);
+    await refresh();
+    expect(pause()).toBeNull();
+    expect(asked).toBe(1);
+  });
+
+  it("an unpublished pre-order product: a hold refusal ends on incident null and the hold closed", async () => {
+    let refuse = true;
+    const f = feed(undefined, HOLD_CLOSED);
+    f.write(NOT, undefined, HOLD_CLOSED, null);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { if (refuse) { refuse = false; throw new GatewayError(409, "purchases_closed_for_release", "TEST"); } } } });
+    expect((await order(h!.anonymous())).status).toBe(409);
+    expect(pause()).toMatchObject({ reason: "payments_release_hold" });
     h!.clock.advance(2);
     expect((await order(h!.anonymous())).status).toBe(201);
   });

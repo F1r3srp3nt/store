@@ -129,6 +129,11 @@ export function notePaymentsRefusal(db: Db, reg: Pick<Registry, "releaseView">, 
   const view = reg.releaseView?.(productId, now) ?? null;
   // Only an answer read after the refusal classifies it; an earlier (stale) one says nothing about it.
   const current = !!view && view.readAt !== null && view.readAt >= refusedAt && view.release.state !== "unknown";
+  if (code === "release_withdrawn" && current && view!.incident?.reported) {
+    // HCG Payments reports its incident: its reason says which it is (an incident it does not report is a withdrawal).
+    recordPaymentsRefusal(db, productId, view!.incident.open ? incidentKind(view!.incident.reason) : "release_withdrawn", "checkout_refusal", now, null, true);
+    return;
+  }
   const released = current && view!.release.state === "released" ? view!.release.releasedAt : null;
   // release_withdrawn while HCG Payments still reports a release: the release was moved (another time than the one it
   // first reported). Not released, or no current answer: withdrawn.
@@ -136,8 +141,19 @@ export function notePaymentsRefusal(db: Db, reg: Pick<Registry, "releaseView">, 
   recordPaymentsRefusal(db, productId, kind, "checkout_refusal", now, code === "release_withdrawn" ? released : null, true);
 }
 
-/** What HCG Payments' current answer shows on its own, against the first release it reported to this Store. */
+/** The kind of an open HCG Payments release incident (RELEASE-AUTHORITY-1 §3): a changed time, or a withdrawal. */
+const incidentKind = (reason: string | null): PaymentsRefusalKind => (reason === "time_changed" ? "release_timestamp_changed" : "release_withdrawn");
+
+/**
+ * What HCG Payments' current answer shows on its own. With its release incident reported (Payments `f87bf4c`), that
+ * is the state: an open incident pauses whatever `release` says, and nothing is inferred. Without it (earlier builds),
+ * the release is compared with the first release HCG Payments reported to this Store.
+ */
 function feedRefusalKind(db: Db, productId: string, view: PaymentsReleaseView): PaymentsRefusalKind | null {
+  if (view.incident?.reported) {
+    if (view.incident.open) return incidentKind(view.incident.reason);
+    return view.hold === "open" ? "release_hold" : null;
+  }
   if (view.hold === "open") return "release_hold";
   const first = firstPaymentsReleaseOf(db, productId);
   if (!first) return null;
@@ -159,6 +175,15 @@ export function paymentsRefusalEvidence(db: Db, row: PaymentsRefusalRow, view: P
   if (!view || view.readAt === null || view.readAt <= row.last_seen_at) return null;
   if (now - view.readAt > PAYMENTS_RELEASE_EVIDENCE_MAX_AGE_MS) return null;
   if (view.hold !== "closed") return null;
+  if (view.incident?.reported) {
+    // HCG Payments reports its incident (RELEASE-AUTHORITY-1 §5.2): only its own `release_incident: null` (the
+    // founder's settlement, or no incident at all) authorises, and for a withdrawn or moved release also its confirmed
+    // release, at whatever time the settlement accepted. The interval still applies to a repeated refusal.
+    if (view.incident.open) return null;
+    if (row.repeated === 1 && now - row.last_seen_at < PAYMENTS_RELEASE_REEVALUATION_MS) return null;
+    if (row.kind !== "release_hold" && view.release.state !== "released") return null;
+    return JSON.stringify({ source: "hcg-payments", readAt: iso(view.readAt), hold: view.hold, incident: null, release: { state: view.release.state, releasedAt: view.release.releasedAt }, observedAt: iso(now) });
+  }
   if ((row.kind !== "release_hold" || row.repeated === 1) && now - row.last_seen_at < PAYMENTS_RELEASE_REEVALUATION_MS) return null;
   if (row.kind !== "release_hold") {
     const first = firstPaymentsReleaseOf(db, row.product_id);

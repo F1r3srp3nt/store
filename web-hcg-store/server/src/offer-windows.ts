@@ -55,6 +55,13 @@ export const PaymentsOfferSchema = z.object({
    * open hold. Absent means "not reported": the Store then never treats a hold as ended (release-authority.ts).
    */
   release_hold: z.object({ open: z.boolean(), opened_at: z.string().max(40).nullable() }).optional(),
+  /**
+   * HCG Payments' release incident (Payments `f87bf4c`, RELEASE-AUTHORITY-1 §2): null, or the reason the product is
+   * closed (withdrawn, time_changed, authorization_changed, evidence_invalid; state open or withdrawn) until the
+   * founder's settlement. Absent means "not reported": the Store then infers the state (release-authority.ts).
+   * Lenient on purpose: an unknown state or reason is still an incident, never a reason to reject the whole answer.
+   */
+  release_incident: z.object({ state: z.string().max(40), reason: z.string().max(60).nullable().optional(), since: z.string().max(40).nullable().optional() }).passthrough().nullable().optional(),
 });
 export type PaymentsOffer = z.infer<typeof PaymentsOfferSchema>;
 export const PaymentsOffersListSchema = z.object({ object: z.literal("list"), data: z.array(PaymentsOfferSchema).max(500) });
@@ -94,6 +101,11 @@ export type ReleaseResolver = (productId: string, now: number) => CommercialRele
 export interface PaymentsReleaseView {
   release: CommercialRelease;
   hold: "open" | "closed" | "unknown";
+  /**
+   * HCG Payments' release incident. `reported` only when every listed offer of the product carries the field; then
+   * `open` is true if any of them reports one (disagreement counts as open).
+   */
+  incident?: { reported: boolean; open: boolean; state: string | null; reason: string | null };
   /** When the Store read this answer (null: never read). */
   readAt: number | null;
 }
@@ -193,7 +205,11 @@ export class OfferWindows {
     const stale = now - this.snapshot.at > this.maxAgeMs;
     const holds = entries.map((x) => x.release_hold?.open);
     const hold = stale || !entries.length || holds.some((x) => x === undefined) ? "unknown" : holds.every((x) => x === false) ? "closed" : holds.every((x) => x === true) ? "open" : "unknown";
-    return { release, hold, readAt: this.snapshot.at };
+    const incidents = entries.map((x) => x.release_incident);
+    const reported = !stale && entries.length > 0 && incidents.every((x) => x !== undefined);
+    const first = incidents.find((x) => x) ?? null;
+    const incident = { reported, open: reported && !!first, state: first?.state ?? null, reason: first?.reason ?? null };
+    return { release, hold, incident, readAt: this.snapshot.at };
   };
 
   /** HCG Payments' window for an authority offer at `now`, checked against the Store's own offer. */
@@ -276,6 +292,8 @@ export const SimulatedOffersFileSchema = z.strictObject({
     release: z.strictObject({ state: z.enum(["not_released", "released"]), releasedAt: z.string().datetime({ offset: true }).nullable() }).optional(),
     /** Test only: HCG Payments' LC-F30 release hold for the offer's product (absent: not reported). */
     releaseHold: z.strictObject({ open: z.boolean(), openedAt: z.string().datetime({ offset: true }).nullable() }).optional(),
+    /** Test only: HCG Payments' release incident for the offer's product (absent: not reported; null: none). */
+    releaseIncident: z.strictObject({ state: z.string(), reason: z.string().nullable(), since: z.string().datetime({ offset: true }).nullable() }).nullable().optional(),
   })),
 });
 
@@ -301,6 +319,7 @@ export function simulatedOffersWire(file: z.infer<typeof SimulatedOffersFileSche
         after_campaign: f.afterCampaign, commercial_status: o.status,
         ...(f.release ? { release: { state: f.release.state, released_at: f.release.releasedAt === null ? null : new Date(Date.parse(f.release.releasedAt)).toISOString() } } : {}),
         ...(f.releaseHold ? { release_hold: { open: f.releaseHold.open, opened_at: iso(f.releaseHold.openedAt) } } : {}),
+        ...(f.releaseIncident !== undefined ? { release_incident: f.releaseIncident === null ? null : { state: f.releaseIncident.state, reason: f.releaseIncident.reason, since: iso(f.releaseIncident.since) } } : {}),
       }];
     }),
   };
