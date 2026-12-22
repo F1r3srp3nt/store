@@ -40,6 +40,8 @@ export interface PreorderRefund {
   orderId: string; reference: string; offerId: string; paymentRequestId: string | null; amount: number; currency: string;
   reason: "customer" | "long_stop" | null; refund: "requested" | "completed" | "failed"; requestedAt: string | null; updatedAt: string | null; refundRef: string | null;
   longStop: string | null;
+  /** The customer's rf-s1/1 notice (null: long-stop, or a cancellation recorded before the notice existed) and its relay. */
+  notice: { id: string; receivedAt: string; form: string; channel: string; contentSha256: string; termsVersion: string; relay: { outcome: string | null; attempts: number; lastAt: string | null; code: string | null } } | null;
 }
 
 /** Pre-orders cancelled before delivery or at their long-stop (LIFEOS-PREORDER-001); open ones (requested or failed) unless `all`. */
@@ -55,5 +57,18 @@ export function preorderRefunds(db: DatabaseSync, opts: { all?: boolean } = {}):
     orderId: r.id, reference: r.reference, offerId: r.offer_id, paymentRequestId: r.payment_request_id, amount: r.amount, currency: r.currency,
     reason: r.preorder_cancel_reason, refund: r.preorder_cancel, requestedAt: iso(r.preorder_cancel_requested_at), updatedAt: iso(r.preorder_cancel_updated_at),
     refundRef: r.preorder_cancel_ref, longStop: iso(r.preorder_long_stop),
+    notice: noticeOf(db, r.id),
   }));
+}
+
+function noticeOf(db: DatabaseSync, orderId: string): PreorderRefund["notice"] {
+  const n = db.prepare("SELECT id, notice_received_at, form, channel, content_sha256, terms_version FROM refund_notices WHERE order_id = ? AND category = 'cancel'").get(orderId) as
+    { id: string; notice_received_at: number; form: string; channel: string; content_sha256: string; terms_version: string } | undefined;
+  if (!n) return null;
+  const last = db.prepare("SELECT outcome, at, code FROM refund_notice_relays WHERE notice_id = ? ORDER BY id DESC LIMIT 1").get(n.id) as { outcome: string; at: number; code: string | null } | undefined;
+  const attempts = (db.prepare("SELECT COUNT(*) AS c FROM refund_notice_relays WHERE notice_id = ?").get(n.id) as { c: number }).c;
+  return {
+    id: n.id, receivedAt: iso(n.notice_received_at)!, form: n.form, channel: n.channel, contentSha256: n.content_sha256, termsVersion: n.terms_version,
+    relay: { outcome: last?.outcome ?? null, attempts, lastAt: iso(last?.at ?? null), code: last?.code ?? null },
+  };
 }

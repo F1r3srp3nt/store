@@ -40,6 +40,7 @@ import { deliveryFailedText, deliveryPendingText } from "./mail-templates";
 import {
   GatewayError, HcgPaymentsStoreOrders, PaymentEventSchema, RETURN_DESTINATIONS, SimulatedPayments, STORE_PAYMENTS_CONTRACT, verifyServiceRequest,
   type PaymentEvent, type PaymentGateway, type PaymentRequestInput, type PaymentRequestView,
+  cancellationNoticeBody, type CancellationNoticeBody,
 } from "./payments-contract";
 import { findArtifact, findEdition, findProduct, includedTax, offerDates, offerSellable, offerWindow, productReleased, type Offer, type Registry } from "./registry";
 import { customerPauseReason, notePaymentsRefusal, observePaymentsRelease } from "./release-authority";
@@ -1077,7 +1078,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     // A pre-order not yet delivered: a withdrawal is its cancellation (full refund through HCG Payments), never a notice
     // left for staff while the licence could still be delivered.
     if (o.delivery_mode === "at-release" && o.status === "payment_confirmed") {
-      const r = await requestPreorderRefund(o.id, "customer");
+      const r = await requestPreorderRefund(o.id, "customer", { channel: channelOf(owner), form: "withdrawal" });
       if (r === "not_cancellable") return errorJson(res, 409, "not_cancellable", "This order cannot be cancelled here. Contact customer support with the order reference.");
       const cur = getOrder(o.id)!;
       return json(res, 202, { orderId: cur.id, cancellation: cur.preorder_cancel, status: cur.status });
@@ -1118,7 +1119,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
    * made by HCG Payments (keyed per order and reason, so it is never sent twice) and its signed read-back completes it.
    * Where HCG Payments cannot take the request, it stays "requested" for HCG staff (founding-late-refunds CLI).
    */
-  async function requestPreorderRefund(orderId: string, reason: "customer" | "long_stop"): Promise<"requested" | "already" | "not_cancellable"> {
+  async function requestPreorderRefund(orderId: string, reason: "customer" | "long_stop", notice?: { channel: CancellationNoticeBody["channel"]; form: "cancel-preorder" | "withdrawal" }): Promise<"requested" | "already" | "not_cancellable"> {
     const first = transaction(db, () => {
       const o = getOrder(orderId);
       if (!o || o.delivery_mode !== "at-release") return "not_cancellable" as const;
@@ -1126,7 +1127,9 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       if (o.status !== "payment_confirmed" || o.founding_late_refund !== null || o.payment_timing_hold === "held") return "not_cancellable" as const;
       const t = now();
       db.prepare("UPDATE orders SET preorder_cancel = 'requested', preorder_cancel_reason = ?, preorder_cancel_requested_at = ?, preorder_cancel_updated_at = ?, updated_at = ? WHERE id = ?").run(reason, t, t, t, o.id);
-      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, ?, ?)").run(o.id, t, o.status, o.status, reason === "customer" ? "preorder_cancel_requested" : "preorder_long_stop_reached", JSON.stringify({ reason }));
+      // The customer's notice (rf-s1/1), recorded with the cancellation and at the same server time, before any relay.
+      const noticeId = reason === "customer" && notice ? recordCancellationNotice(o, t, notice.channel, notice.form) : null;
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, ?, ?)").run(o.id, t, o.status, o.status, reason === "customer" ? "preorder_cancel_requested" : "preorder_long_stop_reached", JSON.stringify({ reason, ...(noticeId ? { notice: noticeId } : {}) }));
       return "requested" as const;
     });
     if (first !== "requested") return first;
@@ -1141,8 +1144,14 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
       try {
         // The customer's cancellation is the only refund the Store asks for. At long-stop HCG Payments refunds by its
         // own rule (the Store has no authority to start it); the simulator plays that rule in test mode.
-        if (reason === "customer") await gateway.cancelPreorder(o.payment_request_id, o.id);
-        else if (simulated) await simulated.longStopRefund(o.payment_request_id);
+        if (reason === "customer") {
+          const n = cancellationNoticeOf(o.id);
+          if (n) {
+            await relayCancellationNotice(o, n);
+            return "requested";
+          }
+          await gateway.cancelPreorder(o.payment_request_id, o.id);
+        } else if (simulated) await simulated.longStopRefund(o.payment_request_id);
       } catch (e) {
         // Stays requested: HCG staff see it in the refund list and complete it in HCG ERP (e.g. 403
         // preorder_cancellation_not_enabled: cancellations go through HCG ERP). The licence is never delivered.
@@ -1152,6 +1161,80 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     return "requested";
   }
 
+  const channelOf = (owner: Owner): CancellationNoticeBody["channel"] => (owner.via === "recovery" ? "recovery-page" : "store-order-page");
+
+  interface CancellationNoticeRow { id: string; order_id: string; form: string; channel: string; notice_received_at: number; content_sha256: string; terms_version: string; body: string; created_at: number }
+  const cancellationNoticeOf = (orderId: string) =>
+    db.prepare("SELECT id, order_id, form, channel, notice_received_at, content_sha256, terms_version, body, created_at FROM refund_notices WHERE order_id = ? AND category = 'cancel'").get(orderId) as CancellationNoticeRow | undefined;
+
+  /**
+   * rf-s1/1 §1: the Store receives the notice, records `notice_received_at` from its own clock, keeps the notice and
+   * relays it unchanged. `content` is the notice as the Store keeps it: what the customer submitted on which form, for
+   * which order, with no free text. Called inside the cancellation's transaction; one notice per order (a repeated
+   * request is the same cancellation, answered as before).
+   */
+  function recordCancellationNotice(o: OrderRow, t: number, channel: CancellationNoticeBody["channel"], form: "cancel-preorder" | "withdrawal"): string {
+    const id = `rfn_${randomToken(16)}`;
+    const content = JSON.stringify({ notice_contract: "rf-s1/1", form, order_id: o.id, order_reference: o.reference, confirm: true, channel, language: langOf(o), received_at: new Date(t).toISOString() });
+    const contentSha256 = sha256Hex(content);
+    const body = JSON.stringify(cancellationNoticeBody({ id, receivedAt: t, channel, contentSha256, termsVersion: o.terms_version }));
+    db.prepare("INSERT INTO refund_notices (id, order_id, notice_contract, category, form, channel, notice_received_at, content, content_sha256, terms_version, body, created_at) VALUES (?, ?, 'rf-s1/1', 'cancel', ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, o.id, form, channel, t, content, contentSha256, o.terms_version, body, t);
+    return id;
+  }
+
+  /** Relay attempts before a transient failure is escalated to HCG staff (about two hours at the 15-minute tick). */
+  const NOTICE_RELAY_MAX_ATTEMPTS = 8;
+  /** Minimum gap between two relays of one notice (the first relay included), so the tick never races a request. */
+  const NOTICE_RELAY_GAP_MS = 60_000;
+  /** No answer, HCG Payments' own failure, or its "try again later": the same body is sent again later. */
+  const transientRelayFailure = (e: unknown) => !(e instanceof GatewayError) || e.status >= 500 || e.code === "payments_unreachable" || e.code === "payment_being_verified";
+
+  /**
+   * Sends the recorded notice, byte for byte, under the order's idempotency key (`preorder-cancel:<order>`): HCG
+   * Payments answers 202 once and 200 on every repeat, with one refund. Its answer is never the refund's outcome; only
+   * the signed refund event and its read-back complete the cancellation. Every attempt is logged. A refusal is never
+   * answered by re-timing the notice or by sending the cancellation without it: it is escalated to HCG staff.
+   */
+  async function relayCancellationNotice(o: OrderRow, n: CancellationNoticeRow): Promise<void> {
+    const attempt = (outcome: "accepted" | "retry" | "refused" | "escalated", status: number | null, code: string | null) =>
+      db.prepare("INSERT INTO refund_notice_relays (notice_id, at, outcome, http_status, code) VALUES (?, ?, ?, ?, ?)").run(n.id, now(), outcome, status, code);
+    try {
+      await gateway!.cancelPreorder(o.payment_request_id!, o.id, JSON.parse(n.body) as CancellationNoticeBody);
+      attempt("accepted", null, null);
+    } catch (e) {
+      const status = e instanceof GatewayError ? e.status : null;
+      const code = e instanceof GatewayError ? e.code : "error";
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'preorder_refund_request_failed', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ code, notice: n.id }));
+      const tries = (db.prepare("SELECT COUNT(*) AS c FROM refund_notice_relays WHERE notice_id = ?").get(n.id) as { c: number }).c + 1;
+      if (transientRelayFailure(e) && tries < NOTICE_RELAY_MAX_ATTEMPTS) return void attempt("retry", status, code);
+      attempt(transientRelayFailure(e) ? "escalated" : "refused", status, code);
+      db.prepare("INSERT INTO order_events (order_id, at, from_status, to_status, cause, detail) VALUES (?, ?, ?, ?, 'refund_notice_escalated', ?)").run(o.id, now(), o.status, o.status, JSON.stringify({ notice: n.id, code, attempts: tries }));
+    }
+  }
+
+  /**
+   * Resends notices whose relay failed transiently, or whose relay never ran (a stop between the cancellation and its
+   * relay), while the cancellation is still open. Same body, same key: never a second refund, never a new time.
+   */
+  async function preorderNoticeRelay(): Promise<number> {
+    if (!gateway) return 0;
+    const due = db.prepare(`SELECT n.id, n.order_id, n.form, n.channel, n.notice_received_at, n.content_sha256, n.terms_version, n.body, n.created_at,
+        (SELECT outcome FROM refund_notice_relays r WHERE r.notice_id = n.id ORDER BY r.id DESC LIMIT 1) AS last_outcome,
+        (SELECT at FROM refund_notice_relays r WHERE r.notice_id = n.id ORDER BY r.id DESC LIMIT 1) AS last_at
+      FROM refund_notices n JOIN orders o ON o.id = n.order_id
+      WHERE o.preorder_cancel = 'requested' AND o.payment_request_id IS NOT NULL`).all() as unknown as (CancellationNoticeRow & { last_outcome: string | null; last_at: number | null })[];
+    let n = 0;
+    for (const row of due) {
+      if (row.last_outcome !== null && row.last_outcome !== "retry") continue;
+      if (now() - (row.last_at ?? row.created_at) < NOTICE_RELAY_GAP_MS) continue;
+      const o = getOrder(row.order_id)!;
+      await relayCancellationNotice(o, row);
+      n++;
+    }
+    return n;
+  }
+
   async function cancelPreorder(req: IncomingMessage, res: ServerResponse, id: string) {
     assertSameOrigin(req, cfg.publicOrigin);
     const o = getOrder(id);
@@ -1159,7 +1242,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
     if (!o || !owner) return errorJson(res, 404, "order_not_found", "This purchase is not available in this browser.");
     const body = await readJson<{ confirm?: unknown }>(req);
     if (body.confirm !== true) return errorJson(res, 400, "confirmation_required", "Confirm that you want to cancel this pre-order.");
-    const r = await requestPreorderRefund(o.id, "customer");
+    const r = await requestPreorderRefund(o.id, "customer", { channel: channelOf(owner), form: "cancel-preorder" });
     if (r === "not_cancellable") return errorJson(res, 409, "not_cancellable", "This order cannot be cancelled here. If it has been delivered, use the withdrawal form or contact customer support.");
     const cur = getOrder(o.id)!;
     return json(res, 202, { orderId: cur.id, cancellation: cur.preorder_cancel, status: cur.status });
@@ -2276,7 +2359,7 @@ export function createGuestCommerce(deps: GuestCommerceDeps) {
   }
 
   return {
-    route, ready, simulated, verificationLink, verificationResolve, verificationReconcile, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, commerceState,
+    route, ready, simulated, verificationLink, verificationResolve, verificationReconcile, offerWindows, freshWindows, signer, mailer, fulfil, retryFulfilment, reissue, reconcileTiming, receiveEvent, expireStale, releaseDue, preorderLongStop, preorderRelease, preorderNoticeRelay, commerceState,
     interestConsent: INTEREST_CONSENT, interestAvailable, confirmationText: (id: string) => { const o = getOrder(id); return o ? confirmationText(o) : null; },
     health: () => ({ guestCommerce: ready ? (g.live ? "live" : `${cfg.mode}-mode`) : "disabled", accountLinking: claimsAvailable ? "enabled" : "disabled", gateway: ready ? gateway!.kind : null, mail: mailer.transport, licenceKeyId: signer?.kid ?? null, legal: legal ? (legal.problems.length ? "problems" : legalMode) : "not-configured" }),
     /** Operator view of an order's email (sealed at rest). */

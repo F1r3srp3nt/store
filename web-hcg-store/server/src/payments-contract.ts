@@ -150,16 +150,68 @@ export class GatewayError extends Error {
   }
 }
 
+/**
+ * rf-s1/1 (HCG Payments `docs/contracts/RF-S1-REFUND-NOTICES-1.md` §2, Gate A subset; founder approval D-9, 22 Dec
+ * 2026): the customer's notice relayed in the body of `/cancellation`. HCG Payments takes the deadline from
+ * `notice_received_at` (the Store's server clock when the customer submitted it), never from the relay time. It stores
+ * no customer free text: only ids, times, the channel, the hash of the notice as the Store keeps it, and the terms.
+ */
+export const REFUND_NOTICE_CONTRACT = "rf-s1/1";
+export interface CancellationNoticeBody {
+  notice_contract: typeof REFUND_NOTICE_CONTRACT;
+  notice_id: string;
+  source: "store";
+  category: "cancel";
+  notice_received_at: string;
+  dispatched_at: string;
+  dispatch_basis: "web-form";
+  channel: "store-order-page" | "recovery-page";
+  content_sha256: string;
+  terms_version: string;
+}
+
+/** Field order is fixed, so a relay and every retry of it send the same bytes. */
+export function cancellationNoticeBody(n: { id: string; receivedAt: number; channel: CancellationNoticeBody["channel"]; contentSha256: string; termsVersion: string }): CancellationNoticeBody {
+  const at = new Date(n.receivedAt).toISOString();
+  // A web form: the customer's dispatch is its receipt (rf-s1/1 §2, dispatch_basis web-form).
+  return { notice_contract: REFUND_NOTICE_CONTRACT, notice_id: n.id, source: "store", category: "cancel", notice_received_at: at, dispatched_at: at, dispatch_basis: "web-form", channel: n.channel, content_sha256: n.contentSha256, terms_version: n.termsVersion };
+}
+
+/**
+ * HCG Payments' own check of the body (its `cancellationNotice`, Payments `f87bf4c`), played by the simulated gateway
+ * so that TEST runs refuse what HCG Payments would: 400 invalid_notice, 422 notice_time_invalid.
+ */
+export function checkCancellationNotice(b: unknown, orderCreatedAt: number, now: number): void {
+  const bad = (m: string): never => { throw new GatewayError(400, "invalid_notice", m); };
+  if (typeof b !== "object" || b === null || Array.isArray(b)) bad("The cancellation body must be an object.");
+  const x = b as Record<string, unknown>;
+  if (x.notice_contract !== REFUND_NOTICE_CONTRACT) bad('notice_contract must be "rf-s1/1".');
+  if (x.source !== "store") bad('source must be "store".');
+  if (x.category !== "cancel") bad('category must be "cancel" on /cancellation.');
+  if (typeof x.notice_id !== "string" || !/^[A-Za-z0-9_-]{3,100}$/.test(x.notice_id)) bad("notice_id is required.");
+  const ts = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
+  if (typeof x.notice_received_at !== "string" || !ts.test(x.notice_received_at)) bad("notice_received_at must be RFC 3339 with an offset.");
+  const at = Date.parse(x.notice_received_at as string);
+  if (!Number.isFinite(at) || at > now + 5 * 60_000) throw new GatewayError(422, "notice_time_invalid", "notice_received_at is in the future.");
+  if (at < orderCreatedAt) throw new GatewayError(422, "notice_time_invalid", "notice_received_at is before the order was placed.");
+  if (!["web-form", "email-header", "postmark", "not-evidenced"].includes(String(x.dispatch_basis))) bad("dispatch_basis is invalid.");
+  if (x.dispatched_at !== undefined && x.dispatched_at !== null && (typeof x.dispatched_at !== "string" || !ts.test(x.dispatched_at))) bad("dispatched_at is invalid.");
+  if (!["store-order-page", "recovery-page"].includes(String(x.channel))) bad("channel must be store-order-page or recovery-page.");
+  if (typeof x.content_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(x.content_sha256)) bad("content_sha256 must be a lower-case SHA-256 hex digest.");
+  if (typeof x.terms_version !== "string" || !x.terms_version.trim() || x.terms_version.length > 100) bad("terms_version is required.");
+}
+
 export interface PaymentGateway {
   readonly kind: "simulated" | "hcg-payments";
   create(input: PaymentRequestInput, idempotencyKey: string): Promise<PaymentRequestView>;
   get(id: string): Promise<PaymentRequestView>;
   /**
    * The customer's cancellation of a paid, unreleased pre-order: HCG Payments refunds the full remainder, once
-   * (Idempotency-Key preorder-cancel:<store order id>, empty body). The outcome arrives as a signed refund event and is
-   * read back from refunds[] (reason preorder_cancelled).
+   * (Idempotency-Key preorder-cancel:<store order id>), with the customer's rf-s1/1 notice as the body (empty only for
+   * an order cancelled before the notice was recorded). Its answer is never the outcome: that arrives as a signed refund
+   * event and is read back from refunds[] (reason preorder_cancelled).
    */
-  cancelPreorder(id: string, storeOrderId: string): Promise<PaymentRequestView>;
+  cancelPreorder(id: string, storeOrderId: string, notice?: CancellationNoticeBody): Promise<PaymentRequestView>;
 }
 
 // ------------------------------------------------------------------ signatures
@@ -257,8 +309,8 @@ export class HcgPaymentsStoreOrders implements PaymentGateway {
   }
 
   /** HCG Payments docs/STORE-ORDERS.md "Pre-orders" §5: 202 first, 200 on repeat; 409/422/403 as GatewayError. */
-  cancelPreorder(id: string, storeOrderId: string) {
-    return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/cancellation`, undefined, { "idempotency-key": `preorder-cancel:${storeOrderId}` });
+  cancelPreorder(id: string, storeOrderId: string, notice?: CancellationNoticeBody) {
+    return this.call("POST", `/v1/store-orders/payment-requests/${encodeURIComponent(id)}/cancellation`, notice, { "idempotency-key": `preorder-cancel:${storeOrderId}` });
   }
 }
 
@@ -341,7 +393,7 @@ export class SimulatedPayments implements PaymentGateway {
   }
 
   private row(id: string) {
-    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at: number | null; refunds: string } | undefined;
+    return this.db.prepare("SELECT * FROM simulated_payment_requests WHERE id = ?").get(id) as { id: string; request: string; status: string; refunded_amount: number; dispute_status: string; succeeded_at: number | null; refunds: string; created_at: number } | undefined;
   }
 
   async create(input: PaymentRequestInput, idempotencyKey: string) {
@@ -453,8 +505,21 @@ export class SimulatedPayments implements PaymentGateway {
    * (`longStopRefund`). Once per key; refused unless the payment succeeded and the request was made "at-release". The
    * outcome is reported as a signed refund event. `simulateRefund` lets tests make the next one fail.
    */
-  simulateRefund: "succeed" | "fail" = "succeed";
-  cancelPreorder(id: string, storeOrderId: string) {
+  simulateRefund: "succeed" | "fail" | "pending" = "succeed";
+  /** TEST: errors the next cancellation calls throw, in order (before HCG Payments would act). */
+  failCancellations: GatewayError[] = [];
+  /** TEST: every cancellation body received, exactly as sent (null: empty body). */
+  readonly cancellationBodies: (CancellationNoticeBody | null)[] = [];
+  cancelPreorder(id: string, storeOrderId: string, notice?: CancellationNoticeBody) {
+    this.cancellationBodies.push(notice ? JSON.parse(JSON.stringify(notice)) : null);
+    const fail = this.failCancellations.shift();
+    if (fail) return Promise.reject(fail);
+    const r = this.row(id);
+    try {
+      if (notice && r) checkCancellationNotice(notice, r.created_at, this.now());
+    } catch (e) {
+      return Promise.reject(e);
+    }
     return this.preorderRefund(id, { key: `preorder-cancel:${storeOrderId}`, reason: "preorder_cancelled", storeOrderId });
   }
   /** TEST: what HCG Payments does by itself at an order's locked long-stop date. */
@@ -471,8 +536,13 @@ export class SimulatedPayments implements PaymentGateway {
     if (list.some((x) => x.key === input.key)) return this.view(r);
     if (r.status !== "succeeded") throw new GatewayError(409, "not_paid", "This pre-order is not paid.");
     if (r.refunded_amount >= req.amount) throw new GatewayError(409, "already_refunded", "This payment is already refunded.");
-    const ok = this.simulateRefund === "succeed";
     const at = new Date(this.now()).toISOString();
+    if (this.simulateRefund === "pending") {
+      // Accepted, not yet completed at the provider: no event, nothing refunded.
+      this.addRefund(id, { id: `sre_${randomToken(8)}`, key: input.key, status: "requested", amount: req.amount, currency: req.currency, reason: input.reason, requested_at: at });
+      return this.view(this.row(id)!);
+    }
+    const ok = this.simulateRefund === "succeed";
     if (ok) this.db.prepare("UPDATE simulated_payment_requests SET refunded_amount = ?, updated_at = ? WHERE id = ?").run(req.amount, this.now(), id);
     const refundId = `sre_${randomToken(8)}`;
     this.addRefund(id, { id: refundId, key: input.key, status: ok ? "succeeded" : "failed", amount: req.amount, currency: req.currency, reason: input.reason, requested_at: at, ...(ok ? { succeeded_at: at } : { failed_at: at, failure_code: "simulated_failure" }) });

@@ -33,7 +33,7 @@ function start() {
   // Deferred deliveries (bought without consent to immediate delivery) are released when the withdrawal period ends.
   if (app.guest.ready) setInterval(() => { try { app.guest.releaseDue(); } catch (e) { console.error(`Deferred delivery: ${(e as Error).message}`); } }, 15 * 60_000).unref();
   // Pre-orders not released by their long-stop are refunded in full automatically (LIFEOS-PREORDER-001).
-  if (app.guest.ready) setInterval(() => { app.guest.preorderLongStop().catch((e: Error) => console.error(`Pre-order long-stop: ${e.message}`)); app.guest.preorderRelease().catch((e: Error) => console.error(`Pre-order release: ${e.message}`)); }, 15 * 60_000).unref();
+  if (app.guest.ready) setInterval(() => { app.guest.preorderLongStop().catch((e: Error) => console.error(`Pre-order long-stop: ${e.message}`)); app.guest.preorderRelease().catch((e: Error) => console.error(`Pre-order release: ${e.message}`)); app.guest.preorderNoticeRelay().catch((e: Error) => console.error(`Refund notice relay: ${e.message}`)); }, 15 * 60_000).unref();
   if (cfg.backup && cfg.dataDir !== ":memory:") {
     const backup = cfg.backup;
     const run = () => {

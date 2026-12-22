@@ -1114,6 +1114,38 @@ const MIGRATIONS: string[] = [
      WHEN OLD.cleared_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.product_id IS NOT OLD.product_id OR NEW.opened_at IS NOT OLD.opened_at
        OR NEW.source IS NOT OLD.source OR NEW.last_seen_at < OLD.last_seen_at OR NEW.refusals < OLD.refusals
      BEGIN SELECT RAISE(ABORT, 'a closed release refusal is never changed'); END;`,
+  // 32: rf-s1/1 refund notices (D-9, Gate A subset: the customer's pre-order cancellation). The notice is recorded with
+  // the cancellation, in the same transaction, before anything is relayed; it and every relay attempt are append-only.
+  // `body` is the exact rf-s1/1 body sent to HCG Payments (and resent unchanged on a retry); `content` is the notice as
+  // the Store keeps it (no free text), whose SHA-256 is `content_sha256`.
+  `CREATE TABLE refund_notices (
+     id TEXT PRIMARY KEY CHECK (id LIKE 'rfn_%'),
+     order_id TEXT NOT NULL REFERENCES orders(id),
+     notice_contract TEXT NOT NULL CHECK (notice_contract = 'rf-s1/1'),
+     category TEXT NOT NULL CHECK (category = 'cancel'),
+     form TEXT NOT NULL CHECK (form IN ('cancel-preorder', 'withdrawal')),
+     channel TEXT NOT NULL CHECK (channel IN ('store-order-page', 'recovery-page')),
+     notice_received_at INTEGER NOT NULL,
+     content TEXT NOT NULL,
+     content_sha256 TEXT NOT NULL CHECK (length(content_sha256) = 64),
+     terms_version TEXT NOT NULL,
+     body TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   CREATE UNIQUE INDEX refund_notices_one_per_category ON refund_notices (order_id, category);
+   CREATE TRIGGER refund_notices_no_update BEFORE UPDATE ON refund_notices BEGIN SELECT RAISE(ABORT, 'a refund notice is never changed'); END;
+   CREATE TRIGGER refund_notices_no_delete BEFORE DELETE ON refund_notices BEGIN SELECT RAISE(ABORT, 'refund notices are kept'); END;
+   CREATE TABLE refund_notice_relays (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     notice_id TEXT NOT NULL REFERENCES refund_notices(id),
+     at INTEGER NOT NULL,
+     outcome TEXT NOT NULL CHECK (outcome IN ('accepted', 'retry', 'refused', 'escalated')),
+     http_status INTEGER,
+     code TEXT
+   );
+   CREATE INDEX refund_notice_relays_by_notice ON refund_notice_relays (notice_id, id);
+   CREATE TRIGGER refund_notice_relays_no_update BEFORE UPDATE ON refund_notice_relays BEGIN SELECT RAISE(ABORT, 'a relay attempt is never changed'); END;
+   CREATE TRIGGER refund_notice_relays_no_delete BEFORE DELETE ON refund_notice_relays BEGIN SELECT RAISE(ABORT, 'relay attempts are kept'); END;`,
 ];
 
 /**
