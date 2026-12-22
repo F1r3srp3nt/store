@@ -785,6 +785,23 @@ describe("HCG Payments' release incident reported in its feed (Payments f87bf4c,
     expect(asked).toBe(1);
   });
 
+  it("an incident seen in the feed soon after a cleared hold is not a repeated refusal: the settlement reopens at once", async () => {
+    let refuse = true;
+    const f = feed({ state: "released", releasedAt: R1 }, HOLD_CLOSED);
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    await start(f, { guestHooks: { beforeGatewayCreate: () => { if (refuse) { refuse = false; throw new GatewayError(409, "purchases_closed_for_release", "TEST"); } } } });
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(409);
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(201); // hold cleared on HCG Payments' answer
+    f.write(NOT, undefined, HOLD_CLOSED, incident("withdrawn"));
+    h!.clock.advance(30);
+    await refresh();
+    expect(listPaymentsRefusals(h!.db, "hcg-lifeos").map((x) => [x.kind, x.source, x.repeated])).toEqual([["release_hold", "checkout_refusal", 0], ["release_withdrawn", "offers_feed", 0]]);
+    f.write({ state: "released", releasedAt: R1 }, undefined, HOLD_CLOSED, null);
+    h!.clock.advance(2);
+    expect((await order(h!.anonymous(), IMMEDIATE)).status).toBe(201);
+  });
+
   it("an unpublished pre-order product: a hold refusal ends on incident null and the hold closed", async () => {
     let refuse = true;
     const f = feed(undefined, HOLD_CLOSED);

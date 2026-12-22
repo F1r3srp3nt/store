@@ -112,10 +112,11 @@ function recordPaymentsRefusal(db: Db, productId: string, kind: PaymentsRefusalK
         .run(k, now, refusal ? 1 : 0, releasedAtSeen, open.id);
       return;
     }
-    // A refusal soon after the Store cleared the previous one: HCG Payments and its feed disagree, so from now on the
-    // re-evaluation interval applies to this record too (no rapid reopen-and-refuse cycle).
+    // A checkout refused soon after the Store cleared the previous record: HCG Payments refused what its own answer had
+    // authorised, so from now on the re-evaluation interval applies to this record too (no rapid reopen-and-refuse
+    // cycle). A pause seen in the feed is HCG Payments' own statement, not such a contradiction.
     const last = db.prepare("SELECT MAX(cleared_at) AS t FROM payments_release_refusals WHERE product_id = ? AND cleared_at IS NOT NULL").get(productId) as { t: number | null };
-    const repeated = last.t !== null && now - last.t < PAYMENTS_RELEASE_REEVALUATION_MS ? 1 : 0;
+    const repeated = source === "checkout_refusal" && last.t !== null && now - last.t < PAYMENTS_RELEASE_REEVALUATION_MS ? 1 : 0;
     db.prepare("INSERT INTO payments_release_refusals (id, product_id, kind, source, opened_at, last_seen_at, refusals, released_at_seen, repeated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(`prr_${randomToken(12)}`, productId, kind, source, now, now, refusal ? 1 : 0, releasedAtSeen, repeated);
   });
