@@ -179,8 +179,8 @@ joint Mac qualification.
   > applicable legal deadlines. Do not make Store the exclusive means of exercising statutory consumer rights."
 
 - **PROPOSED contract amendment RF-1** (`docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md`; checkpoint `96e54ad`, then
-  this handover's commit). **Not built.** Today's pre-order `/cancellation` (empty body) is unchanged until RF-1 is
-  agreed.
+  this handover's commit). **Not built**, except the Gate A subset: since D-9 (22 Dec 2026, `2a51118`, TEST) the pre-order
+  `/cancellation` carries the customer's rf-s1/1 notice (`AMENDMENT-RF1-REFUND-REQUESTS.md` §12).
   - **Original receipt timestamp.** `notice_received_at` is the time HCG first received the notice, on whichever
     channel.
     - In the Store it is the Store server's receipt time, never a client time.

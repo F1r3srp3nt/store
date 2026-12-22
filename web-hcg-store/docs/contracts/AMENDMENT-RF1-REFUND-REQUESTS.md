@@ -50,7 +50,7 @@ The decision changed this proposal in these places:
 Nothing is built or activated by this decision.
 
 This proposal does not change the contract until HCG Payments and HCG Legal Centre agree it and the founder approves
-it. It changes no Store behaviour today. The existing pre-order cancellation (`/cancellation`, empty body, Amendment P1)
+it. It changed no Store behaviour when proposed. Since D-9 (§12) the pre-order cancellation (`/cancellation`, Amendment P1) carries the rf-s1/1 body; before that it had an empty body, and it
 stays as it is until then.
 
 ## 1. Principles
@@ -355,3 +355,62 @@ The paths in §3 and §4 now use the names the Store accepted in §8: `POST …/
 (`/refund-requests`, `refund_request.updated`) are withdrawn. HCG Payments' text is
 `docs/contracts/RF-S1-REFUND-NOTICES-1.md` (`rf-s1/1`) in its repository at `32e88b0`. The contract is still open at
 Gate B; nothing here is built or activated.
+
+## 12. Gate A built: the customer's pre-order cancellation notice (D-9, `2a51118`)
+
+The founder approved the Store's part of HCG Payments' Gate A subset directly on 22 Dec 2026 (D-9). Built in TEST at
+`2a51118`; not activated. The rest of rf-s1/1 (`/refund-notices`, the other categories, ERP intake, the §7 answer,
+reconciliation) stays Gate B, not built. Where this section and §3 to §11 differ, this section describes what is built.
+
+### 12.1 The contract used
+
+HCG Payments `docs/contracts/RF-S1-REFUND-NOTICES-1.md` (`rf-s1/1`) §2, as its `cancellationNotice` checks it at
+`f87bf4c`: the optional body on `POST /v1/store-orders/payment-requests/{id}/cancellation`, `Idempotency-Key:
+preorder-cancel:<store order id>`. Without a body HCG Payments behaves as before. With one, `notice_received_at` sets
+the refund's notice time and due date. A body that fails its rules is refused (400 `invalid_notice`; 422
+`notice_time_invalid` for a time more than 5 minutes ahead or before the order). A repeat is answered 200, and HCG
+Payments audits it as a duplicate with one refund.
+
+### 12.2 What the Store sends
+
+| Field | Value |
+| --- | --- |
+| `notice_contract` | `rf-s1/1` |
+| `notice_id` | `rfn_…`, the Store's notice id |
+| `source`, `category` | `store`, `cancel` |
+| `notice_received_at` | The cancellation's own server time (`preorder_cancel_requested_at`), RFC 3339 UTC with milliseconds. Never a client time, never a relay time |
+| `dispatched_at`, `dispatch_basis` | The same time, `web-form` (rf-s1/1 §2) |
+| `channel` | `recovery-page` when the customer reached the order through purchase recovery; otherwise `store-order-page` (the purchase session, or an HCG Connect account holding the order) |
+| `content_sha256` | SHA-256 of the notice as the Store keeps it: the form used, the order id and reference, the confirmation, the channel, the language and the receipt time. No free text, no email address |
+| `terms_version` | The terms set the order was placed under (`orders.terms_version`) |
+
+### 12.3 How the Store handles it
+
+- **Recorded first.** The notice is written in the cancellation's own transaction (migration 32, `refund_notices`,
+  one cancellation notice per order). It is append-only by trigger. Its exact body is stored and sent byte for byte on
+  every attempt.
+- **Responsibilities unchanged.** HCG Payments decides and executes the refund. The Store never treats its answer as
+  the outcome: only the signed refund event and its read-back complete the cancellation. An accepted but pending
+  refund stays "requested" on the order page and in the staff list. The customer's acknowledgement is the existing
+  `preorder-cancelled` mail; the refund confirmation is sent only on HCG Payments' success. No customer wording changed.
+- **Repeats and concurrent requests** are one cancellation, as before: one notice, one relay, one refund.
+- **Every relay attempt is logged** (`refund_notice_relays`, append-only).
+  - **Transient failure:** no answer, 5xx or `payment_being_verified`. The same body is resent under the same key by the
+    15-minute pre-order tick, at most 8 attempts in all, then escalated.
+  - **Refusal:** 400, 422, 403 or any other 409. It is escalated at once. The notice is never re-timed and never
+    replaced by an empty-body request.
+  - **Where escalations go:** an `order_events` entry, and the staff refund list
+    (`node server-dist/founding-late-refunds.mjs`), which shows the notice and its relay state.
+- **Long-stop refunds** are HCG Payments' own rule and carry no customer notice.
+- **Orders cancelled before migration 32** have no notice and keep the empty body.
+
+### 12.4 Open points (none blocks the CR-004 candidate)
+
+| Id | Point | Owner |
+| --- | --- | --- |
+| C-1 | A withdrawal submitted on an undelivered pre-order is the Store's cancellation of it (existing rule; full refund either way), so it is relayed as `cancel`, with `form: withdrawal` kept in the hashed content. rf-s1/1 §5 classifies by content: please confirm `cancel` is right, or name the rule | Legal Centre, HCG Payments |
+| C-2 | `/cancellation` answers with the payment request view, not the rf-s1/1 §7 notice answer. So the Store cannot yet check the echoed fields (`refund_notice_mismatch`) or show a due date. That is Gate B | HCG Payments |
+| C-3 | On `/cancellation` HCG Payments does not refuse a different body under the same key (it audits a duplicate). The Store always resends identical bytes, so this has no effect today; `/refund-notices` has 409 `idempotency_conflict` | HCG Payments (note) |
+| C-4 | Escalations reach HCG staff through the Store's refund list. HCG ERP's intake and escalation owner (rf-s1/1 §1) are Gate B | HCG ERP |
+| C-5 | Retry limits (8 attempts at the 15-minute tick) are a Store operational default, not a contract term | Founder (may change) |
+

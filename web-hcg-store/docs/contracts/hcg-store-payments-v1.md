@@ -273,7 +273,9 @@ it on `claude/store-legal-readiness`. Full model, guards and activation: docs/PR
 - **Long-stop refund:** Payments makes it by rule (`reason: preorder_long_stop`, key `preorder-long-stop:<payment
   request id>`). The Store never initiates it.
 - **Customer cancellation:** `POST /v1/store-orders/payment-requests/:id/cancellation`, with `Idempotency-Key:
-  preorder-cancel:<store_order_id>` and an empty body.
+  preorder-cancel:<store_order_id>`. The body is the customer's rf-s1/1 notice (D-9, `AMENDMENT-RF1-REFUND-REQUESTS.md`
+  §12); it is empty only for orders cancelled before the notice was recorded. 400 `invalid_notice`, 422
+  `notice_time_invalid`.
   - 202, then 200 on repeat.
   - 409 `preorder_released` | `already_refunded` | `dispute_open` | `not_paid` | `payment_being_verified` |
     `refund_in_progress`.

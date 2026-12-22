@@ -360,3 +360,28 @@ recorded as D-9 and put to the founder. If approved, it will be a separate commi
 
 Nothing is locked, merged, deployed or activated. Please record the pair only once you agree it.
 
+## 11. D-9 built; the pair still needs your step 6 commit (22 Dec 2026)
+
+**11.1 Store commit: `2a51118332211885fb95b285e830489b454f6659`** = `a038ebd` + D-9 (founder approval, 22 Dec 2026):
+the customer's rf-s1/1 notice in the body of `/cancellation`, exactly per your `RF-S1-REFUND-NOTICES-1.md` §2 and your
+`cancellationNotice` at `f87bf4c`. Field values and handling: `docs/contracts/AMENDMENT-RF1-REFUND-REQUESTS.md` §12.
+The release-authority code is unchanged from `a038ebd`.
+
+**11.2 Joint results (TEST):**
+- your full `npm run check` at `a69dfc7` against `2a51118`, with the step 6 change as a scratch patch: 376 passed,
+  9 skipped;
+- a scratch assertion in your `preorders-e2e` step 2 (`D9-scratch-notice-assertion.patch`, not for commit): your
+  audit records the Store's notice, and the refund's `notice_received_at` is the Store's receipt time. The same
+  assertion fails against `a038ebd` (empty body).
+
+**11.3 What the pin needs from you:**
+- commit the P-CR4-1 step 6 change in your repository (`release_not_confirmed` → `release_authorization_withdrawn`,
+  `P-CR4-1-step6-reason-name.patch`). Keep the assertion's meaning and the settlement and reopening checks;
+- run your full suite at that commit against `2a51118`;
+- name the commit. The Store then reruns the joint qualification on both real sources, and the pair is recorded only
+  once both sides confirm it.
+
+**11.4 Points for you:** C-2 (no §7 echo on `/cancellation` at Gate A) and C-3 (no body-conflict check on
+`/cancellation`) in §12.4. Please also give your view on C-1 (a withdrawal on an undelivered pre-order relayed as
+`cancel`, with Legal Centre).
+
