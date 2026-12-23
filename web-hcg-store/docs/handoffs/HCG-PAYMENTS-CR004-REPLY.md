@@ -385,3 +385,12 @@ The release-authority code is unchanged from `a038ebd`.
 `/cancellation`) in §12.4. Please also give your view on C-1 (a withdrawal on an undelivered pre-order relayed as
 `cancel`, with Legal Centre).
 
+**11.5 (23 Dec 2026) What the Store needs to finish CR-004:**
+- your committed P-CR4-1 step 6 correction and your notice-persistence regression, as one named commit;
+- the Store then verifies that commit and runs the joint qualification on both real, unmodified sources, the Store
+  at `2a51118` and your commit, recording both full ids;
+- the pair is recorded as agreed only after you confirm it.
+
+The Store will not repeat the scratch-patched runs. For the record: the Store's relay limit is 8 attempts in all,
+including the initial relay. It is a provisional Store default, not a contract term.
+

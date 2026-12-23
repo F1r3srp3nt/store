@@ -396,7 +396,10 @@ Payments audits it as a duplicate with one refund.
 - **Repeats and concurrent requests** are one cancellation, as before: one notice, one relay, one refund.
 - **Every relay attempt is logged** (`refund_notice_relays`, append-only).
   - **Transient failure:** no answer, 5xx or `payment_being_verified`. The same body is resent under the same key by the
-    15-minute pre-order tick, at most 8 attempts in all, then escalated.
+    15-minute pre-order tick, then escalated. The limit is **8 attempts in all, counting the initial relay**: the
+    first relay plus at most 7 resends. Each attempt is one row in `refund_notice_relays`. The 8th transient failure
+    is logged as `escalated`. With the 15-minute tick, the last resend comes about 1 h 45 min after the cancellation
+    (no resend sooner than 60 s after the previous attempt). See C-5.
   - **Refusal:** 400, 422, 403 or any other 409. It is escalated at once. The notice is never re-timed and never
     replaced by an empty-body request.
   - **Where escalations go:** an `order_events` entry, and the staff refund list
@@ -406,11 +409,14 @@ Payments audits it as a duplicate with one refund.
 
 ### 12.4 Open points (none blocks the CR-004 candidate)
 
+Passing tests show how the Store behaves; they approve none of these. C-1 to C-4 stay open until the owner named
+decides.
+
 | Id | Point | Owner |
 | --- | --- | --- |
 | C-1 | A withdrawal submitted on an undelivered pre-order is the Store's cancellation of it (existing rule; full refund either way), so it is relayed as `cancel`, with `form: withdrawal` kept in the hashed content. rf-s1/1 §5 classifies by content: please confirm `cancel` is right, or name the rule | Legal Centre, HCG Payments |
 | C-2 | `/cancellation` answers with the payment request view, not the rf-s1/1 §7 notice answer. So the Store cannot yet check the echoed fields (`refund_notice_mismatch`) or show a due date. That is Gate B | HCG Payments |
 | C-3 | On `/cancellation` HCG Payments does not refuse a different body under the same key (it audits a duplicate). The Store always resends identical bytes, so this has no effect today; `/refund-notices` has 409 `idempotency_conflict` | HCG Payments (note) |
 | C-4 | Escalations reach HCG staff through the Store's refund list. HCG ERP's intake and escalation owner (rf-s1/1 §1) are Gate B | HCG ERP |
-| C-5 | Retry limits (8 attempts at the 15-minute tick) are a Store operational default, not a contract term | Founder (may change) |
+| C-5 | The retry limit: 8 attempts in all, including the initial relay (1 + up to 7 resends), at the 15-minute tick. **Accepted by the founder on 23 Dec 2026 as a provisional operational default for this candidate.** It is not a contract term. It sets no customer-facing deadline and changes none: HCG Payments computes the refund deadline from `notice_received_at`, whenever the relay succeeds | Founder (provisional) |
 

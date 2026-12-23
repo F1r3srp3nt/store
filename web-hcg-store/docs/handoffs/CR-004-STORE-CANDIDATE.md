@@ -163,6 +163,16 @@ What the Store does and what stays open: `docs/contracts/AMENDMENT-RF1-REFUND-RE
 **Supporting evidence only.** HCG Payments' step 6 change is still a scratch patch in these runs. The final run needs
 it in HCG Payments' own commit (D-7).
 
+**Not repeated while waiting (founder, 23 Dec 2026).** The scratch-patched runs are not repeated. The final joint
+qualification runs once HCG Payments names its committed step 6 correction and its notice-persistence regression:
+- verify that exact commit;
+- run both real, unmodified sources: the Store at `2a51118` and that Payments commit;
+- record both full commit ids and the evidence here;
+- record the pair as agreed only after HCG Payments confirms it.
+
+Status on 23 Dec 2026: HCG Payments' latest commit is still `a69dfc72a2732256bdf2f875ca57d576d3a7d1b3`, without the
+correction. The final run has not started.
+
 ## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
 
 The Store does not edit HCG Payments' repository. It proposes:
@@ -187,7 +197,12 @@ Store's acceptance criterion is the behaviour in §3.1.
 | D-5 | Customer wording for refund deadlines | Legal Centre | Open |
 | D-6 | Rolling 30-day Founding campaign | Founder | **Closed: confirmed directly 21 Dec 2026 (FD-CAMP-30).** Not activated |
 | D-7 | HCG Payments commits its P-CR4-1 step 6 change (`release_not_confirmed` → `release_authorization_withdrawn`; the assertion's meaning and the settlement/reopening checks kept). Then the joint run at `2a51118` + that commit, and both sides confirm the pair | HCG Payments, then both | **Open: blocker for the pin.** Qualified with the change as a scratch patch only (§3.5, §3.6) |
-| D-9 | The rf-s1/1 notice body on the Store's pre-order cancellation relay | Founder (approved directly 22 Dec 2026), the Store | **Built and qualified in TEST at `2a51118`** (§3.6). Not activated. Open points C-1 to C-5 in `AMENDMENT-RF1-REFUND-REQUESTS.md` §12.4; none blocks the candidate |
+| D-9 | The rf-s1/1 notice body on the Store's pre-order cancellation relay | Founder (approved directly 22 Dec 2026), the Store | **Accepted by the founder as implemented in the development candidate** (23 Dec 2026): code `2a51118`, docs `63247b7` (§3.6). Joint qualification pending HCG Payments' committed alignment (D-7). Not activated |
+| D-9.C-1 | A withdrawal on an undelivered pre-order relayed as `cancel` (form kept in the hashed content) | Legal Centre, HCG Payments | **Open. Not approved** |
+| D-9.C-2 | No rf-s1/1 §7 echo on `/cancellation`, so no `refund_notice_mismatch` check and no due date shown at Gate A | HCG Payments (Gate B) | **Open. Not approved** |
+| D-9.C-3 | No body-conflict check on `/cancellation` under the same key (the Store always resends identical bytes) | HCG Payments | **Open. Not approved** |
+| D-9.C-4 | HCG ERP escalation integration: today escalations reach HCG staff only through the Store's refund list | HCG ERP (Gate B) | **Open. Not built** |
+| D-9.C-5 | Retry limit: 8 attempts in all, including the initial relay (1 + up to 7 resends) | Founder | Accepted 23 Dec 2026 as a provisional operational default. Not a contract term; no customer-facing deadline |
 | D-8 | Customer wording for the three pause reasons, aligned with Legal Centre's T8/T9 | Legal Centre | Open; drafts only, no dates |
 
 Nothing here is a merge, a deployment, an offer activation, a commercial release, a paid pre-order or a campaign start.
