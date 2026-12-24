@@ -15,6 +15,10 @@ Every commercial switch stays as it was (guest commerce, live payments, protecte
 The CR-003 implementation checkpoint `df6a43c` stays pinned and unchanged. This branch is the proposed successor
 checkpoint (§7), for coordination with HCG Payments before the joint Mac qualification.
 
+**Update, 24 Dec 2026:** CR-004 is locked with Store `2a51118` (from this branch) and HCG Payments `7a7d01f`. HCG
+Payments' lock commit is `f64167b` (`docs/handoffs/CR-004-STORE-CANDIDATE.md` §3.7). CR-003 (`df6a43c`) stays unchanged
+and valid for its own pair.
+
 ## 1. Six stages, kept apart
 
 | # | Stage | Who decides | Where the Store reads or records it | What it never does |

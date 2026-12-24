@@ -241,7 +241,7 @@ separate authorisation.
 
 | Requirement | Owner | State |
 | --- | --- | --- |
-| Choice of Store checkpoint for the joint Mac qualification (`df6a43c` or successor `d243bb5`) | Founder, HCG Payments | UNRESOLVED |
+| Choice of Store checkpoint for the joint Mac qualification (`df6a43c` or successor `d243bb5`) | Founder, HCG Payments | UNRESOLVED (20 Dec). **Resolved 24 Dec 2026:** CR-004, Store `2a51118` with HCG Payments `7a7d01f`, lock `f64167b` (`CR-004-STORE-CANDIDATE.md` §3.7). Other rows unchanged here |
 | Joint checkpoint pinned; joint simulated regression (A1 joint run, three-way reconciliation, `gate-b-e2e`, J1 to J8) | HCG Payments, Store | UNRESOLVED |
 | Founder Mac session: S-T1 (A1 re-run) and S-T2 (verification rehearsal in TEST) | Founder | UNRESOLVED |
 | Licence key: ceremony before the opening (Option A, recommended) or St-10 deferral (Option B) | Founder | UNRESOLVED |

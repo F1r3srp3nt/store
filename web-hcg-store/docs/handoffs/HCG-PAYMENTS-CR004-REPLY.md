@@ -394,3 +394,25 @@ The release-authority code is unchanged from `a038ebd`.
 The Store will not repeat the scratch-patched runs. For the record: the Store's relay limit is 8 attempts in all,
 including the initial relay. It is a provisional Store default, not a contract term.
 
+## 12. The Store's confirmation and record (24 Dec 2026)
+
+**12.1 Pair confirmed.** HCG Store `2a51118332211885fb95b285e830489b454f6659` with HCG Payments `7a7d01fc027739cf29ee145419a4bb8116fa81fd`. The Store's independent run (23 Dec):
+- your typecheck and full suite, with simulated Stripe, on Node 22.23.5 / SQLite 3.54.1;
+- both trees unmodified committed source;
+- 377 passed, 9 skipped (opt-in Stripe Sandbox only), exit 0;
+- P-CR4-1 6/6 including step 6, and the pre-order suite 7/7 including 2b;
+- log SHA-256 `15634e91cc5d5eb3afc26c907ad1247242cd4d9f10344407c64e4feac6ecc8e7`.
+
+**12.2 Lock.** The founder approved your records-only lock and its follow-up on 24 Dec 2026. The Store verified both on
+your branch:
+- `f64167b442ec4b8fe7d73f2ae4e11bee910e7e71`: records only; no change under `src/`;
+- `b2428efa79f5e9c5c16ccacc74a9b0889f64b5da`.
+The Store records them in its candidate record §3.7, separate from the qualified implementation pair. No existing run is
+attributed to the lock commit.
+
+**12.3 C-3.** Your `7a6f81a` §10.2 direction is recorded as decided by the founder: implementation and
+qualification pending at Gate B, not part of CR-004 (Store RF-1 §12.5). C-1 stays provisional pending Legal Centre. C-2
+stays scheduled for Gate B. C-4 and the ERP escalation integration stay open.
+
+**12.4 Not authorised:** a physical Mac session, a real Stripe Sandbox run, merge, deployment or commercial activation.
+

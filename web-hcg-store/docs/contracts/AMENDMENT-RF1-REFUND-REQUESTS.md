@@ -416,7 +416,51 @@ decides.
 | --- | --- | --- |
 | C-1 | A withdrawal submitted on an undelivered pre-order is the Store's cancellation of it (existing rule; full refund either way), so it is relayed as `cancel`, with `form: withdrawal` kept in the hashed content. rf-s1/1 §5 classifies by content: please confirm `cancel` is right, or name the rule | Legal Centre, HCG Payments |
 | C-2 | `/cancellation` answers with the payment request view, not the rf-s1/1 §7 notice answer. So the Store cannot yet check the echoed fields (`refund_notice_mismatch`) or show a due date. That is Gate B | HCG Payments |
-| C-3 | On `/cancellation` HCG Payments does not refuse a different body under the same key (it audits a duplicate). The Store always resends identical bytes, so this has no effect today; `/refund-notices` has 409 `idempotency_conflict` | HCG Payments (note) |
+| C-3 | On `/cancellation` HCG Payments does not refuse a different body under the same key (it audits a duplicate). The Store always resends identical bytes, so this has no effect today; `/refund-notices` has 409 `idempotency_conflict`. Open 22–23 Dec 2026. **Direction decided 24 Dec 2026 (§12.5); not built** | HCG Payments (note); decided by the founder |
 | C-4 | Escalations reach HCG staff through the Store's refund list. HCG ERP's intake and escalation owner (rf-s1/1 §1) are Gate B | HCG ERP |
 | C-5 | The retry limit: 8 attempts in all, including the initial relay (1 + up to 7 resends), at the 15-minute tick. **Accepted by the founder on 23 Dec 2026 as a provisional operational default for this candidate.** It is not a contract term. It sets no customer-facing deadline and changes none: HCG Payments computes the refund deadline from `notice_received_at`, whenever the relay succeeds | Founder (provisional) |
+
+### 12.5 C-3 decided: conflicting notices from Gate B (founder, 24 Dec 2026)
+
+C-3 was open from 22 to 24 Dec 2026 (§12.4). On 24 Dec 2026 the founder decided its Gate B direction. HCG Payments
+records it in its documentation commit `7a6f81a60b41bcf18927a7e13464b9af4209456d` (`docs/contracts/RF-S1-REFUND-NOTICES-1.md` §10.1 and §10.2).
+
+**Status: direction decided. Implementation and qualification pending (Gate B).** It is not built into the CR-004
+candidate. The CR-004 pair (Store `2a51118`, HCG Payments `7a7d01f`) keeps the Gate A behaviour of §12.3:
+- a different body under the same key gets 200;
+- HCG Payments audits it as a duplicate;
+- there is one refund, and the first deadline stands.
+
+**The decided direction:**
+1. **Identical retries stay normal retries.** "Identical" means the same canonical JSON body (rf-s1/1 §3). HCG
+   Payments answers with the existing result: one refund, the original `notice_received_at` and deadline.
+2. **A conflicting notice under the same key is refused from Gate B,** with 409 `idempotency_conflict`. It has the
+   same meaning as on `/refund-notices` (rf-s1/1 §3); there is no separate meaning for `/cancellation`.
+   - **The accepted notice and refund are preserved.** A conflict never overwrites the accepted notice. It never
+     cancels, restarts or delays the accepted refund.
+   - **HCG Payments records the conflicting submission** in its audit, with its body hash, its fields, and links to
+     the accepted notice, the order and the refund.
+   - **Two separate facts.** That a changed submission conflicted is an incident to escalate. Whether the original
+     refund failed comes only from the refund's own state and signed events.
+   - **The Store** escalates the 409 under its existing rule for "any other 409" (§12.3). It never resends under a
+     new key to get past a conflict, and never re-times a notice.
+   - **Exception:** a body after an empty first request is not a conflict. These are orders cancelled before
+     migration 32.
+3. **An earlier receipt-time claim is retained** for an authorised, audited correction process.
+   - HCG Payments keeps the claimed time in its audit and raises it for review, linked to the order, notice and refund.
+   - The claim alone never replaces the accepted notice and never moves the deadline.
+   - A verified correction (Gate B defines and builds it) records who verified it and on what evidence. It keeps both
+     notices and the full history, may only move the deadline earlier (rf-s1/1 §4, §6), and **never creates another
+     refund**.
+   - Which receipt time governs, or the legal basis, goes to HCG Legal Centre where open.
+
+**Gate B qualification, before activation:** an identical retry, a conflicting body, an earlier-time claim, an
+authorised correction, and that a conflict never delays the accepted refund.
+
+**Unchanged by this decision:**
+- C-1 stays provisional pending HCG Legal Centre;
+- C-2 stays scheduled for Gate B;
+- C-4, including the HCG ERP escalation integration, stays open;
+- C-5 stays the provisional operational default;
+- the customer-wording and other contract decisions are unchanged.
 

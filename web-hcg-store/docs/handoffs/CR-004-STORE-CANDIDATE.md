@@ -1,22 +1,31 @@
 # CR-004: HCG Store candidate for the joint Mac qualification
 
-**Status (22 Dec 2026): `22e8cc9` is the accepted integration baseline. The proposed successor checkpoint is
-`2a51118`: `a038ebd` (FD-RW, aligned with HCG Payments' RELEASE-AUTHORITY-1 at `f87bf4c`) plus D-9, the rf-s1/1
-notice on the customer's pre-order cancellation (founder approval, 22 Dec 2026), in its own commit. Nothing is
-locked.** The pair is recorded only once both sides confirm it, after HCG Payments commits its P-CR4-1 step 6 change
-and the joint run passes on both sides' real sources (§3.6, §5). No deployment, commercial activation or physical Mac
-qualification is authorised. Earlier: `d7112041` lacked the release authority (`d243bb5`), so it was not locked
+**Status (24 Dec 2026): CR-004 is locked as a technical qualification record (founder approval, 24 Dec 2026).**
+- **Qualified implementation pair:** HCG Store `2a51118332211885fb95b285e830489b454f6659` with HCG Payments `7a7d01fc027739cf29ee145419a4bb8116fa81fd`. Both sides confirmed it (§3.7).
+- **HCG Payments lock commit:** `f64167b442ec4b8fe7d73f2ae4e11bee910e7e71`, records only. A records-only follow-up, `b2428efa79f5e9c5c16ccacc74a9b0889f64b5da`, names it.
+- **Store records:** this documentation commit and later ones are documentation only. The Store's application code is
+  `2a51118`.
+- **What the lock does not authorise:** a physical Mac session, a real Stripe Sandbox run, merge, deployment or
+  commercial activation.
+- **Still open:** C-1 to C-4 and the other release decisions (§5).
+
+Earlier status (22 Dec 2026, kept): `22e8cc9` was the accepted integration baseline, and `2a51118` the proposed
+successor checkpoint (`a038ebd` plus D-9, in its own commit). Nothing was locked. The pair was to be recorded only once
+both sides confirmed it, after HCG Payments committed its P-CR4-1 step 6 change and the joint run passed on both sides'
+real sources. Earlier still: `d7112041` lacked the release authority (`d243bb5`), so it was not locked
 (`docs/FOUNDER-DECISION-REGISTER.md`, FD-CR004, FD-RW). `5f8202d` and `a038ebd` are kept with their evidence (§3.4,
 §3.5).
 
 | Item | Value |
 | --- | --- |
+| **Qualified pair (CR-004)** | **HCG Store `2a51118332211885fb95b285e830489b454f6659`** (`claude/store-release-authority`) with **HCG Payments `7a7d01fc027739cf29ee145419a4bb8116fa81fd`** (`claude/wonderful-wright-gh10pc`). Confirmed by both sides 23–24 Dec 2026 (§3.7) |
+| **HCG Payments lock commit** | `f64167b442ec4b8fe7d73f2ae4e11bee910e7e71` (founder approval, 24 Dec 2026): records only. It pins Store `2a51118` and keeps CR-003 in history. Records-only follow-up: `b2428efa79f5e9c5c16ccacc74a9b0889f64b5da` names it as CR-004's HCG Payments execution commit. Future CR-004 runs are made from it; no existing test run was made from it |
 | Accepted integration baseline | `22e8cc9805a3ee09bee2afb7a25724224b36dced` on `claude/store-release-authority` (founder, 21 Dec 2026) |
-| Proposed successor checkpoint | **`2a51118332211885fb95b285e830489b454f6659`**: `22e8cc9` plus FD-RW (`5f8202d`, §3.4), aligned with HCG Payments' `release_incident` (`3736337`, `a038ebd`, §3.5), plus D-9 (`2a51118`, §3.6). Later commits on the branch are documentation only |
+| Successor checkpoint (proposed 22 Dec, qualified and pinned 24 Dec 2026) | **`2a51118332211885fb95b285e830489b454f6659`**: `22e8cc9` plus FD-RW (`5f8202d`, §3.4), aligned with HCG Payments' `release_incident` (`3736337`, `a038ebd`, §3.5), plus D-9 (`2a51118`, §3.6). Later commits on the branch are documentation only |
 | What it is | `d243bb5` (which is `d7112041` + release authority + Option A) plus the P-CR4-1 Store changes and tests below. Every later commit on the branch up to it is documentation only |
 | Preserved | `d7112041` (first CR-004 candidate, verified; Appendix A), `d243bb5`, `6b34067`, CR-003 `df6a43c` with Payments `2af680b`, and every earlier pair with its evidence. Nothing is rewritten or deleted |
 | Needs from HCG Payments | **PR-1**: the release field in its offers feed. Without it the Store, correctly, never reopens a product it has published (§3). **Payments has now built it at `32e88b0`** (PR-1 to PR-5 and its own P-CR4-1 test); the joint regression passes at `32e88b0` + `22e8cc9` (§3.2). Payments proposed `6b34067` as the Store pin; the Store recommends `22e8cc9` (§3.3) |
-| Locked when | HCG Payments commits its P-CR4-1 step 6 change (`release_authorization_withdrawn`, D-7); the full joint regression passes at `2a51118` and that Payments commit; both sides confirm the pair. Only then is the authoritative pin requested |
+| Locked when | HCG Payments commits its P-CR4-1 step 6 change (`release_authorization_withdrawn`, D-7); the full joint regression passes at `2a51118` and that Payments commit; both sides confirm the pair. Only then is the authoritative pin requested. **Met 23–24 Dec 2026; locked 24 Dec 2026 (§3.7)** |
 
 ## 1. The six stages, kept apart
 
@@ -173,6 +182,67 @@ qualification runs once HCG Payments names its committed step 6 correction and i
 Status on 23 Dec 2026: HCG Payments' latest commit is still `a69dfc72a2732256bdf2f875ca57d576d3a7d1b3`, without the
 correction. The final run has not started.
 
+Later on 23 Dec 2026, HCG Payments named `7a7d01f`. The final run was made on both real sources (§3.7).
+
+### 3.7 The qualified pair and the CR-004 lock (23–24 Dec 2026)
+
+**Three things, kept apart:**
+
+| What | Commit | Notes |
+| --- | --- | --- |
+| Qualified implementation pair | HCG Store `2a51118332211885fb95b285e830489b454f6659`, HCG Payments `7a7d01fc027739cf29ee145419a4bb8116fa81fd` | Every CR-004 joint test run below was made at exactly this pair |
+| HCG Payments lock commit | `f64167b442ec4b8fe7d73f2ae4e11bee910e7e71` | Records only, on top of `7a7d01f` and its docs commits `3a09511` and `7a6f81a`. It changes the pin data (`testenv/qualified-commits.json` "a1" = Store `2a51118`, CR-003 moved to history), the evidence-review checkpoint list and its unit test, and docs. Verified by the Store 24 Dec 2026: no change under `src/`. Payments states its real-Stripe harness is byte-identical to `2df18c0` |
+| Records-only follow-ups | HCG Payments `b2428efa79f5e9c5c16ccacc74a9b0889f64b5da` (names the lock commit as CR-004's execution commit); this Store documentation commit | No test run was made from them |
+
+No existing run is relabelled as having run from the lock commit. The physical session's real-Stripe Sandbox runs,
+when authorised, are to be made from `f64167b` with Store `2a51118` (HCG Payments
+`docs/qualification/JOINT-MAC-SESSION.md`). They are not authorised.
+
+**What HCG Payments `7a7d01f` contains** (verified by the Store 23 Dec 2026, on top of `a69dfc7`):
+- **P-CR4-1 step 6:** it expects `salesPaused: "release_authorization_withdrawn"`. The assertion and its timing are
+  otherwise unchanged; the settlement and reopening checks are untouched.
+- **`test/preorders-e2e.test.ts` step 2b:** the maintained rf-s1/1 notice regression. A real customer cancellation goes
+  through the Store's relay to HCG Payments, held 1.5 s at HCG Payments' entry point. The test checks four things:
+  - HCG Payments received exactly the Store's stored body;
+  - its audit carries the notice fields;
+  - the refund's `notice_received_at` is the Store's receipt time, with `due_at` 14 days later;
+  - there is one refund, completed only by the signed event.
+  The Store's scratch patch was not used.
+
+**The Store's independent qualification (23 Dec 2026, the Store's own container):**
+
+| Item | Value |
+| --- | --- |
+| Sources | HCG Store `2a51118332211885fb95b285e830489b454f6659` and HCG Payments `7a7d01fc027739cf29ee145419a4bb8116fa81fd`: unmodified committed source on both sides; the dependency symlinks (`node_modules`) were the only untracked entries |
+| Environment | Simulated Stripe. Node 22.23.5 / SQLite 3.54.1 |
+| Run | HCG Payments `npm run typecheck`, then its full Vitest suite (verbose) with `HCG_STORE_DIR` = the Store tree |
+| Result | ✔ **377 passed, 9 skipped**, exit 0 |
+| Covered | P-CR4-1 **6/6**, including step 6; the pre-order suite **7/7**, including step 2b |
+| Skipped | Only the 9 tests of `test/sandbox/stripe-sandbox.test.ts`, the opt-in real Stripe Sandbox |
+| Log SHA-256 | `15634e91cc5d5eb3afc26c907ad1247242cd4d9f10344407c64e4feac6ecc8e7` |
+
+**HCG Payments' own evidence** (its `docs/qualification/JOINT-MAC-SESSION.md`, as reported by HCG Payments, not rerun by
+the Store), at the same pair:
+- Node v22.23.5: 377 passed, 9 skipped, log SHA-256 `1a20a0e70569eaee4f6f9e5e0875293fcdc8a698b57f4ef6343407cf88e6e894`;
+- Node v24.24.0: 377 passed, 9 skipped, log SHA-256 `a26175f1de205aa1d7a66e828a37f0f439be769d0c74d485319ce2be2e83b828`;
+- its mutation checks of step 2b, each caught: HCG Payments timing from its own receipt; HCG Payments ignoring the body;
+  the Store sending no body.
+
+**The Store's own suites:** from their original run on 22 Dec 2026 at `2a51118`, the same, unchanged implementation
+(§3.6). `npm run check` 816 passed, 2 skipped; e2e 114 passed, 2 skipped. Not rerun for these records.
+
+**Confirmation and approval, kept apart:**
+- **Technical confirmation of the pair:** HCG Payments proposed it (its `3a09511`, 23 Dec). The Store confirmed it after
+  the run above (23 Dec). HCG Payments recorded both sides' confirmation (its `7a6f81a`, 24 Dec).
+- **Founder approval (24 Dec 2026):** the pair is confirmed as qualified. HCG Payments is approved to apply, commit and
+  push its records-only lock and the records-only follow-up naming it. The Store is approved to record this, docs only.
+- **Execution:** HCG Payments executed the lock as `f64167b` and the follow-up as `b2428ef`, both pushed on
+  24 Dec 2026 (verified by the Store).
+
+**What the lock authorises:** qualification records and the technical lock only. No physical Mac session, real Stripe
+Sandbox run, merge, deployment or commercial activation. CR-003 (Store `df6a43c`, HCG Payments `2af680b`) and its
+qualification are preserved; its evidence still qualifies for its own pair only.
+
 ## 4. The proposal to HCG Payments (PR-1 + P-CR4-1)
 
 The Store does not edit HCG Payments' repository. It proposes:
@@ -190,17 +260,17 @@ Store's acceptance criterion is the behaviour in §3.1.
 
 | # | Dependency | Owner | Status |
 | --- | --- | --- | --- |
-| D-1 | PR-1 and P-CR4-1 in a Payments commit; full regression at the pair; Payments records the pair; the authoritative pin is requested only then | HCG Payments, then the Store | **Built and passing** (`32e88b0` + `22e8cc9`, §3.2). Open until both sides agree the pair and Payments records it |
+| D-1 | PR-1 and P-CR4-1 in a Payments commit; full regression at the pair; Payments records the pair; the authoritative pin is requested only then | HCG Payments, then the Store | **Built and passing** (`32e88b0` + `22e8cc9`, §3.2). Open until both sides agree the pair and Payments records it. **Closed 24 Dec 2026: pair confirmed by both sides and locked (§3.7)** |
 | D-2 | Founding late-payment contract (FD-FLP) | HCG Payments, Legal Centre | Open |
 | D-3 | Overdue refund interest: calculation, eligibility, payment requirements | Legal Centre, then HCG Payments | Open; no customer promise |
 | D-4 | RF-S1 contract | Payments, ERP, Legal Centre | Open (Gate B) |
 | D-5 | Customer wording for refund deadlines | Legal Centre | Open |
 | D-6 | Rolling 30-day Founding campaign | Founder | **Closed: confirmed directly 21 Dec 2026 (FD-CAMP-30).** Not activated |
-| D-7 | HCG Payments commits its P-CR4-1 step 6 change (`release_not_confirmed` → `release_authorization_withdrawn`; the assertion's meaning and the settlement/reopening checks kept). Then the joint run at `2a51118` + that commit, and both sides confirm the pair | HCG Payments, then both | **Open: blocker for the pin.** Qualified with the change as a scratch patch only (§3.5, §3.6) |
-| D-9 | The rf-s1/1 notice body on the Store's pre-order cancellation relay | Founder (approved directly 22 Dec 2026), the Store | **Accepted by the founder as implemented in the development candidate** (23 Dec 2026): code `2a51118`, docs `63247b7` (§3.6). Joint qualification pending HCG Payments' committed alignment (D-7). Not activated |
+| D-7 | HCG Payments commits its P-CR4-1 step 6 change (`release_not_confirmed` → `release_authorization_withdrawn`; the assertion's meaning and the settlement/reopening checks kept). Then the joint run at `2a51118` + that commit, and both sides confirm the pair | HCG Payments, then both | **Open: blocker for the pin.** Qualified with the change as a scratch patch only (§3.5, §3.6). **Closed 23–24 Dec 2026: committed in HCG Payments `7a7d01f`; joint run on both real sources passed (§3.7)** |
+| D-9 | The rf-s1/1 notice body on the Store's pre-order cancellation relay | Founder (approved directly 22 Dec 2026), the Store | **Accepted by the founder as implemented in the development candidate** (23 Dec 2026): code `2a51118`, docs `63247b7` (§3.6). Joint qualification pending HCG Payments' committed alignment (D-7). Not activated. **Joint qualification complete 23 Dec 2026; part of the CR-004 lock (§3.7)** |
 | D-9.C-1 | A withdrawal on an undelivered pre-order relayed as `cancel` (form kept in the hashed content) | Legal Centre, HCG Payments | **Open. Not approved** |
 | D-9.C-2 | No rf-s1/1 §7 echo on `/cancellation`, so no `refund_notice_mismatch` check and no due date shown at Gate A | HCG Payments (Gate B) | **Open. Not approved** |
-| D-9.C-3 | No body-conflict check on `/cancellation` under the same key (the Store always resends identical bytes) | HCG Payments | **Open. Not approved** |
+| D-9.C-3 | No body-conflict check on `/cancellation` under the same key (the Store always resends identical bytes) | Founder; HCG Payments to build; the Store | 22–23 Dec 2026: **Open. Not approved.** **24 Dec 2026: direction decided by the founder** (HCG Payments `7a6f81a`, RF-S1-REFUND-NOTICES-1 §10.1–§10.2; Store `AMENDMENT-RF1-REFUND-REQUESTS.md` §12.5). **Implementation and qualification pending (Gate B). Not part of CR-004**, which keeps the Gate A behaviour |
 | D-9.C-4 | HCG ERP escalation integration: today escalations reach HCG staff only through the Store's refund list | HCG ERP (Gate B) | **Open. Not built** |
 | D-9.C-5 | Retry limit: 8 attempts in all, including the initial relay (1 + up to 7 resends) | Founder | Accepted 23 Dec 2026 as a provisional operational default. Not a contract term; no customer-facing deadline |
 | D-8 | Customer wording for the three pause reasons, aligned with Legal Centre's T8/T9 | Legal Centre | Open; drafts only, no dates |
