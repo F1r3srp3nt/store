@@ -26,7 +26,7 @@
         {
           "platform": "macos",
           "support": "in-development",
-          "note": "Native macOS app for macOS 14 Sonoma or later, on Apple silicon and Intel Macs (release candidate; reconfirmed on the signed release build)."
+          "note": "Native macOS app for macOS 14 Sonoma or later, on Apple silicon only (release candidate; reconfirmed on the signed release build)."
         }
       ],
       "media": [
@@ -252,7 +252,7 @@
         "Full Norwegian interface"
       ],
       "requirements": [
-        "macOS 14 Sonoma or later, on Apple silicon or Intel (release candidate; reconfirmed on the signed release build)"
+        "macOS 14 Sonoma or later, on Apple silicon only (release candidate; reconfirmed on the signed release build)"
       ],
       "family": "hcg-lifeos",
       "integrations": [
@@ -557,12 +557,12 @@
           ]
         },
         "platform": {
-          "statement": "LifeOS is a native macOS app for macOS 14 Sonoma or later, built for both Apple silicon and Intel Macs. The signed release build reconfirms this before sale. The iPhone Companion is a separate app.",
+          "statement": "LifeOS is a native macOS app for macOS 14 Sonoma or later, on Apple silicon only. The signed release build reconfirms this before sale. The iPhone Companion is a separate app.",
           "items": [
             {
               "label": "macOS",
               "status": "Native Mac app",
-              "text": "macOS 14 Sonoma or later · Apple silicon and Intel."
+              "text": "macOS 14 Sonoma or later · Apple silicon only."
             },
             {
               "label": "Local-first",
