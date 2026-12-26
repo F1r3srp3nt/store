@@ -358,6 +358,16 @@ describe("showcase (product launch page) validation", () => {
     expect(l.showcase.features.every((f: { status: string }) => f.status !== "available")).toBe(true);
   });
 
+  // Founder, 26 Dec 2026: no Intel build of LifeOS has been built or tested, so no LifeOS text may claim Intel Macs.
+  it("LifeOS states Apple silicon only, wherever its platform is described", () => {
+    const l = lifeos(real().p);
+    expect(JSON.stringify(l)).not.toMatch(/\bintel\b|x86[_-]?64|universal (binary|build|app)/i);
+    const macos = l.platforms.find((x: { platform: string }) => x.platform === "macos")!;
+    const texts = [macos.note, l.requirements.find((x: string) => /macOS/.test(x)), l.showcase.platform.statement];
+    for (const t of texts) expect(t).toMatch(/macOS 14 Sonoma or later, on Apple silicon only/);
+    expect(JSON.stringify(l.showcase)).toContain("macOS 14 Sonoma or later · Apple silicon only.");
+  });
+
   it("rejects an 'available' feature before there is a release", () => {
     const { p, r } = real();
     lifeos(p).showcase.features[0].status = "available";
